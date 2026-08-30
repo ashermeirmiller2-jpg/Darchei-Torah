@@ -20,13 +20,24 @@ const cookieName = 'darchei_torah_admin';
 let driveClient;
 
 function safeErrorCode(error) {
-  const status = error?.response?.status;
+  const status =
+    error?.response?.status ??
+    error?.code ??
+    error?.status ??
+    null;
+
   if (status === 401) return 'drive_authentication';
   if (status === 403) return 'drive_authorization';
   if (status === 404) return 'drive_folder_not_found';
   if (status >= 400) return 'drive_api_error';
+
+  if (error?.message?.includes('ENOENT')) return 'credential_file_missing';
+  if (error?.message?.includes('JSON')) return 'credential_parse_error';
+  if (error?.message?.toLowerCase().includes('credential')) return 'credential_error';
+
   return 'unknown_drive_error';
 }
+
 
 function getCredentials() {
   const configured = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();

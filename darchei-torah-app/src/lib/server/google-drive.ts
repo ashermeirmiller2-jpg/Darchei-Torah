@@ -1,0 +1,152 @@
+import { readFile } from 'node:fs/promises';
+import { google, type drive_v3 } from 'googleapis';
+
+export const RECORDINGS_FOLDER_ID = '1G-RZM80l31sM3vgjLsEzxiRF1AHm6na3';
+
+const SERVICE_ACCOUNT_PATH =
+  '/home/codespace/.config/darchei-torah/google-service-account.json';
+
+let driveClient: drive_v3.Drive | undefined;
+
+class DriveConfigurationError extends Error {
+  constructor(public readonly code: 'missing' | 'invalid-json' | 'invalid-shape') {
+    super('Drive configuration is invalid');
+  }
+}
+
+class DriveRequestError extends Error {
+  constructor(public readonly stage: 'authentication' | 'folder' | 'api', public readonly status?: number) {
+    super('Drive request failed');
+  }
+}
+
+const validDriveFileId = /^[A-Za-z0-9_-]{10,200}$/;
+
+export function recordingsFolderStatus() {
+  return {
+    configured: Boolean(RECORDINGS_FOLDER_ID),
+    formatValid: validDriveFileId.test(RECORDINGS_FOLDER_ID),
+  };
+}
+
+function parseCredentials(value: string) {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+    if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+  } catch {
+    throw new DriveConfigurationError('invalid-json');
+  }
+
+  if (!parsed || typeof parsed !== 'object') throw new DriveConfigurationError('invalid-shape');
+  const credentials = parsed as Record<string, unknown>;
+  if (typeof credentials.client_email !== 'string' || typeof credentials.private_key !== 'string' || typeof credentials.project_id !== 'string') {
+    throw new DriveConfigurationError('invalid-shape');
+  }
+  return { ...credentials, private_key: credentials.private_key.replace(/\\n/g, '\n') };
+}
+
+export function driveConfigurationStatus() {
+  return process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? 'environment' : 'local-file';
+}
+
+async function getDriveClient() {
+  if (driveClient) {
+    return driveClient;
+  }
+
+  const credentialsValue = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
+  const credentialsJson = credentialsValue?.startsWith('{') || credentialsValue?.startsWith('"')
+    ? credentialsValue
+    : credentialsValue
+      ? await readFile(credentialsValue, 'utf8')
+      : await readFile(SERVICE_ACCOUNT_PATH, 'utf8').catch(() => { throw new DriveConfigurationError('missing'); });
+  const credentials = parseCredentials(credentialsJson);
+  const auth = new google.auth.GoogleAuth({
+    credentials,
+    scopes: ['https://www.googleapis.com/auth/drive.readonly'],
+  });
+
+  try {
+    await auth.getAccessToken();
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    throw new DriveRequestError('authentication', status);
+  }
+
+  driveClient = google.drive({ version: 'v3', auth });
+  return driveClient;
+}
+
+export function driveErrorCode(error: unknown) {
+  if (error instanceof DriveConfigurationError) return `configuration_${error.code}`;
+  if (error instanceof DriveRequestError) {
+    if (error.stage === 'authentication') return 'drive_authentication';
+    if (error.status === 403) return 'drive_authorization';
+    if (error.status === 404) return 'drive_folder_not_found';
+    return 'drive_api_error';
+  }
+  const response = (error as { response?: { status?: number; data?: { error?: { errors?: Array<{ reason?: string }> } } } })?.response;
+  const status = response?.status;
+  const reason = response?.data?.error?.errors?.[0]?.reason;
+  if (status === 401) return 'drive_authentication';
+  if (status === 403 || reason === 'insufficientPermissions') return 'drive_authorization';
+  if (status === 404 || reason === 'notFound') return 'drive_folder_not_found';
+  if (status && status >= 400) return 'drive_api_error';
+  return 'unknown_drive_error';
+}
+
+export async function listRecordingFiles() {
+  const drive = await getDriveClient();
+  const files: drive_v3.Schema$File[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    let response: { data: drive_v3.Schema$FileList };
+    try {
+      response = await drive.files.list({
+        q: `'${RECORDINGS_FOLDER_ID}' in parents and trashed = false`,
+        fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
+        orderBy: 'createdTime desc',
+        pageSize: 1000,
+        pageToken,
+        spaces: 'drive',
+      });
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      throw new DriveRequestError('folder', status);
+    }
+
+    files.push(...(response.data.files ?? []));
+    pageToken = response.data.nextPageToken ?? undefined;
+  } while (pageToken);
+
+  return files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/'));
+}
+
+export async function getRecordingFile(fileId: string) {
+  const drive = await getDriveClient();
+  const response = await drive.files.get({
+    fileId,
+    fields: 'id, name, mimeType, size',
+    supportsAllDrives: false,
+  });
+
+  const file = response.data;
+  if (!file.id || !file.name || !file.mimeType?.startsWith('audio/')) {
+    throw new Error('Requested file is not an audio recording');
+  }
+
+  return file;
+}
+
+export async function streamRecordingFile(fileId: string, range?: string) {
+  const drive = await getDriveClient();
+  return drive.files.get(
+    { fileId, alt: 'media', supportsAllDrives: false },
+    {
+      responseType: 'stream',
+      headers: range ? { Range: range } : undefined,
+    },
+  );
+}
