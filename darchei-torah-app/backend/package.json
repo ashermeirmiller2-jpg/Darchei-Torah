@@ -1,0 +1,13 @@
+{
+  "name": "darchei-torah-backend",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "googleapis": "^176.0.0",
+    "multer": "^2.0.2"
+  }
+}
