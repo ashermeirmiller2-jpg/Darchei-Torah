@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@expo/ui": "~57.0.14",
+    "@react-native-async-storage/async-storage": "^3.1.1",
     "expo": "~57.0.17",
     "expo-asset": "~57.0.15",
     "expo-audio": "~57.0.4",
@@ -41,6 +42,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "build:web": "expo export --platform web",
     "lint": "expo lint"
   },
   "private": true
