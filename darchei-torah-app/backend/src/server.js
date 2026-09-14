@@ -53,6 +53,17 @@ function safeErrorCode(error) {
   return 'unknown_drive_error';
 }
 
+function driveErrorDetails(error) {
+  const response = error?.response;
+  const apiError = response?.data?.error;
+  return {
+    code: safeErrorCode(error),
+    status: response?.status ?? error?.status ?? error?.code ?? null,
+    reason: apiError?.errors?.[0]?.reason ?? null,
+    message: apiError?.message ?? error?.message ?? null,
+  };
+}
+
 
 function getCredentials() {
   const configured = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
@@ -190,7 +201,41 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => { const name
 app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const category = findEntity(content.categories, req.params.id); if (!category) return res.status(404).json({ error: 'Category not found' }); Object.assign(category, { ...req.body, name: req.body.name === undefined ? category.name : String(req.body.name).trim().slice(0, 100), sortOrder: req.body.sortOrder === undefined ? category.sortOrder : Number(req.body.sortOrder), enabled: req.body.enabled === undefined ? category.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!category.name) return res.status(400).json({ error: 'Category name is required' }); await writeContent(content); res.json({ category: publicCategory(category) }); } catch { res.status(500).json({ error: 'Unable to update category' }); } });
 app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const previousLength = content.categories.length; content.categories = content.categories.filter((category) => category.id !== req.params.id); if (content.categories.length === previousLength) return res.status(404).json({ error: 'Category not found' }); Object.values(content.recordings).forEach((recording) => { if (recording.categoryId === req.params.id) delete recording.categoryId; }); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete category' }); } });
 app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const content = await readContent(); content.recordings[req.params.id] = { ...(content.recordings[req.params.id] || {}), ...req.body, updatedAt: new Date().toISOString() }; await writeContent(content); res.json({ recording: content.recordings[req.params.id] }); } catch { res.status(500).json({ error: 'Unable to save recording metadata' }); } });
-app.get('/api/recordings/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const drive = await getDrive(); const range = req.get('range'); const response = await drive.files.get({ fileId: req.params.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: range } : undefined }); const contentType = response.headers['content-type']; if (!contentType?.startsWith('audio/')) return res.status(404).json({ error: 'Unable to stream recording' }); const headers = { 'Accept-Ranges': response.headers['accept-ranges'] || 'bytes', 'Cache-Control': 'private, max-age=300', 'Content-Type': contentType, 'Content-Disposition': 'inline' }; const length = response.headers['content-length']; const contentRange = response.headers['content-range']; if (length) headers['Content-Length'] = String(length); if (contentRange) headers['Content-Range'] = contentRange; res.status(response.status === 206 ? 206 : 200).set(headers); response.data.pipe(res); } catch (error) { console.error('recording stream failed', safeErrorCode(error)); res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to stream recording' }); } });
+app.get('/api/recordings/:id', async (req, res) => {
+  if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
+  try {
+    const drive = await getDrive();
+    const range = req.get('range');
+    const metadata = await drive.files.get({
+      fileId: req.params.id,
+      fields: 'id,mimeType,size',
+      supportsAllDrives: false,
+    });
+    const contentType = metadata.data.mimeType;
+    if (!contentType?.startsWith('audio/')) return res.status(404).json({ error: 'Unable to stream recording' });
+
+    const response = await drive.files.get(
+      { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
+      { responseType: 'stream', headers: range ? { Range: range } : undefined },
+    );
+    const headers = {
+      'Accept-Ranges': response.headers['accept-ranges'] || 'bytes',
+      'Cache-Control': 'private, max-age=300',
+      'Content-Type': contentType,
+      'Content-Disposition': 'inline',
+    };
+    const length = response.headers['content-length'];
+    const contentRange = response.headers['content-range'];
+    if (length) headers['Content-Length'] = String(length);
+    else if (!range && metadata.data.size) headers['Content-Length'] = String(metadata.data.size);
+    if (contentRange) headers['Content-Range'] = contentRange;
+    res.status(response.status === 206 ? 206 : 200).set(headers);
+    response.data.pipe(res);
+  } catch (error) {
+    console.error('recording stream failed', driveErrorDetails(error));
+    res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to stream recording' });
+  }
+});
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await fsp.readFile(path.join(coversDirectory, `${req.params.id}.${extension(cover.mimeType)}`)); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch { res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
 app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); await fsp.mkdir(coversDirectory, { recursive: true }); const ext = extension(file.mimetype); const target = path.join(coversDirectory, `${req.params.id}.${ext}`); await fsp.writeFile(`${target}.tmp`, file.buffer); await fsp.rename(`${target}.tmp`, target); const mapping = await readMapping(); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); });
