@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 
-import { streamRecordingFile } from '@/lib/server/google-drive';
+import { getRecordingFile, recordingContentType, streamRecordingFile } from '@/lib/server/google-drive';
 
 type RouteContext = {
   params: { id: string };
@@ -16,11 +16,12 @@ export async function GET(request: Request, context?: RouteContext) {
 
   try {
     const requestedRange = request.headers.get('range');
-    const response = await streamRecordingFile(fileId, requestedRange ?? undefined);
-    const contentType = response.headers['content-type'];
-    if (!contentType?.startsWith('audio/')) {
+    const file = await getRecordingFile(fileId);
+    const contentType = recordingContentType(file);
+    if (!contentType) {
       return Response.json({ error: 'Unable to stream recording' }, { status: 404 });
     }
+    const response = await streamRecordingFile(fileId, requestedRange ?? undefined);
     const body = Readable.toWeb(response.data as Readable) as ReadableStream<Uint8Array>;
     const contentLength = response.headers['content-length'];
     const headers = new Headers({

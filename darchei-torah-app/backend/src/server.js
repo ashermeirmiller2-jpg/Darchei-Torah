@@ -32,6 +32,7 @@ const audioMimeTypesByExtension = new Map([
   ['wav', 'audio/wav'],
   ['webm', 'audio/webm'],
 ]);
+const audioOnlyVideoMimeTypes = new Set(['video/3gpp', 'video/3gpp2', 'video/mp4']);
 let driveClient;
 
 app.use((req, res, next) => {
@@ -112,14 +113,21 @@ async function getDrive() {
 function isAudioFile(file) {
   if (!file.id || !file.name || file.mimeType === driveFolderMimeType) return false;
   if (file.mimeType?.startsWith('audio/')) return true;
+  const extension = file.name.toLowerCase();
+  const audioOnlyVideo = audioOnlyVideoMimeTypes.has(file.mimeType) &&
+    file.videoMediaMetadata?.width === 0 &&
+    file.videoMediaMetadata?.height === 0 &&
+    (extension.endsWith('.ogg.ogx') || extension.endsWith('.oga.ogx') || extension.endsWith('.mp4'));
+  if (audioOnlyVideo) return true;
   if (file.mimeType !== 'application/octet-stream' && file.mimeType !== 'binary/octet-stream') return false;
-  const extension = file.name.toLowerCase().split('.').pop();
-  return audioFallbackExtensions.has(extension);
+  return audioFallbackExtensions.has(extension.split('.').pop());
 }
 
 function audioContentType(file) {
   if (!isAudioFile(file)) return null;
   if (file.mimeType?.startsWith('audio/')) return file.mimeType;
+  if (file.mimeType === 'video/3gpp' || file.mimeType === 'video/3gpp2') return 'audio/3gpp';
+  if (file.mimeType === 'video/mp4') return 'audio/mp4';
   return audioMimeTypesByExtension.get(file.name.toLowerCase().split('.').pop());
 }
 
@@ -130,7 +138,7 @@ async function listDriveContents(parentId) {
   do {
     const response = await drive.files.list({
       q: `'${parentId}' in parents and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
+      fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, videoMediaMetadata)',
       orderBy: 'createdTime desc', pageSize: 1000, pageToken, spaces: 'drive',
     });
     files.push(...(response.data.files || []));
@@ -248,7 +256,7 @@ app.get('/api/recordings/:id', async (req, res) => {
     const range = req.get('range');
     const metadata = await drive.files.get({
       fileId: req.params.id,
-      fields: 'id,name,mimeType,size',
+      fields: 'id,name,mimeType,size,videoMediaMetadata',
       supportsAllDrives: false,
     });
     const contentType = audioContentType(metadata.data);

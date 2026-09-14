@@ -4,6 +4,7 @@ import { google, type drive_v3 } from 'googleapis';
 export const RECORDINGS_FOLDER_ID = '1G-RZM80l31sM3vgjLsEzxiRF1AHm6na3';
 export const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const AUDIO_FALLBACK_EXTENSIONS = new Set(['aac', 'flac', 'm4a', 'mp3', 'mp4', 'oga', 'ogg', 'opus', 'wav', 'webm']);
+const AUDIO_ONLY_VIDEO_MIME_TYPES = new Set(['video/3gpp', 'video/3gpp2', 'video/mp4']);
 
 const SERVICE_ACCOUNT_PATH =
   '/home/codespace/.config/darchei-torah/google-service-account.json';
@@ -101,9 +102,23 @@ export function driveErrorCode(error: unknown) {
 function isAudioFile(file: drive_v3.Schema$File) {
   if (!file.id || !file.name || file.mimeType === DRIVE_FOLDER_MIME_TYPE) return false;
   if (file.mimeType?.startsWith('audio/')) return true;
+  const name = file.name.toLowerCase();
+  const audioOnlyVideo = AUDIO_ONLY_VIDEO_MIME_TYPES.has(file.mimeType || '') &&
+    file.videoMediaMetadata?.width === 0 &&
+    file.videoMediaMetadata?.height === 0 &&
+    (name.endsWith('.ogg.ogx') || name.endsWith('.oga.ogx') || name.endsWith('.mp4'));
+  if (audioOnlyVideo) return true;
   if (file.mimeType !== 'application/octet-stream' && file.mimeType !== 'binary/octet-stream') return false;
-  const extension = file.name.toLowerCase().split('.').pop();
+  const extension = name.split('.').pop();
   return Boolean(extension && AUDIO_FALLBACK_EXTENSIONS.has(extension));
+}
+
+export function recordingContentType(file: drive_v3.Schema$File) {
+  if (!isAudioFile(file)) return null;
+  if (file.mimeType?.startsWith('audio/')) return file.mimeType;
+  if (file.mimeType === 'video/3gpp' || file.mimeType === 'video/3gpp2') return 'audio/3gpp';
+  if (file.mimeType === 'video/mp4') return 'audio/mp4';
+  return `audio/${file.name!.toLowerCase().split('.').pop()}`;
 }
 
 export async function listDriveContents(parentId = RECORDINGS_FOLDER_ID) {
@@ -116,7 +131,7 @@ export async function listDriveContents(parentId = RECORDINGS_FOLDER_ID) {
     try {
       response = await drive.files.list({
         q: `'${parentId}' in parents and trashed = false`,
-        fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
+        fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, videoMediaMetadata)',
         orderBy: 'createdTime desc',
         pageSize: 1000,
         pageToken,
@@ -164,12 +179,12 @@ export async function getRecordingFile(fileId: string) {
   const drive = await getDriveClient();
   const response = await drive.files.get({
     fileId,
-    fields: 'id, name, mimeType, size',
+    fields: 'id, name, mimeType, size, videoMediaMetadata',
     supportsAllDrives: false,
   });
 
   const file = response.data;
-  if (!file.id || !file.name || !file.mimeType?.startsWith('audio/')) {
+  if (!recordingContentType(file)) {
     throw new Error('Requested file is not an audio recording');
   }
 
