@@ -19,6 +19,19 @@ const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const sessionDurationSeconds = 8 * 60 * 60;
 const cookieName = 'darchei_torah_admin';
 const driveFolderMimeType = 'application/vnd.google-apps.folder';
+const audioFallbackExtensions = new Set(['aac', 'flac', 'm4a', 'mp3', 'mp4', 'oga', 'ogg', 'opus', 'wav', 'webm']);
+const audioMimeTypesByExtension = new Map([
+  ['aac', 'audio/aac'],
+  ['flac', 'audio/flac'],
+  ['m4a', 'audio/mp4'],
+  ['mp3', 'audio/mpeg'],
+  ['mp4', 'audio/mp4'],
+  ['oga', 'audio/ogg'],
+  ['ogg', 'audio/ogg'],
+  ['opus', 'audio/opus'],
+  ['wav', 'audio/wav'],
+  ['webm', 'audio/webm'],
+]);
 let driveClient;
 
 app.use((req, res, next) => {
@@ -96,6 +109,20 @@ async function getDrive() {
   return driveClient;
 }
 
+function isAudioFile(file) {
+  if (!file.id || !file.name || file.mimeType === driveFolderMimeType) return false;
+  if (file.mimeType?.startsWith('audio/')) return true;
+  if (file.mimeType !== 'application/octet-stream' && file.mimeType !== 'binary/octet-stream') return false;
+  const extension = file.name.toLowerCase().split('.').pop();
+  return audioFallbackExtensions.has(extension);
+}
+
+function audioContentType(file) {
+  if (!isAudioFile(file)) return null;
+  if (file.mimeType?.startsWith('audio/')) return file.mimeType;
+  return audioMimeTypesByExtension.get(file.name.toLowerCase().split('.').pop());
+}
+
 async function listDriveContents(parentId) {
   const drive = await getDrive();
   const files = [];
@@ -110,7 +137,7 @@ async function listDriveContents(parentId) {
     pageToken = response.data.nextPageToken || undefined;
   } while (pageToken);
   return {
-    recordings: files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/')),
+    recordings: files.filter(isAudioFile),
     folders: files.filter((file) => file.id && file.name && file.mimeType === driveFolderMimeType),
   };
 }
@@ -221,11 +248,11 @@ app.get('/api/recordings/:id', async (req, res) => {
     const range = req.get('range');
     const metadata = await drive.files.get({
       fileId: req.params.id,
-      fields: 'id,mimeType,size',
+      fields: 'id,name,mimeType,size',
       supportsAllDrives: false,
     });
-    const contentType = metadata.data.mimeType;
-    if (!contentType?.startsWith('audio/')) return res.status(404).json({ error: 'Unable to stream recording' });
+    const contentType = audioContentType(metadata.data);
+    if (!contentType) return res.status(404).json({ error: 'Unable to stream recording' });
 
     const response = await drive.files.get(
       { fileId: req.params.id, alt: 'media', supportsAllDrives: false },

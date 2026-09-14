@@ -3,6 +3,7 @@ import { google, type drive_v3 } from 'googleapis';
 
 export const RECORDINGS_FOLDER_ID = '1G-RZM80l31sM3vgjLsEzxiRF1AHm6na3';
 export const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
+const AUDIO_FALLBACK_EXTENSIONS = new Set(['aac', 'flac', 'm4a', 'mp3', 'mp4', 'oga', 'ogg', 'opus', 'wav', 'webm']);
 
 const SERVICE_ACCOUNT_PATH =
   '/home/codespace/.config/darchei-torah/google-service-account.json';
@@ -97,6 +98,14 @@ export function driveErrorCode(error: unknown) {
   return 'unknown_drive_error';
 }
 
+function isAudioFile(file: drive_v3.Schema$File) {
+  if (!file.id || !file.name || file.mimeType === DRIVE_FOLDER_MIME_TYPE) return false;
+  if (file.mimeType?.startsWith('audio/')) return true;
+  if (file.mimeType !== 'application/octet-stream' && file.mimeType !== 'binary/octet-stream') return false;
+  const extension = file.name.toLowerCase().split('.').pop();
+  return Boolean(extension && AUDIO_FALLBACK_EXTENSIONS.has(extension));
+}
+
 export async function listDriveContents(parentId = RECORDINGS_FOLDER_ID) {
   const drive = await getDriveClient();
   const files: drive_v3.Schema$File[] = [];
@@ -123,7 +132,7 @@ export async function listDriveContents(parentId = RECORDINGS_FOLDER_ID) {
   } while (pageToken);
 
   return {
-    recordings: files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/')),
+    recordings: files.filter(isAudioFile),
     folders: files.filter((file) => file.id && file.name && file.mimeType === DRIVE_FOLDER_MIME_TYPE),
   };
 }
