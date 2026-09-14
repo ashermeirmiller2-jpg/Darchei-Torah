@@ -1,11 +1,15 @@
-import { driveErrorCode, listRecordingFiles } from '@/lib/server/google-drive';
+import { driveErrorCode, listDriveContents, RECORDINGS_FOLDER_ID } from '@/lib/server/google-drive';
+
+function publicFolder(folder: { id?: string | null; name?: string | null }, parentId: string) {
+	return { id: folder.id!, name: folder.name!, parentId };
+}
 
 export async function GET() {
 	try {
-		const files = await listRecordingFiles();
+		const contents = await listDriveContents();
 
 		return Response.json({
-			recordings: files.map((file) => ({
+			recordings: contents.recordings.map((file) => ({
 				id: file.id,
 				name: file.name,
 				mimeType: file.mimeType,
@@ -14,6 +18,7 @@ export async function GET() {
 				modifiedTime: file.modifiedTime ?? null,
 				streamUrl: `/api/recordings/${encodeURIComponent(file.id!)}`,
 			})),
+			folders: contents.folders.map((folder) => publicFolder(folder, RECORDINGS_FOLDER_ID)),
 		});
 	} catch (error) {
 		console.error('Unable to list Drive recordings:', driveErrorCode(error));

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { google, type drive_v3 } from 'googleapis';
 
 export const RECORDINGS_FOLDER_ID = '1G-RZM80l31sM3vgjLsEzxiRF1AHm6na3';
+export const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 
 const SERVICE_ACCOUNT_PATH =
   '/home/codespace/.config/darchei-torah/google-service-account.json';
@@ -96,7 +97,7 @@ export function driveErrorCode(error: unknown) {
   return 'unknown_drive_error';
 }
 
-export async function listRecordingFiles() {
+export async function listDriveContents(parentId = RECORDINGS_FOLDER_ID) {
   const drive = await getDriveClient();
   const files: drive_v3.Schema$File[] = [];
   let pageToken: string | undefined;
@@ -105,7 +106,7 @@ export async function listRecordingFiles() {
     let response: { data: drive_v3.Schema$FileList };
     try {
       response = await drive.files.list({
-        q: `'${RECORDINGS_FOLDER_ID}' in parents and trashed = false`,
+        q: `'${parentId}' in parents and trashed = false`,
         fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
         orderBy: 'createdTime desc',
         pageSize: 1000,
@@ -121,7 +122,33 @@ export async function listRecordingFiles() {
     pageToken = response.data.nextPageToken ?? undefined;
   } while (pageToken);
 
-  return files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/'));
+  return {
+    recordings: files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/')),
+    folders: files.filter((file) => file.id && file.name && file.mimeType === DRIVE_FOLDER_MIME_TYPE),
+  };
+}
+
+export async function listRecordingFiles() {
+  return (await listDriveContents()).recordings;
+}
+
+export async function assertFolderUnderRoot(folderId: string) {
+  if (folderId === RECORDINGS_FOLDER_ID) return { id: folderId, name: 'Recordings', parentId: null };
+  const drive = await getDriveClient();
+  const visited = new Set<string>();
+  let currentId: string | undefined = folderId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const folderResponse: { data: drive_v3.Schema$File } = await drive.files.get({
+      fileId: currentId,
+      fields: 'id,name,mimeType,parents',
+      supportsAllDrives: false,
+    });
+    if (folderResponse.data.mimeType !== DRIVE_FOLDER_MIME_TYPE) throw new DriveRequestError('folder', 404);
+    if (folderResponse.data.parents?.includes(RECORDINGS_FOLDER_ID)) return { id: folderResponse.data.id!, name: folderResponse.data.name!, parentId: RECORDINGS_FOLDER_ID };
+    currentId = folderResponse.data.parents?.[0];
+  }
+  throw new DriveRequestError('folder', 404);
 }
 
 export async function getRecordingFile(fileId: string) {

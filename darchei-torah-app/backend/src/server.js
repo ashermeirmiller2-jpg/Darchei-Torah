@@ -18,6 +18,7 @@ const maxImageBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const sessionDurationSeconds = 8 * 60 * 60;
 const cookieName = 'darchei_torah_admin';
+const driveFolderMimeType = 'application/vnd.google-apps.folder';
 let driveClient;
 
 app.use((req, res, next) => {
@@ -71,37 +72,48 @@ async function getDrive() {
   return driveClient;
 }
 
-async function listRecordings() {
+async function listDriveContents(parentId) {
   const drive = await getDrive();
   const files = [];
   let pageToken;
   do {
     const response = await drive.files.list({
-      q: `'${folderId}' in parents and trashed = false`,
+      q: `'${parentId}' in parents and trashed = false`,
       fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
       orderBy: 'createdTime desc', pageSize: 1000, pageToken, spaces: 'drive',
     });
     files.push(...(response.data.files || []));
     pageToken = response.data.nextPageToken || undefined;
   } while (pageToken);
-  return files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/'));
+  return {
+    recordings: files.filter((file) => file.id && file.name && file.mimeType?.startsWith('audio/')),
+    folders: files.filter((file) => file.id && file.name && file.mimeType === driveFolderMimeType),
+  };
 }
 
-async function getRecording(id) {
+async function listRecordings() {
+  return (await listDriveContents(folderId)).recordings;
+}
+
+async function assertFolderUnderRoot(requestedFolderId) {
+  if (requestedFolderId === folderId) return { id: folderId, name: 'Recordings', parentId: null };
   const drive = await getDrive();
-  const response = await drive.files.get({ fileId: id, fields: 'id,name,mimeType,size', supportsAllDrives: false });
-  const file = response.data;
-  if (!file.id || !file.name || !file.mimeType?.startsWith('audio/')) throw new Error('not audio');
-  return file;
+  const visited = new Set();
+  let currentId = requestedFolderId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const response = await drive.files.get({ fileId: currentId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
+    if (response.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
+    if (response.data.parents?.includes(folderId)) return { id: response.data.id, name: response.data.name, parentId: folderId };
+    currentId = response.data.parents?.[0];
+  }
+  const error = new Error('folder is outside recordings root');
+  error.code = 404;
+  throw error;
 }
 
-function parseRange(value, size) {
-  if (!value?.startsWith('bytes=') || !Number.isFinite(size) || size <= 0) return null;
-  const [startValue, endValue] = value.slice(6).split('-', 2);
-  const start = startValue ? Number(startValue) : size - Number(endValue);
-  const end = endValue ? Number(endValue) : size - 1;
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || start >= size) return null;
-  return { start, end: Math.min(end, size - 1) };
+function publicFolder(folder, parentId) {
+  return { id: folder.id, name: folder.name, parentId };
 }
 
 function sign(value) { return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(value).digest('base64url'); }
@@ -156,8 +168,9 @@ function findEntity(items, id) { return items.find((item) => item.id === id); }
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 app.get('/health', (_req, res) => res.json({ ok: true }));
-app.get('/api/recordings', async (_req, res) => { try { const files = await listRecordings(); res.json({ recordings: files.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size ? Number(file.size) : null, createdTime: file.createdTime || null, modifiedTime: file.modifiedTime || null, streamUrl: `/api/recordings/${encodeURIComponent(file.id)}` })) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
-app.get('/api/home', async (_req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); res.json(buildHome(content, files, covers)); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
+app.get('/api/recordings', async (_req, res) => { try { const contents = await listDriveContents(folderId); res.json({ recordings: contents.recordings.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size ? Number(file.size) : null, createdTime: file.createdTime || null, modifiedTime: file.modifiedTime || null, streamUrl: `/api/recordings/${encodeURIComponent(file.id)}` })), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
+app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
+app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); res.json({ ...buildHome(content, contents.recordings, covers), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/rabbis', async (_req, res) => { try { const content = await readContent(); res.json({ rabbis: content.rabbis.filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
 app.get('/api/rabbis/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const home = buildHome(content, files, covers); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
@@ -177,7 +190,7 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => { const name
 app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const category = findEntity(content.categories, req.params.id); if (!category) return res.status(404).json({ error: 'Category not found' }); Object.assign(category, { ...req.body, name: req.body.name === undefined ? category.name : String(req.body.name).trim().slice(0, 100), sortOrder: req.body.sortOrder === undefined ? category.sortOrder : Number(req.body.sortOrder), enabled: req.body.enabled === undefined ? category.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!category.name) return res.status(400).json({ error: 'Category name is required' }); await writeContent(content); res.json({ category: publicCategory(category) }); } catch { res.status(500).json({ error: 'Unable to update category' }); } });
 app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const previousLength = content.categories.length; content.categories = content.categories.filter((category) => category.id !== req.params.id); if (content.categories.length === previousLength) return res.status(404).json({ error: 'Category not found' }); Object.values(content.recordings).forEach((recording) => { if (recording.categoryId === req.params.id) delete recording.categoryId; }); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete category' }); } });
 app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const content = await readContent(); content.recordings[req.params.id] = { ...(content.recordings[req.params.id] || {}), ...req.body, updatedAt: new Date().toISOString() }; await writeContent(content); res.json({ recording: content.recordings[req.params.id] }); } catch { res.status(500).json({ error: 'Unable to save recording metadata' }); } });
-app.get('/api/recordings/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const file = await getRecording(req.params.id); const size = file.size ? Number(file.size) : null; const range = size ? parseRange(req.get('range'), size) : null; if (req.get('range') && size && !range) return res.status(416).set('Content-Range', `bytes */${size}`).end(); const drive = await getDrive(); const response = await drive.files.get({ fileId: req.params.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: `bytes=${range.start}-${range.end}` } : undefined }); const headers = { 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=300', 'Content-Type': file.mimeType, 'Content-Disposition': `inline; filename="${encodeURIComponent(file.name)}"` }; const length = response.headers['content-length'] || (range ? range.end - range.start + 1 : size); if (length) headers['Content-Length'] = String(length); if (range) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`; res.status(range ? 206 : 200).set(headers); response.data.pipe(res); } catch (error) { console.error('recording stream failed', safeErrorCode(error)); res.status(404).json({ error: 'Unable to stream recording' }); } });
+app.get('/api/recordings/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const drive = await getDrive(); const range = req.get('range'); const response = await drive.files.get({ fileId: req.params.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: range } : undefined }); const contentType = response.headers['content-type']; if (!contentType?.startsWith('audio/')) return res.status(404).json({ error: 'Unable to stream recording' }); const headers = { 'Accept-Ranges': response.headers['accept-ranges'] || 'bytes', 'Cache-Control': 'private, max-age=300', 'Content-Type': contentType, 'Content-Disposition': 'inline' }; const length = response.headers['content-length']; const contentRange = response.headers['content-range']; if (length) headers['Content-Length'] = String(length); if (contentRange) headers['Content-Range'] = contentRange; res.status(response.status === 206 ? 206 : 200).set(headers); response.data.pipe(res); } catch (error) { console.error('recording stream failed', safeErrorCode(error)); res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to stream recording' }); } });
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await fsp.readFile(path.join(coversDirectory, `${req.params.id}.${extension(cover.mimeType)}`)); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch { res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
 app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); await fsp.mkdir(coversDirectory, { recursive: true }); const ext = extension(file.mimetype); const target = path.join(coversDirectory, `${req.params.id}.${ext}`); await fsp.writeFile(`${target}.tmp`, file.buffer); await fsp.rename(`${target}.tmp`, target); const mapping = await readMapping(); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); });
