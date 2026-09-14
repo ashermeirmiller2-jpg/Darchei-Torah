@@ -1,6 +1,7 @@
 import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { usePathname, useRouter } from 'expo-router';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { readStored, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
 export type ListenerRecording = {
@@ -55,6 +56,63 @@ type ListenerContextValue = {
 const ListenerContext = createContext<ListenerContextValue | null>(null);
 
 export function ListenerProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(Platform.OS !== 'web');
+  useEffect(() => {
+    if (Platform.OS === 'web') setReady(true);
+  }, []);
+  if (!ready) return <ListenerContext.Provider value={bootstrapValue}>{children}</ListenerContext.Provider>;
+  return <ListenerRuntime>{children}</ListenerRuntime>;
+}
+
+const bootstrapPlayer = {
+  play: () => {},
+  pause: () => {},
+  seekTo: (_seconds: number) => {},
+  replace: (_source: AudioSource) => {},
+  setPlaybackRate: (_rate: number) => {},
+} as ReturnType<typeof useAudioPlayer>;
+const bootstrapStatus = {
+  didJustFinish: false,
+  currentTime: 0,
+  duration: 0,
+  playing: false,
+} as ReturnType<typeof useAudioPlayerStatus>;
+const bootstrapValue: ListenerContextValue = {
+  player: bootstrapPlayer,
+  status: bootstrapStatus,
+  activeRecording: null,
+  queue: [],
+  favorites: [],
+  positions: {},
+  playlists: [],
+  recent: [],
+  playbackRate: 1,
+  repeatMode: 'off',
+  toggleFavorite: () => {},
+  isFavorite: () => false,
+  play: () => {},
+  playAll: () => {},
+  next: () => {},
+  previous: () => {},
+  toggleShuffle: () => {},
+  shuffle: false,
+  savePosition: () => {},
+  createPlaylist: () => {},
+  renamePlaylist: () => {},
+  deletePlaylist: () => {},
+  addToPlaylist: () => {},
+  removeFromPlaylist: () => {},
+  reorderPlaylist: () => {},
+  openFullPlayer: () => {},
+  seekTo: () => {},
+  addToQueue: () => {},
+  removeFromQueue: () => {},
+  clearQueue: () => {},
+  setPlaybackRate: () => {},
+  setRepeatMode: () => {},
+};
+
+function ListenerRuntime({ children }: { children: ReactNode }) {
   const player = useAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
   const router = useRouter();

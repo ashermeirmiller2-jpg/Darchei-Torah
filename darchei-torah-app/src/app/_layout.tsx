@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import { Platform, useColorScheme } from 'react-native';
@@ -17,7 +17,7 @@ export default function TabLayout() {
       <Head><title>Darchei Torah | Torah listening</title><meta name="description" content="Listen to shiurim and Torah recordings from Darchei Torah." /></Head>
       <ListenerProvider>
         <AnimatedSplashOverlay />
-        {Platform.OS !== 'web' && <AppTabs />}
+        {Platform.OS !== 'web' ? <AppTabs /> : <Stack screenOptions={{ headerShown: false }} />}
         <MiniPlayer />
       </ListenerProvider>
     </ThemeProvider>
