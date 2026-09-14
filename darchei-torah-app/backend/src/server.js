@@ -64,6 +64,19 @@ function driveErrorDetails(error) {
   };
 }
 
+function requestedContentRange(range, size) {
+  if (!range || !size) return null;
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (!match) return null;
+  const start = Number(match[1]);
+  const requestedEnd = match[2] ? Number(match[2]) : size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || start > requestedEnd || start >= size) return null;
+  return {
+    value: `bytes ${start}-${Math.min(requestedEnd, size - 1)}/${size}`,
+    length: Math.min(requestedEnd, size - 1) - start + 1,
+  };
+}
+
 
 function getCredentials() {
   const configured = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
@@ -225,9 +238,13 @@ app.get('/api/recordings/:id', async (req, res) => {
       'Content-Disposition': 'inline',
     };
     const length = response.headers['content-length'];
-    const contentRange = response.headers['content-range'];
+    const contentRange = response.headers['content-range'] ?? requestedContentRange(range, Number(metadata.data.size))?.value;
     if (length) headers['Content-Length'] = String(length);
     else if (!range && metadata.data.size) headers['Content-Length'] = String(metadata.data.size);
+    else if (response.status === 206) {
+      const rangeDetails = requestedContentRange(range, Number(metadata.data.size));
+      if (rangeDetails) headers['Content-Length'] = String(rangeDetails.length);
+    }
     if (contentRange) headers['Content-Range'] = contentRange;
     res.status(response.status === 206 ? 206 : 200).set(headers);
     response.data.pipe(res);
