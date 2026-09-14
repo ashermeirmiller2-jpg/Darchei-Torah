@@ -1,0 +1,11 @@
+import { Image } from 'expo-image';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useListener } from '@/components/listener-provider';
+
+export function MiniPlayer() {
+  const { activeRecording, status, openFullPlayer, player } = useListener();
+  if (!activeRecording) return null;
+  const progress = status.duration ? Math.min(100, (status.currentTime / status.duration) * 100) : 0;
+  return <View style={styles.container}><Pressable onPress={openFullPlayer} style={styles.identity}><View style={styles.art}>{activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Text style={styles.mark}>DT</Text>}</View><View style={styles.copy}><Text style={styles.title} numberOfLines={1}>{activeRecording.title}</Text><Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text></View></Pressable><Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => status.playing ? player.pause() : player.play()} style={styles.play}><Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text></Pressable><View style={styles.progress}><View style={[styles.fill, { width: `${progress}%` }]} /></View></View>;
+}
+const styles = StyleSheet.create({ container: { backgroundColor: '#242B32', borderTopColor: '#3A424B', borderTopWidth: 1, bottom: 0, elevation: 12, flexDirection: 'row', minHeight: 68, padding: 10, position: 'absolute', width: '100%', zIndex: 10 }, identity: { alignItems: 'center', flex: 1 }, art: { alignItems: 'center', backgroundColor: '#26343A', borderRadius: 5, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 }, mark: { color: '#D9A56B', fontSize: 13, fontWeight: '800' }, copy: { marginLeft: 10, flex: 1 }, title: { color: '#F2EEE7', fontSize: 13, fontWeight: '700' }, speaker: { color: '#89909A', fontSize: 11, marginTop: 3 }, play: { alignItems: 'center', backgroundColor: '#D9A56B', borderRadius: 20, height: 40, justifyContent: 'center', marginLeft: 10, width: 40 }, playText: { color: '#101317', fontWeight: '800' }, progress: { backgroundColor: '#4B535C', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 }, fill: { backgroundColor: '#D9A56B', height: 3 } });

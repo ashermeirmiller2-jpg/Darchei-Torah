@@ -14,17 +14,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { apiUrl } from '@/lib/api';
 
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
 // TODO: Replace the fallback artwork with the official Darchei Torah logo asset when available.
-const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/$/, '');
 
 type Shiur = { id: string; name: string; mimeType: string; createdTime: string | null };
 type Cover = { coverUrl: string; fileName: string; mimeType: string; updatedAt: string };
-
-function apiUrl(path: string) {
-  return `${apiBaseUrl}${path}`;
-}
 
 function DefaultCover({ style }: { style?: object }) {
   return <View style={[styles.defaultCover, style]}><Text style={styles.defaultCoverMark}>DT</Text><Text style={styles.defaultCoverBrand}>Darchei Torah</Text><Text style={styles.defaultCoverType}>SHIURIM</Text></View>;

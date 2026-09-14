@@ -27,6 +27,12 @@ export default function AppTabs() {
           <TabTrigger name="explore" href="/explore" asChild>
             <TabButton>Explore</TabButton>
           </TabTrigger>
+          <TabTrigger name="favorites" href={'/favorites' as never} asChild>
+            <TabButton>Favorites</TabButton>
+          </TabTrigger>
+          <TabTrigger name="playlists" href={'/playlists' as never} asChild>
+            <TabButton>Playlists</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>

@@ -1,8 +1,12 @@
-import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
+import { type AudioSource } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
+import { useListener } from '@/components/listener-provider';
+import { PublicHome } from '@/components/public-site';
+import { apiUrl } from '@/lib/api';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,6 +37,23 @@ type DriveShiur = {
   size: number | null;
   createdTime: string | null;
   streamUrl: string;
+  title?: string;
+  rabbiName?: string;
+  speaker?: string;
+  description?: string;
+  category?: string;
+  featured?: boolean;
+  new?: boolean;
+  playCount?: number;
+};
+
+type HomePayload = {
+  recordings?: DriveShiur[];
+  rabbis?: Array<{ id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean }>;
+  categories?: Array<{ name: string }>;
+  featuredShiurim?: DriveShiur[];
+  newThisWeek?: DriveShiur[];
+  trending?: DriveShiur[];
 };
 
 type CoverAssignment = {
@@ -40,27 +61,21 @@ type CoverAssignment = {
   updatedAt: string;
 };
 
-const categories = ['All', 'Parsha', 'Halacha', 'Gemara', 'Hashkafa', 'Mussar'];
+const defaultCategories = ['All'];
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
-const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/$/, '');
-
-function apiUrl(path: string) {
-  return `${apiBaseUrl}${path}`;
-}
-
 function displayCategory(filename: string) {
   const lowerName = filename.toLowerCase();
-  return categories.slice(1).find((category) => lowerName.includes(category.toLowerCase())) ?? 'Torah';
+  return defaultCategories.slice(1).find((category) => lowerName.includes(category.toLowerCase())) ?? 'Torah';
 }
 
 function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>): Shiur {
-  const category = displayCategory(recording.name);
+  const category = recording.category || displayCategory(recording.name);
   const assignment = covers[recording.id];
 
   return {
     id: recording.id,
-    title: recording.name,
-    speaker: 'Darchei Torah',
+    title: recording.title || recording.name,
+    speaker: recording.rabbiName || recording.speaker || 'Darchei Torah',
     category,
     date: recording.createdTime
       ? new Date(recording.createdTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -91,31 +106,44 @@ function Artwork({ shiur, source, large = false, wide = false, onError }: { shiu
 }
 
 export default function HomeScreen() {
+  if (Platform.OS === 'web') return <PublicHome />;
   const router = useRouter();
-  const player = useAudioPlayer(null);
-  const status = useAudioPlayerStatus(player);
+  const { player, status, activeRecording, favorites: favoriteIds, positions, isFavorite, toggleFavorite, play, playAll, seekTo } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [categoryNames, setCategoryNames] = useState(defaultCategories);
+  const [featuredIds, setFeaturedIds] = useState<string[]>([]);
+  const [newIds, setNewIds] = useState<string[]>([]);
+  const [trendingIds, setTrendingIds] = useState<string[]>([]);
+  const [featuredRabbis, setFeaturedRabbis] = useState<HomePayload['rabbis']>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [progressWidth, setProgressWidth] = useState(0);
-  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>([]);
   const [failedCoverIds, setFailedCoverIds] = useState<string[]>([]);
 
   const loadShiurim = async () => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [recordingsResponse, coversResponse] = await Promise.all([fetch(apiUrl('/api/recordings')), fetch(apiUrl('/api/covers'))]);
-      const payload = (await recordingsResponse.json()) as { recordings?: DriveShiur[]; error?: string };
+      const [homeResponse, coversResponse] = await Promise.all([fetch(apiUrl('/api/home')), fetch(apiUrl('/api/covers'))]);
+      const payload = (await homeResponse.json()) as HomePayload & { error?: string };
       const coverPayload = (await coversResponse.json()) as Record<string, CoverAssignment>;
-      if (!recordingsResponse.ok) throw new Error(payload.error ?? 'Unable to load shiurim');
+      if (!homeResponse.ok) {
+        const fallbackResponse = await fetch(apiUrl('/api/recordings'));
+        const fallbackPayload = (await fallbackResponse.json()) as { recordings?: DriveShiur[]; error?: string };
+        if (!fallbackResponse.ok) throw new Error(fallbackPayload.error ?? payload.error ?? 'Unable to load shiurim');
+        setShiurim((fallbackPayload.recordings ?? []).map((recording) => toShiur(recording, coversResponse.ok ? coverPayload : {})));
+        return;
+      }
       setShiurim((payload.recordings ?? []).map((recording) => toShiur(recording, coversResponse.ok ? coverPayload : {})));
+      setCategoryNames(['All', ...(payload.categories ?? []).map((item) => item.name).filter(Boolean)]);
+      setFeaturedIds((payload.featuredShiurim ?? []).map((recording) => recording.id));
+      setNewIds((payload.newThisWeek ?? []).map((recording) => recording.id));
+      setTrendingIds((payload.trending ?? []).map((recording) => recording.id));
+      setFeaturedRabbis((payload.rabbis ?? []).filter((rabbi) => rabbi.featured));
       setFailedCoverIds([]);
     } catch {
       setErrorMessage('Shiurim could not be loaded right now.');
@@ -137,15 +165,18 @@ export default function HomeScreen() {
     });
   }, [category, query, shiurim]);
 
-  const featured = filteredShiurim[0];
-  const recent = filteredShiurim.slice(0, 4);
+  const byIds = (ids: string[]) => ids.map((id) => shiurim.find((shiur) => shiur.id === id)).filter((shiur): shiur is Shiur => Boolean(shiur));
+  const featured = byIds(featuredIds)[0] ?? filteredShiurim[0];
+  const recent = byIds(newIds).slice(0, 4);
+  const trending = byIds(trendingIds).slice(0, 8);
   const favorites = favoriteIds
     .map((id) => shiurim.find((shiur) => shiur.id === id))
     .filter((shiur): shiur is Shiur => Boolean(shiur));
-  const recentlyPlayed = recentlyPlayedIds
+  const recentlyPlayed = Object.keys(positions)
+    .sort((a, b) => positions[b] - positions[a])
     .map((id) => shiurim.find((shiur) => shiur.id === id))
     .filter((shiur): shiur is Shiur => Boolean(shiur));
-  const activeShiur = shiurim.find((shiur) => shiur.id === activeId) ?? null;
+  const activeShiur = shiurim.find((shiur) => shiur.id === activeRecording?.id) ?? null;
   const isWide = width >= 760;
 
   const coverSource = (shiur: Shiur): number | { uri: string } => {
@@ -156,32 +187,17 @@ export default function HomeScreen() {
   const markCoverFailed = (shiurId: string) => setFailedCoverIds((current) => current.includes(shiurId) ? current : [...current, shiurId]);
 
   const togglePlayback = (shiur: Shiur) => {
-    if (activeId !== shiur.id) {
-      player.replace(shiur.source);
-      setActiveId(shiur.id);
-      setRecentlyPlayedIds((current) => [shiur.id, ...current.filter((id) => id !== shiur.id)].slice(0, 8));
-      player.play();
-    } else if (status.playing) {
-      player.pause();
-    } else {
-      player.play();
-    }
-  };
-
-  const toggleFavorite = (shiurId: string) => {
-    setFavoriteIds((current) =>
-      current.includes(shiurId) ? current.filter((id) => id !== shiurId) : [...current, shiurId],
-    );
+    play(shiur, filteredShiurim);
   };
 
   const seek = (locationX: number) => {
     if (progressWidth > 0 && status.duration > 0) {
-      player.seekTo((locationX / progressWidth) * status.duration);
+      seekTo((locationX / progressWidth) * status.duration);
     }
   };
 
   const renderPlayButton = (shiur: Shiur, light = false) => {
-    const isActive = activeId === shiur.id;
+    const isActive = activeRecording?.id === shiur.id;
     return (
       <Pressable
         accessibilityLabel={isActive && status.playing ? `Pause ${shiur.title}` : `Play ${shiur.title}`}
@@ -193,13 +209,13 @@ export default function HomeScreen() {
   };
 
   const renderFavoriteButton = (shiur: Shiur) => {
-    const isFavorite = favoriteIds.includes(shiur.id);
+    const favorite = isFavorite(shiur.id);
     return (
       <Pressable
-        accessibilityLabel={isFavorite ? `Remove ${shiur.title} from favorites` : `Add ${shiur.title} to favorites`}
+        accessibilityLabel={favorite ? `Remove ${shiur.title} from favorites` : `Add ${shiur.title} to favorites`}
         onPress={() => toggleFavorite(shiur.id)}
         style={({ pressed }) => [styles.favoriteButton, pressed && styles.pressed]}>
-        <Text style={[styles.favoriteIcon, isFavorite && styles.favoriteIconActive]}>{isFavorite ? '★' : '☆'}</Text>
+        <Text style={[styles.favoriteIcon, favorite && styles.favoriteIconActive]}>{favorite ? '★' : '☆'}</Text>
       </Pressable>
     );
   };
@@ -232,7 +248,7 @@ export default function HomeScreen() {
             <View style={styles.brandLockup}>
               <View><Text style={styles.brand}>Darchei Torah</Text><Text style={styles.brandSub}>A home for Torah listening</Text></View>
             </View>
-            <Pressable accessibilityLabel="Open Shiur cover manager" onPress={() => router.push('/admin/covers')} style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}><Text style={styles.headerAction}>ADMIN</Text></Pressable>
+            <Pressable accessibilityLabel="Open admin dashboard" onPress={() => router.push('/admin' as never)} style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}><Text style={styles.headerAction}>ADMIN</Text></Pressable>
           </View>
 
           <View style={styles.searchBox}>
@@ -249,7 +265,7 @@ export default function HomeScreen() {
           </View>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-            {categories.map((item) => (
+            {categoryNames.map((item) => (
               <Pressable key={item} onPress={() => setCategory(item)} style={[styles.category, category === item && styles.categoryActive]}>
                 <Text style={[styles.categoryText, category === item && styles.categoryTextActive]}>{item}</Text>
               </Pressable>
@@ -282,20 +298,18 @@ export default function HomeScreen() {
                 </View>
               )}
 
+              {featuredRabbis && featuredRabbis.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Featured Rabbis</Text><Text style={styles.sectionCount}>{featuredRabbis.length}</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>{featuredRabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => router.push(`/rabbis/${rabbi.id}` as never)} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text style={styles.rabbiName} numberOfLines={1}>{rabbi.name}</Text><Text style={styles.rabbiDescription} numberOfLines={2}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable>)}</ScrollView></>}
+
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Favorites</Text><Text style={styles.sectionCount}>{favorites.length}</Text></View>
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}
 
-              {recentlyPlayed.length > 0 && (
-                <>
-                  <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Recently Played</Text><Text style={styles.sectionCount}>{recentlyPlayed.length}</Text></View>
-                  {renderShelf(recentlyPlayed)}
-                </>
-              )}
+              {recentlyPlayed.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Listening</Text><Text style={styles.sectionCount}>{recentlyPlayed.length}</Text></View>{renderShelf(recentlyPlayed)}</>}
 
-              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Recently Added</Text><Text style={styles.sectionCount}>{recent.length}</Text></View>
-              {renderShelf(recent)}
+              {recent.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>New This Week</Text><Text style={styles.sectionCount}>{recent.length}</Text></View>{renderShelf(recent)}</>}
 
-              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All Shiurim</Text><Text style={styles.sectionCount}>{filteredShiurim.length}</Text></View>
+              {trending.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Trending</Text><Text style={styles.sectionCount}>{trending.length}</Text></View>{renderShelf(trending)}</>}
+
+              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All Shiurim</Text><View style={styles.sectionActions}><Text style={styles.sectionCount}>{filteredShiurim.length}</Text><Pressable onPress={() => playAll(filteredShiurim)} style={styles.playAll}><Text style={styles.playAllText}>Play All</Text></Pressable></View></View>
               <View style={styles.allList}>
                 {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text style={styles.cardTitle} numberOfLines={1}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
                 {filteredShiurim.length === 0 && <Text style={styles.noResults}>No shiurim match your search.</Text>}
@@ -305,7 +319,7 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
 
-      {activeId && (
+      {activeRecording && (
         <View style={[styles.nowPlaying, { paddingBottom: insets.bottom + 10 }]}>
           <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
           <Pressable onLayout={(event) => setProgressWidth(event.nativeEvent.layout.width)} onPress={(event) => seek(event.nativeEvent.locationX)} style={styles.progressTrack}><View style={[styles.progressFill, { width: `${status.duration ? (status.currentTime / status.duration) * 100 : 0}%` }]} /></Pressable>
@@ -393,6 +407,15 @@ const styles = StyleSheet.create({
   retryButton: { backgroundColor: '#D9A56B', borderRadius: 6, marginTop: 18, paddingHorizontal: 18, paddingVertical: 10 },
   retryText: { color: '#101317', fontSize: 12, fontWeight: '800' },
   noResults: { color: '#89909A', paddingVertical: 30, textAlign: 'center' },
+  rabbiCard: { backgroundColor: '#1B2026', borderColor: '#2A3139', borderRadius: 12, borderWidth: 1, marginRight: 14, padding: 10, width: 170 },
+  rabbiPhoto: { backgroundColor: '#26343A', borderRadius: 8, height: 120, width: '100%' },
+  rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
+  rabbiInitials: { color: '#D9A56B', fontSize: 28, fontWeight: '800' },
+  rabbiName: { color: '#F2EEE7', fontSize: 14, fontWeight: '700', marginTop: 10 },
+  rabbiDescription: { color: '#89909A', fontSize: 11, lineHeight: 16, marginTop: 4 },
+  sectionActions: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  playAll: { backgroundColor: '#D9A56B', borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 },
+  playAllText: { color: '#101317', fontSize: 10, fontWeight: '800' },
   nowPlaying: { backgroundColor: '#242B32', borderTopColor: '#3A424B', borderTopWidth: 1, bottom: 0, elevation: 10, left: 0, paddingBottom: 10, paddingHorizontal: 20, paddingTop: 12, position: 'absolute', right: 0, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10 },
   nowPlayingTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   nowPlayingIdentity: { alignItems: 'center', flex: 1, flexDirection: 'row', marginRight: 12 },

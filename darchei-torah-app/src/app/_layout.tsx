@@ -1,9 +1,12 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
+import { ListenerProvider } from '@/components/listener-provider';
+import { MiniPlayer } from '@/components/mini-player';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -11,8 +14,12 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+      <Head><title>Darchei Torah | Torah listening</title><meta name="description" content="Listen to shiurim and Torah recordings from Darchei Torah." /></Head>
+      <ListenerProvider>
+        <AnimatedSplashOverlay />
+        {Platform.OS !== 'web' && <AppTabs />}
+        <MiniPlayer />
+      </ListenerProvider>
     </ThemeProvider>
   );
 }
