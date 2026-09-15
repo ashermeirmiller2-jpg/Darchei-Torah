@@ -30,8 +30,8 @@ type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?:
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
-  const coverStyle = [styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile];
-  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={[...coverStyle, styles.coverFallback]}><Image source={darcheiTorahLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Darchei Torah</Text></View>;
+  const coverStyle = StyleSheet.flatten([styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile]);
+  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={StyleSheet.flatten([coverStyle, styles.coverFallback])}><Image source={darcheiTorahLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Darchei Torah</Text></View>;
 }
 
 function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
