@@ -69,7 +69,7 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
           const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
           return (
             <Link key={item.href} href={item.href as never} asChild>
-              <Pressable style={[styles.navItem, isActive && styles.navItemActive]}>
+              <Pressable style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
                 <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
               </Pressable>
             </Link>
