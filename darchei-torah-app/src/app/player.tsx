@@ -2,8 +2,174 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useListener } from '@/components/listener-provider';
 
-export default function FullPlayer() { const router = useRouter(); const { activeRecording, status, player, next, previous, shuffle, toggleShuffle, queue, play, seekTo, repeatMode, setRepeatMode, playbackRate, setPlaybackRate, isFavorite, toggleFavorite, removeFromQueue, clearQueue } = useListener(); const [trackWidth, setTrackWidth] = useState(0); if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>; const progress = status.duration ? (status.currentTime / status.duration) * 100 : 0; const rates = [0.75, 1, 1.25, 1.5, 1.75, 2]; return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}><Pressable accessibilityLabel="Close player" onPress={() => router.back()}><Text style={styles.close}>‹ Back</Text></Pressable><View style={styles.cover}>{activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Text style={styles.mark}>DT</Text>}</View><Text style={styles.title}>{activeRecording.title}</Text><Text style={styles.speaker}>{activeRecording.speaker}</Text><Pressable accessibilityLabel="Seek in recording" onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)} onPress={(event) => trackWidth > 0 && seekTo((event.nativeEvent.locationX / trackWidth) * status.duration)} style={styles.track}><View style={[styles.fill, { width: `${progress}%` }]} /></Pressable><View style={styles.times}><Text>{format(status.currentTime)}</Text><Text>{format(status.duration)}</Text></View><View style={styles.controls}><Pressable accessibilityLabel="Previous" onPress={previous}><Text style={styles.control}>|‹</Text></Pressable><Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => status.playing ? player.pause() : player.play()} style={styles.main}><Text style={styles.mainText}>{status.playing ? 'Ⅱ' : '▶'}</Text></Pressable><Pressable accessibilityLabel="Next" onPress={next}><Text style={styles.control}>›|</Text></Pressable></View><View style={styles.actions}><Pressable onPress={() => toggleFavorite(activeRecording.id)}><Text style={styles.action}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable onPress={toggleShuffle}><Text style={styles.action}>{shuffle ? '↝ Shuffle on' : '↝ Shuffle'}</Text></Pressable><Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')}><Text style={styles.action}>↻ {repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text></Pressable></View><View style={styles.rateRow}><Text style={styles.queueTitle}>Speed</Text>{rates.map((rate) => <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.rate, playbackRate === rate && styles.selected]}><Text style={styles.rateText}>{rate}x</Text></Pressable>)}</View><View style={styles.queueHeader}><Text style={styles.queueTitle}>Queue</Text><Pressable onPress={clearQueue}><Text style={styles.action}>Clear</Text></Pressable></View>{queue.map((recording) => <View key={recording.id} style={styles.queueItem}><Pressable onPress={() => play(recording, queue)} style={styles.queueCopy}><Text style={styles.queueText}>{recording.title}</Text><Text style={styles.queueSpeaker}>{recording.speaker}</Text></Pressable>{recording.id !== activeRecording.id && <Pressable accessibilityLabel={`Remove ${recording.title} from queue`} onPress={() => removeFromQueue(recording.id)}><Text style={styles.action}>×</Text></Pressable>}</View>)}</ScrollView></SafeAreaView>; }
-function format(seconds: number) { if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'; return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
-const styles = StyleSheet.create({ safe: { backgroundColor: '#101317', flex: 1 }, container: { alignItems: 'center', padding: 22, paddingBottom: 130 }, close: { alignSelf: 'flex-start', color: '#D9A56B', fontWeight: '700', marginBottom: 24 }, cover: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#26343A', borderRadius: 14, justifyContent: 'center', maxWidth: 360, overflow: 'hidden', width: '100%' }, mark: { color: '#D9A56B', fontSize: 58, fontWeight: '800' }, title: { color: '#F2EEE7', fontSize: 25, fontWeight: '700', marginTop: 25, textAlign: 'center' }, speaker: { color: '#D9A56B', fontSize: 14, marginTop: 7 }, track: { backgroundColor: '#4B535C', borderRadius: 3, height: 8, marginTop: 30, width: '100%' }, fill: { backgroundColor: '#D9A56B', height: 8 }, times: { color: '#89909A', flexDirection: 'row', justifyContent: 'space-between', marginTop: 7, width: '100%' }, controls: { alignItems: 'center', flexDirection: 'row', gap: 34, marginTop: 25 }, control: { color: '#F2EEE7', fontSize: 24, fontWeight: '700' }, main: { alignItems: 'center', backgroundColor: '#D9A56B', borderRadius: 30, height: 60, justifyContent: 'center', width: 60 }, mainText: { color: '#101317', fontSize: 18, fontWeight: '800' }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, justifyContent: 'center', marginTop: 24 }, action: { color: '#D9A56B', fontSize: 12, fontWeight: '700' }, rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 25 }, rate: { borderColor: '#4A535C', borderRadius: 6, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 }, selected: { backgroundColor: '#D9A56B', borderColor: '#D9A56B' }, rateText: { color: '#F2EEE7', fontSize: 11 }, queueHeader: { alignSelf: 'stretch', alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, queueTitle: { color: '#F2EEE7', fontSize: 20, fontWeight: '700', marginTop: 32 }, queueItem: { alignItems: 'center', alignSelf: 'stretch', borderBottomColor: '#303740', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingVertical: 13 }, queueCopy: { flex: 1 }, queueText: { color: '#F2EEE7', fontSize: 13, fontWeight: '700' }, queueSpeaker: { color: '#89909A', fontSize: 11, marginTop: 4 }, empty: { color: '#89909A', margin: 30 } });
+import { useListener } from '@/components/listener-provider';
+import { apiUrl } from '@/lib/api';
+
+const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+
+function format(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+function triggerDownload(recordingId: string, title: string) {
+  if (typeof document === 'undefined') return;
+  const anchor = document.createElement('a');
+  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.target = '_blank';
+  anchor.rel = 'noopener';
+  anchor.download = `${(title || 'darchei-torah').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
+export default function FullPlayer() {
+  const router = useRouter();
+  const {
+    activeRecording,
+    status,
+    player,
+    next,
+    previous,
+    shuffle,
+    toggleShuffle,
+    queue,
+    play,
+    seekTo,
+    repeatMode,
+    setRepeatMode,
+    playbackRate,
+    setPlaybackRate,
+    isFavorite,
+    toggleFavorite,
+    removeFromQueue,
+    clearQueue,
+    addToQueue,
+  } = useListener();
+  const [trackWidth, setTrackWidth] = useState(0);
+  if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
+
+  const progress = status.duration ? (status.currentTime / status.duration) * 100 : 0;
+  const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  const upNext = queue.filter((recording) => recording.id !== activeRecording.id);
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Pressable accessibilityLabel="Close player" onPress={() => router.back()}>
+          <Text style={styles.close}>‹ Back</Text>
+        </Pressable>
+
+        <View style={styles.cover}>
+          {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={darcheiTorahLogo} style={styles.mark} />}
+        </View>
+
+        <Text style={styles.title}>{activeRecording.title}</Text>
+        <Text style={styles.speaker}>{activeRecording.speaker}</Text>
+
+        <Pressable
+          accessibilityLabel="Seek in recording"
+          onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
+          onPress={(event) => trackWidth > 0 && seekTo((event.nativeEvent.locationX / trackWidth) * status.duration)}
+          style={styles.track}
+        >
+          <View style={[styles.fill, { width: `${progress}%` }]} />
+        </Pressable>
+
+        <View style={styles.times}>
+          <Text style={styles.timeText}>{format(status.currentTime)}</Text>
+          <Text style={styles.timeText}>{format(status.duration)}</Text>
+        </View>
+
+        <View style={styles.controls}>
+          <Pressable accessibilityLabel="Previous" onPress={previous} style={styles.controlButton}><Text style={styles.controlIcon}>⏮</Text></Pressable>
+          <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.main}>
+            <Text style={styles.mainText}>{status.playing ? '⏸' : '▶'}</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Next" onPress={next} style={styles.controlButton}><Text style={styles.controlIcon}>⏭</Text></Pressable>
+        </View>
+
+        <View style={styles.actions}>
+          <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}><Text style={styles.action}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable>
+          <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}><Text style={styles.action}>＋ Queue</Text></Pressable>
+          <Pressable onPress={() => triggerDownload(activeRecording.id, activeRecording.title)} style={styles.actionChip}><Text style={styles.action}>↓ Download</Text></Pressable>
+          <Pressable onPress={toggleShuffle} style={styles.actionChip}><Text style={styles.action}>{shuffle ? '↝ Shuffle on' : '↝ Shuffle'}</Text></Pressable>
+          <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}><Text style={styles.action}>↻ {repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text></Pressable>
+        </View>
+
+        <View style={styles.rateRow}>
+          <Text style={styles.queueTitle}>Speed</Text>
+          {rates.map((rate) => (
+            <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.rate, playbackRate === rate && styles.selected]}>
+              <Text style={[styles.rateText, playbackRate === rate && styles.rateTextSelected]}>{rate}x</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.queueHeader}>
+          <Text style={styles.queueTitle}>Now Playing</Text>
+          <Pressable onPress={clearQueue}><Text style={styles.action}>Clear queue</Text></Pressable>
+        </View>
+
+        <View key={activeRecording.id} style={styles.queueItemActive}>
+          <View style={styles.queueCopy}>
+            <Text style={styles.queueText}>{activeRecording.title}</Text>
+            <Text style={styles.queueSpeaker}>{activeRecording.speaker}</Text>
+          </View>
+        </View>
+
+        <Text style={styles.queueTitle}>Up Next</Text>
+        {upNext.length ? upNext.map((recording) => (
+          <View key={recording.id} style={styles.queueItem}>
+            <Pressable onPress={() => play(recording, queue)} style={styles.queueCopy}>
+              <Text style={styles.queueText}>{recording.title}</Text>
+              <Text style={styles.queueSpeaker}>{recording.speaker}</Text>
+            </Pressable>
+            <Pressable accessibilityLabel={`Remove ${recording.title} from queue`} onPress={() => removeFromQueue(recording.id)}>
+              <Text style={styles.action}>×</Text>
+            </Pressable>
+          </View>
+        )) : <Text style={styles.emptyText}>No queued recordings.</Text>}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { backgroundColor: '#f4f8ff', flex: 1 },
+  container: { alignItems: 'center', padding: 22, paddingBottom: 130 },
+  close: { alignSelf: 'flex-start', color: '#1d4ea8', fontWeight: '700', marginBottom: 24 },
+  cover: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#edf5ff', borderRadius: 20, justifyContent: 'center', maxWidth: 360, overflow: 'hidden', width: '100%' },
+  mark: { height: 80, resizeMode: 'contain', width: 80 },
+  title: { color: '#142950', fontSize: 26, fontWeight: '800', marginTop: 25, textAlign: 'center' },
+  speaker: { color: '#2d6cdf', fontSize: 14, marginTop: 7 },
+  track: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 10, marginTop: 30, overflow: 'hidden', width: '100%' },
+  fill: { backgroundColor: '#2d6cdf', height: 10 },
+  times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, width: '100%' },
+  timeText: { color: '#5b6e8d', fontSize: 12 },
+  controls: { alignItems: 'center', flexDirection: 'row', gap: 20, marginTop: 25 },
+  controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 42, justifyContent: 'center', width: 42 },
+  controlIcon: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },
+  main: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 60, justifyContent: 'center', width: 60 },
+  mainText: { color: '#ffffff', fontSize: 20, fontWeight: '800' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 24 },
+  actionChip: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10 },
+  action: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 25 },
+  rate: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
+  selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  rateText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
+  rateTextSelected: { color: '#ffffff' },
+  queueHeader: { alignSelf: 'stretch', alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 30 },
+  queueTitle: { color: '#142950', fontSize: 20, fontWeight: '800', marginTop: 10 },
+  queueItemActive: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#edf5ff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, padding: 12 },
+  queueItem: { alignItems: 'center', alignSelf: 'stretch', borderBottomColor: '#dfeaf7', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingVertical: 12 },
+  queueCopy: { flex: 1 },
+  queueText: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  queueSpeaker: { color: '#5b6e8d', fontSize: 11, marginTop: 4 },
+  emptyText: { color: '#5b6e8d', marginTop: 12, textAlign: 'center' },
+  empty: { color: '#5b6e8d', margin: 30 },
+});

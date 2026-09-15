@@ -291,6 +291,36 @@ app.get('/api/recordings/:id', async (req, res) => {
     res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to stream recording' });
   }
 });
+app.get('/api/recordings/:id/download', async (req, res) => {
+  if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
+  try {
+    const drive = await getDrive();
+    const metadata = await drive.files.get({
+      fileId: req.params.id,
+      fields: 'id,name,mimeType,size',
+      supportsAllDrives: false,
+    });
+    if (!isAudioFile(metadata.data)) return res.status(404).json({ error: 'Recording not found' });
+    const contentType = audioContentType(metadata.data) || 'application/octet-stream';
+    const fileName = (metadata.data.name || 'darchei-torah-recording').replace(/[\\/]+/g, '_');
+    const response = await drive.files.get(
+      { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
+      { responseType: 'stream' },
+    );
+
+    res.set({
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, max-age=300',
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    });
+    if (metadata.data.size) res.set('Content-Length', String(metadata.data.size));
+    response.data.pipe(res);
+  } catch (error) {
+    console.error('recording download failed', driveErrorDetails(error));
+    res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to download recording' });
+  }
+});
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await fsp.readFile(path.join(coversDirectory, `${req.params.id}.${extension(cover.mimeType)}`)); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch { res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
 app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); await fsp.mkdir(coversDirectory, { recursive: true }); const ext = extension(file.mimetype); const target = path.join(coversDirectory, `${req.params.id}.${ext}`); await fsp.writeFile(`${target}.tmp`, file.buffer); await fsp.rename(`${target}.tmp`, target); const mapping = await readMapping(); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); });

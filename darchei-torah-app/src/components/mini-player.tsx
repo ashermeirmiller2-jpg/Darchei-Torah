@@ -1,11 +1,277 @@
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+
+import { apiUrl } from '@/lib/api';
 import { useListener } from '@/components/listener-provider';
 
-export function MiniPlayer() {
-  const { activeRecording, status, openFullPlayer, player } = useListener();
-  if (!activeRecording) return null;
-  const progress = status.duration ? Math.min(100, (status.currentTime / status.duration) * 100) : 0;
-  return <View style={styles.container}><Pressable onPress={openFullPlayer} style={styles.identity}><View style={styles.art}>{activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Text style={styles.mark}>DT</Text>}</View><View style={styles.copy}><Text style={styles.title} numberOfLines={1}>{activeRecording.title}</Text><Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text></View></Pressable><Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => status.playing ? player.pause() : player.play()} style={styles.play}><Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text></Pressable><View style={styles.progress}><View style={[styles.fill, { width: `${progress}%` }]} /></View></View>;
+const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+
+function formatTime(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return '0:00';
+  const minutes = Math.floor(value / 60);
+  const seconds = Math.floor(value % 60);
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
-const styles = StyleSheet.create({ container: { backgroundColor: '#242B32', borderTopColor: '#3A424B', borderTopWidth: 1, bottom: 0, elevation: 12, flexDirection: 'row', minHeight: 68, padding: 10, position: 'absolute', width: '100%', zIndex: 10 }, identity: { alignItems: 'center', flex: 1 }, art: { alignItems: 'center', backgroundColor: '#26343A', borderRadius: 5, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 }, mark: { color: '#D9A56B', fontSize: 13, fontWeight: '800' }, copy: { marginLeft: 10, flex: 1 }, title: { color: '#F2EEE7', fontSize: 13, fontWeight: '700' }, speaker: { color: '#89909A', fontSize: 11, marginTop: 3 }, play: { alignItems: 'center', backgroundColor: '#D9A56B', borderRadius: 20, height: 40, justifyContent: 'center', marginLeft: 10, width: 40 }, playText: { color: '#101317', fontWeight: '800' }, progress: { backgroundColor: '#4B535C', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 }, fill: { backgroundColor: '#D9A56B', height: 3 } });
+
+function triggerDownload(recordingId: string, title: string) {
+  if (typeof document === 'undefined') return;
+  const anchor = document.createElement('a');
+  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.target = '_blank';
+  anchor.rel = 'noopener';
+  anchor.download = `${(title || 'darchei-torah').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
+export function MiniPlayer() {
+  const {
+    activeRecording,
+    status,
+    openFullPlayer,
+    player,
+    queue,
+    next,
+    previous,
+    toggleFavorite,
+    isFavorite,
+    addToQueue,
+    removeFromQueue,
+    clearQueue,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    setRepeatMode,
+    playbackRate,
+    setPlaybackRate,
+    play,
+  } = useListener();
+  const { width } = useWindowDimensions();
+  const [hydrated, setHydrated] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => setHydrated(true), []);
+  if (!activeRecording) return null;
+
+  const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
+  const progress = status.duration ? Math.min(100, (status.currentTime / status.duration) * 100) : 0;
+  const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording.id), [activeRecording.id, queue]);
+  const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
+
+  const openPanel = () => {
+    if (Platform.OS === 'web' && isDesktop) {
+      setExpanded(true);
+      return;
+    }
+    openFullPlayer();
+  };
+
+  return (
+    <>
+      <View style={styles.container}>
+        <Pressable onPress={openPanel} style={styles.identity}>
+          <View style={styles.art}>
+            {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={darcheiTorahLogo} style={styles.mark} />}
+          </View>
+          <View style={styles.copy}>
+            <Text style={styles.title} numberOfLines={1}>{activeRecording.title}</Text>
+            <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
+          </View>
+        </Pressable>
+
+        <View style={styles.rightControls}>
+          <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
+            <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
+          </Pressable>
+          {isDesktop && (
+            <Pressable onPress={() => setExpanded((current) => !current)} style={styles.expand}>
+              <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.progress}>
+          <View style={[styles.fill, { width: `${progress}%` }]} />
+        </View>
+      </View>
+
+      {isDesktop && expanded && (
+        <View pointerEvents="box-none" style={styles.panelAnchor}>
+          <View style={styles.panel}>
+            <View style={styles.panelHeader}>
+              <Text style={styles.panelTitle}>Now Playing</Text>
+              <Pressable onPress={() => setExpanded(false)} style={styles.closeButton}>
+                <Text style={styles.closeText}>Close</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.panelArtWrap}>
+              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={darcheiTorahLogo} style={styles.panelLogo} />}
+            </View>
+
+            <Text style={styles.panelRecordingTitle} numberOfLines={2}>{activeRecording.title}</Text>
+            <Text style={styles.panelSpeaker}>{activeRecording.speaker}</Text>
+
+            <Pressable
+              accessibilityLabel="Seek in recording"
+              onPress={(event) => {
+                const nativeEvent = event.nativeEvent as { locationX?: number };
+                if (typeof nativeEvent.locationX === 'number' && status.duration > 0) {
+                  player.seekTo((nativeEvent.locationX / 300) * status.duration);
+                }
+              }}
+              style={styles.seekBar}
+            >
+              <View style={[styles.seekFill, { width: `${progress}%` }]} />
+            </Pressable>
+
+            <View style={styles.timesRow}>
+              <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
+              <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
+            </View>
+
+            <View style={styles.panelControls}>
+              <Pressable onPress={previous} style={styles.controlButton}><Text style={styles.controlButtonText}>⏮</Text></Pressable>
+              <Pressable onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><Text style={styles.primaryControlText}>{status.playing ? '⏸' : '▶'}</Text></Pressable>
+              <Pressable onPress={next} style={styles.controlButton}><Text style={styles.controlButtonText}>⏭</Text></Pressable>
+            </View>
+
+            <View style={styles.panelActionGrid}>
+              <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
+              </Pressable>
+              <Pressable onPress={() => triggerDownload(activeRecording.id, activeRecording.title)} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>↓ Download</Text>
+              </Pressable>
+              <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>＋ Queue</Text>
+              </Pressable>
+              <Pressable onPress={toggleShuffle} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{shuffle ? 'Shuffle on' : 'Shuffle'}</Text>
+              </Pressable>
+              <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.rateRow}>
+              <Text style={styles.rateLabel}>Speed</Text>
+              {rates.map((rate) => (
+                <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.ratePill, playbackRate === rate && styles.ratePillActive]}>
+                  <Text style={[styles.rateText, playbackRate === rate && styles.rateTextActive]}>{rate}x</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.queueSectionHeader}>
+              <Text style={styles.queueSectionTitle}>Up Next</Text>
+              {queue.length > 1 && <Pressable onPress={clearQueue}><Text style={styles.clearQueueText}>Clear</Text></Pressable>}
+            </View>
+
+            {upNext.length ? (
+              <ScrollView style={styles.queueList} showsVerticalScrollIndicator={false}>
+                {upNext.map((recording) => (
+                  <View key={recording.id} style={styles.queueItem}>
+                    <Pressable onPress={() => play(recording, queue)} style={styles.queueInfo}>
+                      <Text style={styles.queueTitle} numberOfLines={1}>{recording.title}</Text>
+                      <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
+                    </Pressable>
+                    <Pressable onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : (
+              <Text style={styles.emptyText}>No queued recordings.</Text>
+            )}
+          </View>
+        </View>
+      )}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    backgroundColor: '#ffffff',
+    borderTopColor: '#dfeaf7',
+    borderTopWidth: 1,
+    bottom: 0,
+    flexDirection: 'row',
+    minHeight: 72,
+    padding: 10,
+    position: 'absolute',
+    width: '100%',
+    zIndex: 12,
+    shadowColor: '#98afd0',
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+  },
+  identity: { alignItems: 'center', flex: 1, flexDirection: 'row' },
+  art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
+  mark: { height: 30, resizeMode: 'contain', width: 30 },
+  copy: { flex: 1, marginLeft: 10 },
+  title: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  speaker: { color: '#5b6e8d', fontSize: 11, marginTop: 3 },
+  rightControls: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
+  playText: { color: '#ffffff', fontWeight: '800' },
+  expand: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  expandText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
+  progress: { backgroundColor: '#dfeaf7', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
+  fill: { backgroundColor: '#2d6cdf', height: 3 },
+  panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
+  panel: {
+    backgroundColor: '#fff',
+    borderColor: '#dfeaf7',
+    borderRadius: 24,
+    borderWidth: 1,
+    width: 360,
+    padding: 18,
+    shadowColor: '#6d8fc0',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+  },
+  panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  panelTitle: { color: '#142950', fontSize: 18, fontWeight: '800' },
+  closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
+  closeText: { color: '#2d6cdf', fontWeight: '700' },
+  panelArtWrap: { alignItems: 'center', marginBottom: 16 },
+  panelArt: { borderRadius: 18, height: 190, width: 190 },
+  panelLogo: { height: 80, resizeMode: 'contain', width: 80 },
+  panelRecordingTitle: { color: '#142950', fontSize: 22, fontWeight: '800', textAlign: 'center' },
+  panelSpeaker: { color: '#5b6e8d', fontSize: 13, marginTop: 6, textAlign: 'center' },
+  seekBar: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 18, overflow: 'hidden' },
+  seekFill: { backgroundColor: '#2d6cdf', height: '100%' },
+  timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+  timeText: { color: '#5b6e8d', fontSize: 12 },
+  panelControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 18, gap: 18 },
+  controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 42, justifyContent: 'center', width: 42 },
+  controlButtonText: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },
+  primaryControl: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 54, justifyContent: 'center', width: 54 },
+  primaryControlText: { color: '#ffffff', fontSize: 22, fontWeight: '800' },
+  panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18 },
+  actionChip: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
+  actionChipText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 18 },
+  rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700', marginRight: 4 },
+  ratePill: { backgroundColor: '#f4f8ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 },
+  ratePillActive: { backgroundColor: '#2d6cdf' },
+  rateText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  rateTextActive: { color: '#ffffff' },
+  queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 18 },
+  queueSectionTitle: { color: '#142950', fontSize: 16, fontWeight: '800' },
+  clearQueueText: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
+  queueList: { maxHeight: 180, marginTop: 12 },
+  queueItem: { alignItems: 'center', borderBottomColor: '#edf5ff', borderBottomWidth: 1, flexDirection: 'row', paddingVertical: 8 },
+  queueInfo: { flex: 1 },
+  queueTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  queueSpeaker: { color: '#5b6e8d', fontSize: 11, marginTop: 2 },
+  queueRemove: { paddingLeft: 8 },
+  queueRemoveText: { color: '#2d6cdf', fontSize: 18, fontWeight: '700' },
+  emptyText: { color: '#5b6e8d', fontSize: 12, marginTop: 12 },
+});

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { Link as RouterLink, useLocalSearchParams, useRouter } from 'expo-router';
+import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
@@ -7,6 +7,20 @@ import { useListener } from '@/components/listener-provider';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
+const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+
+function triggerDownload(recordingId: string, title: string) {
+  if (typeof document === 'undefined') return;
+  const anchor = document.createElement('a');
+  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.target = '_blank';
+  anchor.rel = 'noopener';
+  anchor.download = `${(title || 'darchei-torah').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
 
 type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null };
 type DriveFolder = { id: string; name: string; parentId: string };
@@ -17,17 +31,71 @@ type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?:
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
   const coverStyle = [styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile];
-  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={[...coverStyle, styles.coverFallback]}><Text style={styles.coverMark}>DT</Text><Text style={styles.coverCaption}>Darchei Torah</Text></View>;
+  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={[...coverStyle, styles.coverFallback]}><Image source={darcheiTorahLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Darchei Torah</Text></View>;
 }
 
 function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { activeRecording } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
-  const isMobile = hydrated && width < 700;
-  return <View style={styles.header}><Link href="/" asChild><Pressable><Text style={styles.logo}>Darchei <Text style={styles.logoAccent}>Torah</Text></Text><Text style={styles.tagline}>A home for Torah listening</Text></Pressable></Link><View style={styles.nav}><Link href="/" asChild><Pressable><Text style={styles.navText}>Home</Text></Pressable></Link><Link href={'/explore' as never} asChild><Pressable><Text style={styles.navText}>Browse</Text></Pressable></Link><Link href={'/rabbis' as never} asChild><Pressable><Text style={styles.navText}>Rabbis</Text></Pressable></Link><Link href={'/categories' as never} asChild><Pressable><Text style={styles.navText}>Categories</Text></Pressable></Link><Link href={'/favorites' as never} asChild><Pressable><Text style={styles.navText}>Library</Text></Pressable></Link>{activeRecording && <Pressable onPress={() => router.push('/player' as never)}><Text style={styles.playerLink}>Now playing</Text></Pressable>}</View><View style={[styles.search, isMobile && styles.searchMobile]}><Text style={styles.searchIcon}>⌕</Text><TextInput accessibilityLabel="Search shiurim" onChangeText={setQuery} onSubmitEditing={() => query.trim() && router.push(`/search?q=${encodeURIComponent(query.trim())}` as never)} placeholder="Search shiurim" placeholderTextColor="#8a918e" style={styles.searchInput} value={query} /></View></View>;
+  const isMobile = hydrated && width < 760;
+  const navItems = [
+    { href: '/', label: 'Home' },
+    { href: '/explore', label: 'Browse' },
+    { href: '/search', label: 'Search' },
+    { href: '/favorites', label: 'Library' },
+    { href: '/rabbis', label: 'Rabbis' },
+    { href: '/categories', label: 'Categories' },
+    { href: '/collections', label: 'Collections' },
+  ] as const;
+
+  return (
+    <View style={styles.header}>
+      <Link href="/" asChild>
+        <Pressable style={styles.brandPressable}>
+          <Image source={darcheiTorahLogo} style={styles.logoImage} />
+          <View style={styles.brandTextWrap}>
+            <Text style={styles.logo}>Darchei</Text>
+            <Text style={styles.logoAccent}>Torah</Text>
+          </View>
+        </Pressable>
+      </Link>
+
+      <View style={styles.nav}>
+        {navItems.map((item) => {
+          const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
+          return (
+            <Link key={item.href} href={item.href as never} asChild>
+              <Pressable style={[styles.navItem, isActive && styles.navItemActive]}>
+                <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
+              </Pressable>
+            </Link>
+          );
+        })}
+        {activeRecording && (
+          <Pressable onPress={() => router.push('/player' as never)} style={styles.playerLinkButton}>
+            <Text style={styles.playerLink}>Now playing</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <View style={[styles.search, isMobile && styles.searchMobile]}>
+        <Text style={styles.searchIcon}>⌕</Text>
+        <TextInput
+          accessibilityLabel="Search shiurim"
+          onChangeText={setQuery}
+          onSubmitEditing={() => query.trim() && router.push(`/search?q=${encodeURIComponent(query.trim())}` as never)}
+          placeholder="Search shiurim"
+          placeholderTextColor="#7d8ca3"
+          style={styles.searchInput}
+          value={query}
+        />
+      </View>
+    </View>
+  );
 }
 
 function SectionTitle({ title, link }: { title: string; link?: string }) {
@@ -37,7 +105,45 @@ function SectionTitle({ title, link }: { title: string; link?: string }) {
 function RecordingCard({ recording }: { recording: Recording }) {
   const { play, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
   const active = activeRecording?.id === recording.id;
-  return <View style={styles.recordingCard}><Link href={`/recordings/${recording.id}` as never} asChild><Pressable><Cover recording={recording} /></Pressable></Link><View style={styles.cardBody}><Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text><Text numberOfLines={2} style={styles.cardTitle}>{recording.title || recording.name}</Text><Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}</Text><View style={styles.cardActions}><Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${recording.title || recording.name}`} onPress={() => play(toListenerRecording(recording))} style={styles.cardPlay}><Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable><Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)}><Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text></Pressable><Pressable accessibilityLabel="Add to queue" onPress={() => addToQueue(toListenerRecording(recording))}><Text style={styles.queue}>＋</Text></Pressable></View></View></View>;
+  const recordingListener = toListenerRecording(recording);
+
+  return (
+    <View style={styles.recordingCard}>
+      <Link href={`/recordings/${recording.id}` as never} asChild>
+        <Pressable>
+          <Cover recording={recording} />
+        </Pressable>
+      </Link>
+
+      <View style={styles.cardBody}>
+        <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
+        <Text numberOfLines={2} style={styles.cardTitle}>{recording.title || recording.name}</Text>
+        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}</Text>
+
+        <View style={styles.cardActions}>
+          <Pressable
+            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${recording.title || recording.name}`}
+            onPress={() => play(recordingListener, [recordingListener])}
+            style={styles.cardPlay}
+          >
+            <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
+          </Pressable>
+
+          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)}>
+            <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
+          </Pressable>
+
+          <Pressable accessibilityLabel="Add to queue" onPress={() => addToQueue(recordingListener)}>
+            <Text style={styles.queue}>＋</Text>
+          </Pressable>
+
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, recording.title || recording.name)}>
+            <Text style={styles.download}>↓</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
 }
 
 function Shelf({ title, recordings, link }: { title: string; recordings: Recording[]; link?: string }) {
@@ -99,4 +205,129 @@ export function PublicDirectory({ title, description, items, kind }: { title: st
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARchei Torah</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text><View style={styles.categoryGrid}>{items.map((item) => <Link key={item.id} href={(kind === 'rabbi' ? `/rabbis/${item.id}` : kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'rabbi' ? 'Explore this Rabbi\'s shiurim' : kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View></View></ScrollView>;
 }
 
-const styles = StyleSheet.create({ page: { backgroundColor: '#f5f1ea', flex: 1 }, pageContent: { paddingBottom: 100 }, shell: { alignSelf: 'center', maxWidth: 1180, paddingHorizontal: 28, width: '100%' }, shellMobile: { paddingHorizontal: 18 }, header: { alignItems: 'center', borderBottomColor: '#ded6ca', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 24, minHeight: 92, paddingVertical: 18 }, logo: { color: '#263d3a', fontFamily: 'serif', fontSize: 25, fontWeight: '700' }, logoAccent: { color: '#b56a3b' }, tagline: { color: '#7e867f', fontSize: 11, marginTop: 4 }, nav: { alignItems: 'center', flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 18, marginLeft: 12 }, navText: { color: '#40534e', fontSize: 13, fontWeight: '600' }, playerLink: { color: '#b56a3b', fontSize: 13, fontWeight: '700' }, search: { alignItems: 'center', backgroundColor: '#fffdf9', borderColor: '#d9d0c3', borderRadius: 7, borderWidth: 1, flexDirection: 'row', height: 42, paddingHorizontal: 12, width: 190 }, searchMobile: { flexBasis: '100%', width: '100%' }, searchIcon: { color: '#b56a3b', fontSize: 22, marginRight: 7 }, searchInput: { color: '#263d3a', flex: 1, fontSize: 13 }, hero: { backgroundColor: '#e7ddd0', flexDirection: 'row', marginTop: 36, minHeight: 370, overflow: 'hidden' }, heroMobile: { flexDirection: 'column' }, cover: { backgroundColor: '#314e4b', height: 154, width: 154 }, coverLarge: { height: '100%', minHeight: 370, width: '42%' }, coverLargeMobile: { minHeight: 240, width: '100%' }, coverFallback: { alignItems: 'center', justifyContent: 'center' }, coverMark: { color: '#d5b078', fontFamily: 'serif', fontSize: 44, fontWeight: '700' }, coverCaption: { color: '#e9e2d5', fontSize: 10, marginTop: 8 }, heroCopy: { flex: 1, justifyContent: 'center', padding: 42 }, heroCopyMobile: { padding: 24 }, heroTitle: { color: '#263d3a', fontFamily: 'serif', fontSize: 39, fontWeight: '700', lineHeight: 46, marginTop: 12 }, heroTitleMobile: { fontSize: 30, lineHeight: 36 }, eyebrow: { color: '#b56a3b', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 }, heroMeta: { color: '#64726b', fontSize: 14, marginTop: 12 }, heroDescription: { color: '#596862', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 }, heroAction: { marginTop: 20 }, section: { marginTop: 42 }, sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between' }, sectionTitle: { color: '#263d3a', fontFamily: 'serif', fontSize: 25, fontWeight: '700' }, viewAll: { color: '#b56a3b', fontSize: 12, fontWeight: '700' }, shelf: { gap: 16, paddingTop: 18 }, recordingCard: { backgroundColor: '#fffdf9', borderColor: '#e0d8cc', borderRadius: 7, borderWidth: 1, overflow: 'hidden', width: 220 }, cardBody: { minHeight: 138, padding: 14 }, cardCategory: { color: '#b56a3b', fontSize: 10, fontWeight: '800', letterSpacing: 1 }, cardTitle: { color: '#263d3a', fontFamily: 'serif', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 }, cardMeta: { color: '#7a8580', fontSize: 12, marginTop: 6 }, cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 }, cardPlay: { alignItems: 'center', backgroundColor: '#b56a3b', borderRadius: 18, height: 36, justifyContent: 'center', marginTop: 10, width: 36 }, favorite: { color: '#b56a3b', fontSize: 22, marginTop: 9 }, queue: { color: '#64726b', fontSize: 22, marginTop: 8 }, playIcon: { color: '#fffdf9', fontSize: 11, fontWeight: '800' }, rabbiCard: { backgroundColor: '#fffdf9', borderColor: '#e0d8cc', borderRadius: 7, borderWidth: 1, padding: 12, width: 210 }, rabbiPhoto: { backgroundColor: '#d8c9b8', height: 142, width: '100%' }, rabbiFallback: { alignItems: 'center', justifyContent: 'center' }, rabbiInitials: { color: '#b56a3b', fontFamily: 'serif', fontSize: 38, fontWeight: '700' }, rabbiName: { color: '#263d3a', fontFamily: 'serif', fontSize: 18, fontWeight: '700', marginTop: 11 }, rabbiDescription: { color: '#7a8580', fontSize: 12, lineHeight: 17, marginTop: 4 }, categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, categoryCard: { backgroundColor: '#e7ddd0', borderLeftColor: '#b56a3b', borderLeftWidth: 3, minHeight: 88, padding: 16, width: 220 }, categoryName: { color: '#263d3a', fontFamily: 'serif', fontSize: 18, fontWeight: '700' }, categoryDescription: { color: '#68746e', fontSize: 12, marginTop: 8 }, recordingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 28 }, pageEyebrow: { color: '#b56a3b', fontSize: 11, fontWeight: '800', letterSpacing: 1.7, marginTop: 44 }, pageTitle: { color: '#263d3a', fontFamily: 'serif', fontSize: 42, fontWeight: '700', marginTop: 8 }, pageDescription: { color: '#68746e', fontSize: 15, lineHeight: 23, marginTop: 12, maxWidth: 650 }, state: { alignItems: 'center', minHeight: 360, justifyContent: 'center' }, stateTitle: { color: '#263d3a', fontFamily: 'serif', fontSize: 24, fontWeight: '700', marginTop: 15 }, stateText: { color: '#68746e', fontSize: 14, marginTop: 12, textAlign: 'center' } });
+const styles = StyleSheet.create({
+  page: { backgroundColor: '#f4f8ff', flex: 1 },
+  pageContent: { paddingBottom: 100 },
+  shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
+  shellMobile: { paddingHorizontal: 18 },
+  header: {
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    borderBottomColor: '#dfeaf7',
+    borderBottomWidth: 1,
+    borderRadius: 18,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 16,
+    marginTop: 18,
+    minHeight: 92,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    shadowColor: '#7a9bc4',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+  },
+  brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  logoImage: { height: 42, width: 42 },
+  brandTextWrap: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap' },
+  logo: { color: '#142950', fontSize: 23, fontWeight: '700' },
+  logoAccent: { color: '#2d6cdf', fontSize: 23, fontWeight: '700' },
+  tagline: { color: '#7d8ca3', fontSize: 11, marginTop: 2 },
+  nav: { alignItems: 'center', flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginHorizontal: 8 },
+  navItem: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  navItemActive: { backgroundColor: '#eaf3ff' },
+  navText: { color: '#415678', fontSize: 13, fontWeight: '600' },
+  navTextActive: { color: '#1d4ea8', fontWeight: '700' },
+  playerLinkButton: { borderColor: '#cfe0ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  playerLink: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  search: { alignItems: 'center', backgroundColor: '#f5f9ff', borderColor: '#dfeaf7', borderRadius: 14, borderWidth: 1, flexDirection: 'row', height: 46, paddingHorizontal: 12, width: 220 },
+  searchMobile: { flexBasis: '100%', width: '100%' },
+  searchIcon: { color: '#2d6cdf', fontSize: 22, marginRight: 7 },
+  searchInput: { color: '#142950', flex: 1, fontSize: 13 },
+  hero: {
+    backgroundColor: '#edf5ff',
+    borderColor: '#dfeaf7',
+    borderRadius: 28,
+    borderWidth: 1,
+    flexDirection: 'row',
+    marginTop: 32,
+    minHeight: 360,
+    overflow: 'hidden',
+    shadowColor: '#7a9bc4',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+  },
+  heroMobile: { flexDirection: 'column' },
+  cover: { backgroundColor: '#dfeaf7', height: 154, width: 154 },
+  coverLarge: { height: '100%', minHeight: 360, width: '42%' },
+  coverLargeMobile: { minHeight: 240, width: '100%' },
+  coverFallback: { alignItems: 'center', backgroundColor: '#edf5ff', justifyContent: 'center' },
+  coverLogo: { height: 52, width: 52 },
+  coverMark: { color: '#2d6cdf', fontFamily: 'serif', fontSize: 44, fontWeight: '700' },
+  coverCaption: { color: '#1f3f75', fontSize: 10, marginTop: 8 },
+  heroCopy: { flex: 1, justifyContent: 'center', padding: 38 },
+  heroCopyMobile: { padding: 24 },
+  heroTitle: { color: '#142950', fontSize: 39, fontWeight: '800', lineHeight: 46, marginTop: 12 },
+  heroTitleMobile: { fontSize: 30, lineHeight: 36 },
+  eyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
+  heroMeta: { color: '#4c688d', fontSize: 14, marginTop: 12 },
+  heroDescription: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
+  heroAction: { marginTop: 20 },
+  section: { marginTop: 42 },
+  sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
+  sectionTitle: { color: '#142950', fontSize: 25, fontWeight: '800' },
+  viewAll: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
+  shelf: { gap: 16, paddingVertical: 6 },
+  recordingCard: {
+    backgroundColor: '#ffffff',
+    borderColor: '#dfeaf7',
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+    width: 220,
+    shadowColor: '#b9cfe8',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+  },
+  cardBody: { minHeight: 138, padding: 14 },
+  cardCategory: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
+  cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
+  cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 },
+  cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 36, justifyContent: 'center', marginTop: 10, width: 36 },
+  favorite: { color: '#2d6cdf', fontSize: 22, marginTop: 9 },
+  queue: { color: '#4c688d', fontSize: 22, marginTop: 8 },
+  download: { color: '#1d4ea8', fontSize: 20, marginTop: 8 },
+  playIcon: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
+  rabbiCard: {
+    backgroundColor: '#ffffff',
+    borderColor: '#dfeaf7',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    width: 210,
+    shadowColor: '#b9cfe8',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+  },
+  rabbiPhoto: { backgroundColor: '#dfeaf7', height: 142, width: '100%' },
+  rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
+  rabbiInitials: { color: '#2d6cdf', fontSize: 38, fontWeight: '800' },
+  rabbiName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 11 },
+  rabbiDescription: { color: '#6a7e9b', fontSize: 12, lineHeight: 17, marginTop: 4 },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
+  categoryCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderLeftColor: '#2d6cdf', borderLeftWidth: 3, borderRadius: 16, borderWidth: 1, minHeight: 88, padding: 16, width: 220 },
+  categoryName: { color: '#142950', fontSize: 18, fontWeight: '700' },
+  categoryDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 8 },
+  recordingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 28 },
+  pageEyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7, marginTop: 44 },
+  pageTitle: { color: '#142950', fontSize: 42, fontWeight: '800', marginTop: 8 },
+  pageDescription: { color: '#5b6e8d', fontSize: 15, lineHeight: 23, marginTop: 12, maxWidth: 650 },
+  state: { alignItems: 'center', minHeight: 360, justifyContent: 'center' },
+  stateTitle: { color: '#142950', fontSize: 24, fontWeight: '800', marginTop: 15 },
+  stateText: { color: '#5b6e8d', fontSize: 14, marginTop: 12, textAlign: 'center' },
+});
