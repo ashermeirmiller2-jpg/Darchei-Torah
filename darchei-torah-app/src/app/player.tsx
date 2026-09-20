@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
-import { PLAYBACK_RATES } from '@/components/listener-provider';
+import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
 
@@ -53,7 +53,7 @@ export default function FullPlayer() {
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
-  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && status.duration > shiurSkipSeconds;
+  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && (status.duration <= 0 || status.duration > shiurSkipSeconds);
   const upNext = queue.filter((recording) => recording.id !== activeRecording.id);
 
   return (
@@ -100,12 +100,21 @@ export default function FullPlayer() {
         </View>
 
         <View style={styles.rateRow}>
-          <Text style={styles.queueTitle}>Speed</Text>
-          {PLAYBACK_RATES.map((rate) => (
-            <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.rate, playbackRate === rate && styles.selected]}>
-              <Text style={[styles.rateText, playbackRate === rate && styles.rateTextSelected]}>{rate.toFixed(1)}x</Text>
-            </Pressable>
-          ))}
+          <RangeSlider
+            value={playbackRate}
+            min={0.5}
+            max={2}
+            step={0.1}
+            onChange={setPlaybackRate}
+            formatter={(nextRate) => `${nextRate.toFixed(1)}x`}
+            label="Speed"
+            showValue
+            trackStyle={styles.rateTrack}
+            fillStyle={styles.rateFill}
+            thumbStyle={styles.rateThumb}
+            labelStyle={styles.queueTitle}
+            valueStyle={styles.rateValue}
+          />
         </View>
 
         <View style={styles.queueHeader}>
@@ -159,11 +168,11 @@ const styles = StyleSheet.create({
   action: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
   skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 },
   skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
-  rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 25 },
-  rate: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
-  selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  rateText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
-  rateTextSelected: { color: '#ffffff' },
+  rateRow: { alignSelf: 'stretch', marginTop: 25 },
+  rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 18 },
+  rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
+  rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
+  rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
   queueHeader: { alignSelf: 'stretch', alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 30 },
   queueTitle: { color: '#142950', fontSize: 20, fontWeight: '800', marginTop: 10 },
   queueItemActive: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#edf5ff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, padding: 12 },

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useListener } from '@/components/listener-provider';
+import { RangeSlider } from '@/components/slider';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
@@ -156,25 +157,80 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   const { playAll } = useListener();
   const [minutes, setMinutes] = useState(20);
   const [session, setSession] = useState<Recording[]>([]);
-  const options = Array.from({ length: 24 }, (_, index) => (index + 1) * 5);
   const known = recordings.filter((recording) => Number(recording.durationSeconds) > 0);
+
   const build = () => {
-    const target = minutes * 60;
-    const candidates = [...known].sort(() => Math.random() - 0.5);
-    const best: Array<{ total: number; items: Recording[] }> = Array.from({ length: target + 1 }, () => ({ total: 0, items: [] }));
-    for (const recording of candidates) {
-      const duration = Math.round(Number(recording.durationSeconds));
-      for (let total = target; total >= duration; total -= 1) {
-        const previous = best[total - duration];
-        if (previous.items.length && previous.total + duration > best[total].total || !best[total].items.length && previous.total + duration > 0) {
-          best[total] = { total: previous.total + duration, items: [...previous.items, recording] };
-        }
+    const targetSeconds = minutes * 60;
+    const candidates = known
+      .map((recording) => ({ recording, duration: Math.round(Number(recording.durationSeconds || 0)) }))
+      .filter((entry) => entry.duration > 0)
+      .sort((a, b) => b.duration - a.duration);
+
+    const states = new Map<number, { total: number; items: Recording[] }>([[0, { total: 0, items: [] }]]);
+    for (const entry of candidates) {
+      const nextStates = new Map(states);
+      for (const [sum, state] of states.entries()) {
+        const nextTotal = sum + entry.duration;
+        if (nextTotal > targetSeconds) continue;
+        const items = [...state.items, entry.recording];
+        const existing = nextStates.get(nextTotal);
+        const shouldReplace = !existing || items.length > existing.items.length || (items.length === existing.items.length && nextTotal > existing.total);
+        if (shouldReplace) nextStates.set(nextTotal, { total: nextTotal, items });
       }
+      for (const [key, value] of nextStates.entries()) states.set(key, value);
     }
-    setSession(best[target].items);
+
+    const feasible = Array.from(states.values())
+      .filter((state) => state.items.length > 0)
+      .sort((a, b) => {
+        const aDistance = Math.abs(targetSeconds - a.total);
+        const bDistance = Math.abs(targetSeconds - b.total);
+        if (aDistance !== bDistance) return aDistance - bDistance;
+        return b.total - a.total;
+      });
+
+    setSession(feasible.length ? feasible[0].items : []);
   };
+
   const sessionMinutes = session.reduce((total, recording) => total + Number(recording.durationSeconds || 0), 0) / 60;
-  return <View style={styles.sessionCard}><Text style={styles.sessionEyebrow}>TIME FRAME</Text><Text style={styles.sessionTitle}>Build My Listening Session</Text><Text style={styles.sessionDescription}>{minutes} minutes available</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionOptions}>{options.map((option) => <Pressable key={option} onPress={() => setMinutes(option)} style={[styles.sessionOption, option === minutes && styles.sessionOptionActive]}><Text style={[styles.sessionOptionText, option === minutes && styles.sessionOptionTextActive]}>{option}m</Text></Pressable>)}</ScrollView><Pressable onPress={build} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Build My Listening Session</Text></Pressable>{session.length > 0 && <><Text style={styles.sessionResult}>{session.length} recordings · {sessionMinutes.toFixed(1)} minutes</Text><View style={styles.sessionList}>{session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{recording.title || recording.name} · {formatDuration(Number(recording.durationSeconds))}</Text>)}</View><Pressable onPress={() => playAll(session.map(toListenerRecording))} style={styles.sessionPlay}><Text style={styles.sessionPlayText}>Play session</Text></Pressable></>}{known.length === 0 && <Text style={styles.sessionHint}>Duration data is not available for enough recordings yet.</Text>}</View>;
+
+  return (
+    <View style={styles.sessionCard}>
+      <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
+      <Text style={styles.sessionTitle}>Build My Listening Session</Text>
+      <Text style={styles.sessionDescription}>{minutes} minutes available</Text>
+      <RangeSlider
+        value={minutes}
+        min={5}
+        max={120}
+        step={5}
+        onChange={setMinutes}
+        label="How much time do you have?"
+        showValue
+        formatter={(value) => `${Math.round(value)} minutes`}
+        trackStyle={styles.timeTrack}
+        fillStyle={styles.timeFill}
+        thumbStyle={styles.timeThumb}
+        labelStyle={styles.sessionSliderLabel}
+        valueStyle={styles.sessionSliderValue}
+      />
+      <Pressable onPress={build} style={styles.sessionButton}>
+        <Text style={styles.sessionButtonText}>Build My Listening Session</Text>
+      </Pressable>
+      {session.length > 0 && (
+        <>
+          <Text style={styles.sessionResult}>Your {minutes}-minute session · {sessionMinutes.toFixed(1)} minutes</Text>
+          <View style={styles.sessionList}>
+            {session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{recording.title || recording.name} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
+          </View>
+          <Pressable onPress={() => playAll(session.map(toListenerRecording))} style={styles.sessionPlay}>
+            <Text style={styles.sessionPlayText}>Play session</Text>
+          </Pressable>
+        </>
+      )}
+      {known.length === 0 && <Text style={styles.sessionHint}>Duration data is not available for enough recordings yet.</Text>}
+    </View>
+  );
 }
 
 function Shelf({ title, recordings, link }: { title: string; recordings: Recording[]; link?: string }) {
@@ -258,6 +314,11 @@ const styles = StyleSheet.create({
   sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
   sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
   sessionHint: { color: '#7d8ca3', fontSize: 12, marginTop: 12 },
+  sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
+  sessionSliderValue: { color: '#2d6cdf', fontSize: 13, fontWeight: '800' },
+  timeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16, marginTop: 12 },
+  timeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
+  timeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   header: {
     alignItems: 'center',
     backgroundColor: '#ffffff',

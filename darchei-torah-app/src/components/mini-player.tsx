@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
 import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
+import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
@@ -59,7 +60,7 @@ export function MiniPlayer() {
 
   const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
-  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && status.duration > shiurSkipSeconds;
+  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && (status.duration <= 0 || status.duration > shiurSkipSeconds);
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording.id), [activeRecording.id, queue]);
 
   const openPanel = () => {
@@ -153,11 +154,20 @@ export function MiniPlayer() {
 
             <View style={styles.rateRow}>
               <Text style={styles.rateLabel}>Speed</Text>
-              {PLAYBACK_RATES.map((rate) => (
-                <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.ratePill, playbackRate === rate && styles.ratePillActive]}>
-                  <Text style={[styles.rateText, playbackRate === rate && styles.rateTextActive]}>{rate.toFixed(1)}x</Text>
-                </Pressable>
-              ))}
+              <RangeSlider
+                value={playbackRate}
+                min={0.5}
+                max={2}
+                step={0.1}
+                onChange={setPlaybackRate}
+                formatter={(rate) => `${rate.toFixed(1)}x`}
+                showValue
+                trackStyle={styles.rateTrack}
+                fillStyle={styles.rateFill}
+                thumbStyle={styles.rateThumb}
+                labelStyle={styles.rateLabel}
+                valueStyle={styles.rateValue}
+              />
             </View>
 
             <View style={styles.queueSectionHeader}>
@@ -253,12 +263,12 @@ const styles = StyleSheet.create({
   panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18 },
   actionChip: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
   actionChipText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
-  rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 18 },
-  rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700', marginRight: 4 },
-  ratePill: { backgroundColor: '#f4f8ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 },
-  ratePillActive: { backgroundColor: '#2d6cdf' },
-  rateText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
-  rateTextActive: { color: '#ffffff' },
+  rateRow: { alignItems: 'stretch', gap: 12, marginTop: 18, width: '100%' },
+  rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
+  rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
+  rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16 },
+  rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
+  rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 18 },
   queueSectionTitle: { color: '#142950', fontSize: 16, fontWeight: '800' },
   clearQueueText: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
