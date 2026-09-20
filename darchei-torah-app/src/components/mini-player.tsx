@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimen
 import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
-import { PLAYBACK_RATES, useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
 import { SeekBar } from '@/components/seek-bar';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
@@ -58,6 +58,8 @@ export function MiniPlayer() {
   if (!activeRecording) return null;
 
   const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
+  const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
+  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && status.duration > shiurSkipSeconds;
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording.id), [activeRecording.id, queue]);
 
   const openPanel = () => {
@@ -118,6 +120,12 @@ export function MiniPlayer() {
               <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
               <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
             </View>
+
+            {showSkipToShiur && (
+              <Pressable accessibilityLabel={`Skip to shiur at ${formatTime(shiurSkipSeconds)}`} onPress={() => { player.seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
+                <Text style={styles.skipButtonText}>{`Skip to Shiur · ${formatTime(shiurSkipSeconds)}`}</Text>
+              </Pressable>
+            )}
 
             <View style={styles.panelControls}>
               <Pressable onPress={previous} style={styles.controlButton}><Text style={styles.controlButtonText}>⏮</Text></Pressable>
@@ -235,6 +243,8 @@ const styles = StyleSheet.create({
   seekFill: { backgroundColor: '#2d6cdf', height: '100%' },
   timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   timeText: { color: '#5b6e8d', fontSize: 12 },
+  skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
+  skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
   panelControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 18, gap: 18 },
   controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 42, justifyContent: 'center', width: 42 },
   controlButtonText: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },

@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { PLAYBACK_RATES } from '@/components/listener-provider';
 import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
@@ -52,6 +52,8 @@ export default function FullPlayer() {
   } = useListener();
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
+  const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
+  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && status.duration > shiurSkipSeconds;
   const upNext = queue.filter((recording) => recording.id !== activeRecording.id);
 
   return (
@@ -74,6 +76,12 @@ export default function FullPlayer() {
           <Text style={styles.timeText}>{format(status.currentTime)}</Text>
           <Text style={styles.timeText}>{format(status.duration)}</Text>
         </View>
+
+        {showSkipToShiur && (
+          <Pressable accessibilityLabel={`Skip to shiur at ${format(shiurSkipSeconds)}`} onPress={() => { seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
+            <Text style={styles.skipButtonText}>{`Skip to Shiur · ${format(shiurSkipSeconds)}`}</Text>
+          </Pressable>
+        )}
 
         <View style={styles.controls}>
           <Pressable accessibilityLabel="Previous" onPress={previous} style={styles.controlButton}><Text style={styles.controlIcon}>⏮</Text></Pressable>
@@ -149,6 +157,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 24 },
   actionChip: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10 },
   action: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 },
+  skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
   rateRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 25 },
   rate: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
   selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },

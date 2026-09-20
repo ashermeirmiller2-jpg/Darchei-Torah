@@ -15,8 +15,18 @@ export type ListenerRecording = {
   date?: string;
   description?: string;
   durationSeconds?: number | null;
+  shiurStartSeconds?: number | null;
+  shiurStartSource?: 'automatic' | 'manual' | null;
+  shiurStartConfidence?: number | null;
+  shiurSkipEnabled?: boolean;
 };
 export const PLAYBACK_RATES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
+export function getShiurSkipSeconds(recording: Partial<ListenerRecording> | null | undefined) {
+  if (!recording || recording.shiurSkipEnabled === false) return null;
+  const seconds = Number(recording.shiurStartSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return seconds;
+}
 
 type Playlist = { id: string; name: string; recordingIds: string[] };
 export type RepeatMode = 'off' | 'all' | 'one';

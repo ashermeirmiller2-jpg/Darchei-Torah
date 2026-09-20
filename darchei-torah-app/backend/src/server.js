@@ -1,10 +1,25 @@
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const { google } = require('googleapis');
+
+function runCommand(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, options, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -207,7 +222,57 @@ const defaultContent = {
 async function readContent() { try { return { ...defaultContent, ...JSON.parse(await fsp.readFile(contentPath, 'utf8')) }; } catch (error) { if (error.code === 'ENOENT') return { ...defaultContent }; throw error; } }
 async function writeContent(content) { await fsp.mkdir(dataDirectory, { recursive: true }); const temp = `${contentPath}.tmp`; await fsp.writeFile(temp, `${JSON.stringify(content, null, 2)}\n`); await fsp.rename(temp, contentPath); }
 function isActive(item, now = Date.now()) { return item?.enabled !== false && (!item.startDate || Date.parse(item.startDate) <= now) && (!item.endDate || Date.parse(item.endDate) >= now); }
-function recordingMetadata(content, file) { return { id: file.id, title: content.recordings[file.id]?.title || file.name, name: file.name, mimeType: file.mimeType, size: file.size ? Number(file.size) : null, durationSeconds: file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null, createdTime: file.createdTime || null, modifiedTime: file.modifiedTime || null, streamUrl: `/api/recordings/${encodeURIComponent(file.id)}`, ...content.recordings[file.id] }; }
+function asFiniteNumber(value, fallback = null) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return parsed;
+}
+function normalizeShiurStartMetadata(recording = {}) {
+  const startSeconds = asFiniteNumber(recording.shiurStartSeconds, null);
+  const confidence = asFiniteNumber(recording.shiurStartConfidence, null);
+  const normalizedStart = startSeconds === null || startSeconds < 0 ? null : Number(startSeconds.toFixed(2));
+  const normalizedConfidence = confidence === null ? null : Math.max(0, Math.min(1, Number(confidence.toFixed(2))));
+  return {
+    shiurStartSeconds: normalizedStart,
+    shiurStartSource: recording.shiurStartSource === 'manual' ? 'manual' : (normalizedStart !== null ? 'automatic' : null),
+    shiurStartConfidence: normalizedConfidence,
+    shiurSkipEnabled: recording.shiurSkipEnabled === false ? false : normalizedStart !== null,
+  };
+}
+async function detectSpeechStartFromAudioFile(filePath) {
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_PATH || 'ffprobe';
+  try {
+    const probeResult = await runCommand(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath]);
+    const durationSeconds = Number.parseFloat((probeResult.stdout || '').trim());
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return null;
+    const analysisWindow = Math.min(durationSeconds, 120);
+    const { stderr } = await runCommand(ffmpeg, ['-hide_banner', '-i', filePath, '-af', 'silencedetect=noise=-30dB:d=0.5', '-f', 'null', '-'], { maxBuffer: 64 * 1024 * 1024 });
+    const silenceEnds = [...stderr.matchAll(/silence_end: ([0-9.]+)/g)].map((match) => Number(match[1])).filter((value) => Number.isFinite(value) && value > 1 && value < analysisWindow);
+    if (!silenceEnds.length) return null;
+    const startSeconds = Number(silenceEnds[0].toFixed(2));
+    return { startSeconds, confidence: 0.82, source: 'automatic', valid: true };
+  } catch {
+    return null;
+  }
+}
+function recordingMetadata(content, file) {
+  const saved = content.recordings[file.id] || {};
+  const metadata = normalizeShiurStartMetadata(saved);
+  return {
+    id: file.id,
+    title: saved.title || file.name,
+    name: file.name,
+    mimeType: file.mimeType,
+    size: file.size ? Number(file.size) : null,
+    durationSeconds: file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null,
+    createdTime: file.createdTime || null,
+    modifiedTime: file.modifiedTime || null,
+    streamUrl: `/api/recordings/${encodeURIComponent(file.id)}`,
+    ...saved,
+    ...metadata,
+  };
+}
 function buildHome(content, files, covers) {
   const rabbiById = new Map(content.rabbis.map((rabbi) => [rabbi.id, rabbi]));
   const recordings = files.map((file) => recordingMetadata(content, file)).filter((recording) => recording.visible !== false).map((recording) => ({ ...recording, rabbiName: recording.rabbiName || rabbiById.get(recording.rabbiId)?.name || null, coverUrl: content.recordings[recording.id]?.coverUrl || covers[recording.id]?.coverUrl || null }));
@@ -227,7 +292,10 @@ function findEntity(items, id) { return items.find((item) => item.id === id); }
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 app.get('/health', (_req, res) => res.json({ ok: true }));
-app.get('/api/recordings', async (_req, res) => { try { const contents = await listDriveContents(folderId); res.json({ recordings: contents.recordings.map((file) => ({ id: file.id, name: file.name, mimeType: file.mimeType, size: file.size ? Number(file.size) : null, durationSeconds: file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null, createdTime: file.createdTime || null, modifiedTime: file.modifiedTime || null, streamUrl: `/api/recordings/${encodeURIComponent(file.id)}` })), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
+app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ recordings: contents.recordings.map((file) => {
+  const metadata = normalizeShiurStartMetadata(content.recordings[file.id] || {});
+  return { id: file.id, name: file.name, mimeType: file.mimeType, size: file.size ? Number(file.size) : null, durationSeconds: file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null, createdTime: file.createdTime || null, modifiedTime: file.modifiedTime || null, streamUrl: `/api/recordings/${encodeURIComponent(file.id)}`, ...metadata };
+}), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); res.json({ ...buildHome(content, contents.recordings, covers), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
@@ -242,7 +310,8 @@ app.put('/api/admin/content', requireAdmin, async (req, res) => { if (!req.body 
 app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.json({ content: await readContent() }); } catch { res.status(500).json({ error: 'Unable to load content' }); } });
 app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ rabbis: content.rabbis.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
 app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
-app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, files] = await Promise.all([readContent(), listRecordings()]); res.json({ recordings: files.map((file) => ({ id: file.id, title: content.recordings[file.id]?.title || file.name, description: content.recordings[file.id]?.description || '', rabbiId: content.recordings[file.id]?.rabbiId || null, categoryId: content.recordings[file.id]?.categoryId || null, category: content.recordings[file.id]?.category || null, visible: content.recordings[file.id]?.visible !== false, featured: Boolean(content.recordings[file.id]?.featured), trending: Boolean(content.recordings[file.id]?.trending), new: Boolean(content.recordings[file.id]?.new), sortOrder: Number(content.recordings[file.id]?.sortOrder || 0) })) }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
+app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, files] = await Promise.all([readContent(), listRecordings()]); res.json({ recordings: files.map((file) => { const recording = content.recordings[file.id] || {}; const metadata = normalizeShiurStartMetadata(recording); return { id: file.id, title: recording.title || file.name, description: recording.description || '', rabbiId: recording.rabbiId || null, categoryId: recording.categoryId || null, category: recording.category || null, visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0), shiurStartSeconds: metadata.shiurStartSeconds, shiurStartSource: metadata.shiurStartSource, shiurStartConfidence: metadata.shiurStartConfidence, shiurSkipEnabled: metadata.shiurSkipEnabled }; }) }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
+app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const file = (await listRecordings()).find((entry) => entry.id === req.params.id); if (!file) return res.status(404).json({ error: 'Recording not found' }); const content = await readContent(); const tempPath = path.join('/tmp', `darchei-torah-shiur-${req.params.id}-${Date.now()}.tmp`); const drive = await getDrive(); const response = await drive.files.get({ fileId: file.id, alt: 'media' }, { responseType: 'stream' }); await new Promise((resolve, reject) => { const writer = fs.createWriteStream(tempPath); response.data.on('error', reject); writer.on('error', reject); writer.on('finish', resolve); response.data.pipe(writer); }); try { const analysis = await detectSpeechStartFromAudioFile(tempPath); if (!analysis) return res.status(422).json({ error: 'Speech-start detection is not available for this recording.' }); const current = content.recordings[req.params.id] || {}; content.recordings[req.params.id] = { ...current, shiurStartSeconds: Number(analysis.startSeconds), shiurStartSource: 'automatic', shiurStartConfidence: Number(analysis.confidence), shiurSkipEnabled: true, updatedAt: new Date().toISOString() }; await writeContent(content); res.json({ recording: content.recordings[req.params.id], detected: analysis }); } finally { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } } catch (error) { console.error('shiur start analyze failed', error); res.status(500).json({ error: 'Unable to analyze shiur start' }); } });
 app.post('/api/admin/rabbis', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Rabbi name is required' }); try { const content = await readContent(); const rabbi = { id: newContentId('rabbi'), name: name.slice(0, 160), description: String(req.body.description || '').slice(0, 500), biography: String(req.body.biography || '').slice(0, 5000), featured: Boolean(req.body.featured), enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.rabbis.length), photoUrl: null, createdAt: new Date().toISOString() }; content.rabbis.push(rabbi); await writeContent(content); res.status(201).json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to create Rabbi' }); } });
 app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); Object.assign(rabbi, { ...req.body, name: req.body.name === undefined ? rabbi.name : String(req.body.name).trim().slice(0, 160), description: req.body.description === undefined ? rabbi.description : String(req.body.description).slice(0, 500), biography: req.body.biography === undefined ? rabbi.biography : String(req.body.biography).slice(0, 5000), sortOrder: req.body.sortOrder === undefined ? rabbi.sortOrder : Number(req.body.sortOrder), featured: req.body.featured === undefined ? rabbi.featured : Boolean(req.body.featured), enabled: req.body.enabled === undefined ? rabbi.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!rabbi.name) return res.status(400).json({ error: 'Rabbi name is required' }); await writeContent(content); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to update Rabbi' }); } });
 app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const previousLength = content.rabbis.length; content.rabbis = content.rabbis.filter((rabbi) => rabbi.id !== req.params.id); if (content.rabbis.length === previousLength) return res.status(404).json({ error: 'Rabbi not found' }); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
