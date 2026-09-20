@@ -1,12 +1,13 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useListener } from '@/components/listener-provider';
+import { PLAYBACK_RATES } from '@/components/listener-provider';
+import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
 
-const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
 function format(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
@@ -49,11 +50,8 @@ export default function FullPlayer() {
     clearQueue,
     addToQueue,
   } = useListener();
-  const [trackWidth, setTrackWidth] = useState(0);
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
-  const progress = status.duration ? (status.currentTime / status.duration) * 100 : 0;
-  const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
   const upNext = queue.filter((recording) => recording.id !== activeRecording.id);
 
   return (
@@ -64,20 +62,13 @@ export default function FullPlayer() {
         </Pressable>
 
         <View style={styles.cover}>
-          {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={darcheiTorahLogo} style={styles.mark} />}
+          {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
         </View>
 
         <Text style={styles.title}>{activeRecording.title}</Text>
         <Text style={styles.speaker}>{activeRecording.speaker}</Text>
 
-        <Pressable
-          accessibilityLabel="Seek in recording"
-          onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
-          onPress={(event) => trackWidth > 0 && seekTo((event.nativeEvent.locationX / trackWidth) * status.duration)}
-          style={styles.track}
-        >
-          <View style={[styles.fill, { width: `${progress}%` }]} />
-        </Pressable>
+        <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />
 
         <View style={styles.times}>
           <Text style={styles.timeText}>{format(status.currentTime)}</Text>
@@ -102,9 +93,9 @@ export default function FullPlayer() {
 
         <View style={styles.rateRow}>
           <Text style={styles.queueTitle}>Speed</Text>
-          {rates.map((rate) => (
+          {PLAYBACK_RATES.map((rate) => (
             <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.rate, playbackRate === rate && styles.selected]}>
-              <Text style={[styles.rateText, playbackRate === rate && styles.rateTextSelected]}>{rate}x</Text>
+              <Text style={[styles.rateText, playbackRate === rate && styles.rateTextSelected]}>{rate.toFixed(1)}x</Text>
             </Pressable>
           ))}
         </View>

@@ -3,9 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimen
 import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
-import { useListener } from '@/components/listener-provider';
+import { PLAYBACK_RATES, useListener } from '@/components/listener-provider';
+import { SeekBar } from '@/components/seek-bar';
 
-const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
 function formatTime(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0:00';
@@ -57,9 +58,7 @@ export function MiniPlayer() {
   if (!activeRecording) return null;
 
   const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
-  const progress = status.duration ? Math.min(100, (status.currentTime / status.duration) * 100) : 0;
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording.id), [activeRecording.id, queue]);
-  const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
   const openPanel = () => {
     if (Platform.OS === 'web' && isDesktop) {
@@ -74,7 +73,7 @@ export function MiniPlayer() {
       <View style={styles.container}>
         <Pressable onPress={openPanel} style={styles.identity}>
           <View style={styles.art}>
-            {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={darcheiTorahLogo} style={styles.mark} />}
+            {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
           </View>
           <View style={styles.copy}>
             <Text style={styles.title} numberOfLines={1}>{activeRecording.title}</Text>
@@ -93,9 +92,7 @@ export function MiniPlayer() {
           )}
         </View>
 
-        <View style={styles.progress}>
-          <View style={[styles.fill, { width: `${progress}%` }]} />
-        </View>
+        <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
       </View>
 
       {isDesktop && expanded && (
@@ -109,24 +106,13 @@ export function MiniPlayer() {
             </View>
 
             <View style={styles.panelArtWrap}>
-              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={darcheiTorahLogo} style={styles.panelLogo} />}
+              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={neutralCover} style={styles.panelLogo} />}
             </View>
 
             <Text style={styles.panelRecordingTitle} numberOfLines={2}>{activeRecording.title}</Text>
             <Text style={styles.panelSpeaker}>{activeRecording.speaker}</Text>
 
-            <Pressable
-              accessibilityLabel="Seek in recording"
-              onPress={(event) => {
-                const nativeEvent = event.nativeEvent as { locationX?: number };
-                if (typeof nativeEvent.locationX === 'number' && status.duration > 0) {
-                  player.seekTo((nativeEvent.locationX / 300) * status.duration);
-                }
-              }}
-              style={styles.seekBar}
-            >
-              <View style={[styles.seekFill, { width: `${progress}%` }]} />
-            </Pressable>
+            <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
 
             <View style={styles.timesRow}>
               <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
@@ -159,9 +145,9 @@ export function MiniPlayer() {
 
             <View style={styles.rateRow}>
               <Text style={styles.rateLabel}>Speed</Text>
-              {rates.map((rate) => (
+              {PLAYBACK_RATES.map((rate) => (
                 <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.ratePill, playbackRate === rate && styles.ratePillActive]}>
-                  <Text style={[styles.rateText, playbackRate === rate && styles.rateTextActive]}>{rate}x</Text>
+                  <Text style={[styles.rateText, playbackRate === rate && styles.rateTextActive]}>{rate.toFixed(1)}x</Text>
                 </Pressable>
               ))}
             </View>

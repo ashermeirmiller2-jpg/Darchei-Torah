@@ -14,7 +14,9 @@ export type ListenerRecording = {
   coverAsset: number;
   date?: string;
   description?: string;
+  durationSeconds?: number | null;
 };
+export const PLAYBACK_RATES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
 
 type Playlist = { id: string; name: string; recordingIds: string[] };
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -151,7 +153,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playlists, playlists); }, [playlists]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.recent, recent); }, [recent]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playbackRate, playbackRate); }, [playbackRate]);
-  useEffect(() => { player.setPlaybackRate(playbackRate); }, [player, playbackRate]);
+  useEffect(() => { player.setPlaybackRate(playbackRate, 'high'); }, [player, playbackRate]);
 
   useEffect(() => {
     if (status.didJustFinish) {
@@ -229,7 +231,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const addToQueue = (recording: ListenerRecording) => setQueue((current) => current.some((item) => item.id === recording.id) ? current : [...current, recording]);
   const removeFromQueue = (id: string) => setQueue((current) => current.filter((item) => item.id !== id));
   const clearQueue = () => setQueue(activeRecording ? [activeRecording] : []);
-  const setPlaybackRate = (rate: number) => setPlaybackRateState([0.75, 1, 1.25, 1.5, 1.75, 2].includes(rate) ? rate : 1);
+  const setPlaybackRate = (rate: number) => setPlaybackRateState(PLAYBACK_RATES.includes(rate) ? rate : 1);
   const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
   const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
   return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;

@@ -8,6 +8,7 @@ import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
 const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
+const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
 function triggerDownload(recordingId: string, title: string) {
   if (typeof document === 'undefined') return;
@@ -22,7 +23,7 @@ function triggerDownload(recordingId: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null };
+type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; durationSeconds?: number | null };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; description?: string };
@@ -31,7 +32,7 @@ type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?:
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
   const coverStyle = StyleSheet.flatten([styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile]);
-  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={StyleSheet.flatten([coverStyle, styles.coverFallback])}><Image source={darcheiTorahLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Darchei Torah</Text></View>;
+  return recording.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(recording.coverUrl) }} style={coverStyle} /> : <View style={StyleSheet.flatten([coverStyle, styles.coverFallback])}><Image source={neutralCover} style={styles.coverLogo} /><Text style={styles.coverCaption}>Audio recording</Text></View>;
 }
 
 function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
@@ -118,7 +119,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Text numberOfLines={2} style={styles.cardTitle}>{recording.title || recording.name}</Text>
-        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}</Text>
+        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
 
         <View style={styles.cardActions}>
           <Pressable
@@ -146,6 +147,36 @@ function RecordingCard({ recording }: { recording: Recording }) {
   );
 }
 
+function formatDuration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
+  const { playAll } = useListener();
+  const [minutes, setMinutes] = useState(20);
+  const [session, setSession] = useState<Recording[]>([]);
+  const options = Array.from({ length: 24 }, (_, index) => (index + 1) * 5);
+  const known = recordings.filter((recording) => Number(recording.durationSeconds) > 0);
+  const build = () => {
+    const target = minutes * 60;
+    const candidates = [...known].sort(() => Math.random() - 0.5);
+    const best: Array<{ total: number; items: Recording[] }> = Array.from({ length: target + 1 }, () => ({ total: 0, items: [] }));
+    for (const recording of candidates) {
+      const duration = Math.round(Number(recording.durationSeconds));
+      for (let total = target; total >= duration; total -= 1) {
+        const previous = best[total - duration];
+        if (previous.items.length && previous.total + duration > best[total].total || !best[total].items.length && previous.total + duration > 0) {
+          best[total] = { total: previous.total + duration, items: [...previous.items, recording] };
+        }
+      }
+    }
+    setSession(best[target].items);
+  };
+  const sessionMinutes = session.reduce((total, recording) => total + Number(recording.durationSeconds || 0), 0) / 60;
+  return <View style={styles.sessionCard}><Text style={styles.sessionEyebrow}>TIME FRAME</Text><Text style={styles.sessionTitle}>Build My Listening Session</Text><Text style={styles.sessionDescription}>{minutes} minutes available</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionOptions}>{options.map((option) => <Pressable key={option} onPress={() => setMinutes(option)} style={[styles.sessionOption, option === minutes && styles.sessionOptionActive]}><Text style={[styles.sessionOptionText, option === minutes && styles.sessionOptionTextActive]}>{option}m</Text></Pressable>)}</ScrollView><Pressable onPress={build} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Build My Listening Session</Text></Pressable>{session.length > 0 && <><Text style={styles.sessionResult}>{session.length} recordings · {sessionMinutes.toFixed(1)} minutes</Text><View style={styles.sessionList}>{session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{recording.title || recording.name} · {formatDuration(Number(recording.durationSeconds))}</Text>)}</View><Pressable onPress={() => playAll(session.map(toListenerRecording))} style={styles.sessionPlay}><Text style={styles.sessionPlayText}>Play session</Text></Pressable></>}{known.length === 0 && <Text style={styles.sessionHint}>Duration data is not available for enough recordings yet.</Text>}</View>;
+}
+
 function Shelf({ title, recordings, link }: { title: string; recordings: Recording[]; link?: string }) {
   if (!recordings.length) return null;
   return <View style={styles.section}><SectionTitle title={title} link={link} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
@@ -156,7 +187,7 @@ function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
 }
 
 function FolderCard({ folder, onPress }: { folder: DriveFolder; onPress: () => void }) {
-  return <Pressable accessibilityLabel={`Open folder ${folder.name}`} onPress={onPress} style={folderStyles.folderCard}><Text style={folderStyles.folderIcon}>▰</Text><Text numberOfLines={2} style={folderStyles.folderName}>{folder.name}</Text><Text style={folderStyles.folderDescription}>Open folder</Text></Pressable>;
+  return <Pressable accessibilityLabel={`Open Rabbi profile ${folder.name}`} onPress={onPress} style={folderStyles.folderCard}><Text style={folderStyles.folderIcon}>◉</Text><Text numberOfLines={2} style={folderStyles.folderName}>{folder.name}</Text><Text style={folderStyles.folderDescription}>Rabbi profile · recordings</Text></Pressable>;
 }
 
 function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (folder: DriveFolder) => void }) {
@@ -173,7 +204,7 @@ function PublicFolderView({ folderId }: { folderId: string }) {
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" /><View style={styles.recordingGrid}>{(payload.recordings || []).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
 }
 
-const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: '#b56a3b', fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: '#e7ddd0', borderColor: '#d4c5b5', borderRadius: 7, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: '#b56a3b', fontSize: 22, fontWeight: '800' }, folderName: { color: '#263d3a', fontFamily: 'serif', fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: '#68746e', fontSize: 12, marginTop: 6 } });
+const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: '#1d4ea8', fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: '#2d6cdf', fontSize: 22, fontWeight: '800' }, folderName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: '#6a7e9b', fontSize: 12, marginTop: 6 } });
 
 export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
@@ -194,7 +225,7 @@ export function PublicHome() {
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isMobile = hydrated && width < 700;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />{loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text><Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{featured.title || featured.name}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}<FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} /><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} />{Boolean(payload?.rabbis?.filter((rabbi) => rabbi.featured).length) && <View style={styles.section}><SectionTitle title="Featured Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).filter((rabbi) => rabbi.featured).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View>}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />{loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text><Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{featured.title || featured.name}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}<FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} /><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} />{Boolean(payload?.rabbis?.filter((rabbi) => rabbi.featured).length) && <View style={styles.section}><SectionTitle title="Featured Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).filter((rabbi) => rabbi.featured).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View>}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;
 }
 
 export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
@@ -210,6 +241,23 @@ const styles = StyleSheet.create({
   pageContent: { paddingBottom: 100 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
   shellMobile: { paddingHorizontal: 18 },
+  sessionCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, padding: 18 },
+  sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
+  sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
+  sessionDescription: { color: '#5b6e8d', fontSize: 14, marginTop: 5 },
+  sessionOptions: { gap: 7, paddingVertical: 14 },
+  sessionOption: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
+  sessionOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  sessionOptionText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  sessionOptionTextActive: { color: '#ffffff' },
+  sessionButton: { alignItems: 'center', backgroundColor: '#142950', borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  sessionButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
+  sessionResult: { color: '#2d6cdf', fontSize: 13, fontWeight: '700', marginTop: 14 },
+  sessionList: { marginTop: 8 },
+  sessionItem: { color: '#415678', fontSize: 12, marginTop: 5 },
+  sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
+  sessionHint: { color: '#7d8ca3', fontSize: 12, marginTop: 12 },
   header: {
     alignItems: 'center',
     backgroundColor: '#ffffff',
@@ -252,7 +300,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: 'row',
     marginTop: 32,
-    minHeight: 360,
+    minHeight: 250,
     overflow: 'hidden',
     shadowColor: '#7a9bc4',
     shadowOffset: { width: 0, height: 12 },
@@ -261,16 +309,16 @@ const styles = StyleSheet.create({
   },
   heroMobile: { flexDirection: 'column' },
   cover: { backgroundColor: '#dfeaf7', height: 154, width: 154 },
-  coverLarge: { height: '100%', minHeight: 360, width: '42%' },
-  coverLargeMobile: { minHeight: 240, width: '100%' },
+  coverLarge: { height: '100%', minHeight: 250, width: '34%' },
+  coverLargeMobile: { minHeight: 210, width: '100%' },
   coverFallback: { alignItems: 'center', backgroundColor: '#edf5ff', justifyContent: 'center' },
   coverLogo: { height: 52, width: 52 },
   coverMark: { color: '#2d6cdf', fontFamily: 'serif', fontSize: 44, fontWeight: '700' },
   coverCaption: { color: '#1f3f75', fontSize: 10, marginTop: 8 },
   heroCopy: { flex: 1, justifyContent: 'center', padding: 38 },
   heroCopyMobile: { padding: 24 },
-  heroTitle: { color: '#142950', fontSize: 39, fontWeight: '800', lineHeight: 46, marginTop: 12 },
-  heroTitleMobile: { fontSize: 30, lineHeight: 36 },
+  heroTitle: { color: '#142950', fontSize: 31, fontWeight: '800', lineHeight: 37, marginTop: 12 },
+  heroTitleMobile: { fontSize: 27, lineHeight: 33 },
   eyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
   heroMeta: { color: '#4c688d', fontSize: 14, marginTop: 12 },
   heroDescription: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },

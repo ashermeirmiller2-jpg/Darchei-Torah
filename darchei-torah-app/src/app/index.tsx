@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
 import { PublicHome } from '@/components/public-site';
+import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
 import {
   ActivityIndicator,
@@ -121,7 +122,6 @@ export default function HomeScreen() {
   const [category, setCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [progressWidth, setProgressWidth] = useState(0);
   const [failedCoverIds, setFailedCoverIds] = useState<string[]>([]);
 
   const loadShiurim = async () => {
@@ -188,12 +188,6 @@ export default function HomeScreen() {
 
   const togglePlayback = (shiur: Shiur) => {
     play(shiur, filteredShiurim);
-  };
-
-  const seek = (locationX: number) => {
-    if (progressWidth > 0 && status.duration > 0) {
-      seekTo((locationX / progressWidth) * status.duration);
-    }
   };
 
   const renderPlayButton = (shiur: Shiur, light = false) => {
@@ -322,7 +316,7 @@ export default function HomeScreen() {
       {activeRecording && (
         <View style={[styles.nowPlaying, { paddingBottom: insets.bottom + 10 }]}>
           <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
-          <Pressable onLayout={(event) => setProgressWidth(event.nativeEvent.layout.width)} onPress={(event) => seek(event.nativeEvent.locationX)} style={styles.progressTrack}><View style={[styles.progressFill, { width: `${status.duration ? (status.currentTime / status.duration) * 100 : 0}%` }]} /></Pressable>
+          <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.progressTrack} />
           <View style={styles.timeRow}><Text style={styles.timeText}>{formatTime(status.currentTime)}</Text><Text style={styles.timeText}>{formatTime(status.duration)}</Text></View>
         </View>
       )}
