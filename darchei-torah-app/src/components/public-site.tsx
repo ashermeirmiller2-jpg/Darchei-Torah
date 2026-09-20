@@ -166,12 +166,13 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
       .filter((entry) => entry.duration > 0)
       .sort((a, b) => b.duration - a.duration);
 
+    const maximumSeconds = targetSeconds + 3 * 60;
     const states = new Map<number, { total: number; items: Recording[] }>([[0, { total: 0, items: [] }]]);
     for (const entry of candidates) {
       const nextStates = new Map(states);
       for (const [sum, state] of states.entries()) {
         const nextTotal = sum + entry.duration;
-        if (nextTotal > targetSeconds) continue;
+        if (nextTotal > maximumSeconds) continue;
         const items = [...state.items, entry.recording];
         const existing = nextStates.get(nextTotal);
         const shouldReplace = !existing || items.length > existing.items.length || (items.length === existing.items.length && nextTotal > existing.total);

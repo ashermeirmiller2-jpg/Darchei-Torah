@@ -71,12 +71,16 @@ export default function RecordingsAdmin() {
 
   const save = async () => {
     if (!editing) return;
+    await saveEditing(editing);
+  };
+
+  const saveEditing = async (item: Item) => {
     const body = {
-      ...editing,
-      shiurStartSeconds: editing.shiurStartSeconds === null || editing.shiurStartSeconds === undefined ? null : Number(editing.shiurStartSeconds),
-      shiurStartConfidence: editing.shiurStartConfidence === null || editing.shiurStartConfidence === undefined ? null : Number(editing.shiurStartConfidence),
+      ...item,
+      shiurStartSeconds: item.shiurStartSeconds === null || item.shiurStartSeconds === undefined ? null : Number(item.shiurStartSeconds),
+      shiurStartConfidence: item.shiurStartConfidence === null || item.shiurStartConfidence === undefined ? null : Number(item.shiurStartConfidence),
     };
-    const response = await fetch(adminApiUrl(`/api/admin/recordings/${editing.id}`), {
+    const response = await fetch(adminApiUrl(`/api/admin/recordings/${item.id}`), {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -152,10 +156,10 @@ export default function RecordingsAdmin() {
               value={editing.shiurStartSeconds === null || editing.shiurStartSeconds === undefined ? '' : String(editing.shiurStartSeconds)}
             />
             <View style={styles.buttonRow}>
-              <Pressable onPress={() => { update('shiurStartSource', 'manual'); update('shiurSkipEnabled', true); void save(); }} style={styles.primary}><Text style={styles.primaryText}>Accept</Text></Pressable>
+              <Pressable onPress={() => { const next = { ...editing, shiurStartSource: 'manual' as const, shiurSkipEnabled: true }; setEditing(next); void saveEditing(next); }} style={styles.primary}><Text style={styles.primaryText}>Accept</Text></Pressable>
               <Pressable onPress={() => { update('shiurStartSource', 'manual'); update('shiurSkipEnabled', true); }} style={styles.secondary}><Text style={styles.secondaryText}>Edit Timestamp</Text></Pressable>
-              <Pressable onPress={() => { update('shiurSkipEnabled', false); }} style={styles.secondary}><Text style={styles.secondaryText}>Disable Skip</Text></Pressable>
-              <Pressable onPress={() => void reAnalyze(editing.id)} style={styles.secondary}><Text style={styles.secondaryText}>Re-analyze</Text></Pressable>
+              <Pressable onPress={() => { const next = { ...editing, shiurSkipEnabled: false }; setEditing(next); void saveEditing(next); }} style={styles.secondary}><Text style={styles.secondaryText}>Disable Skip</Text></Pressable>
+              <Pressable onPress={() => void reAnalyze(editing.id)} style={styles.secondary}><Text style={styles.secondaryText}>{editing.shiurStartSeconds ? 'Re-analyze' : 'Analyze'}</Text></Pressable>
             </View>
           </View>
 
