@@ -154,9 +154,18 @@ function formatDuration(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
+function formatMinutesLabel(value: number) {
+  const minutes = Math.max(0, Math.round(value));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (remainder === 0) return hours === 1 ? '1 hr' : `${hours} hr`;
+  return `${hours === 1 ? '1 hr' : `${hours} hr`} ${remainder} min`;
+}
+
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   const { playAll } = useListener();
-  const [minutes, setMinutes] = useState(20);
+  const [minutes, setMinutes] = useState(35);
   const [session, setSession] = useState<Recording[]>([]);
   const known = recordings.filter((recording) => Number(recording.durationSeconds) > 0);
 
@@ -167,27 +176,34 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
       .filter((entry) => entry.duration > 0)
       .sort((a, b) => b.duration - a.duration);
 
-    const maximumSeconds = targetSeconds + 3 * 60;
+    const preferredLower = targetSeconds - 3 * 60;
+    const preferredUpper = targetSeconds + 3 * 60;
+    const maxBudget = targetSeconds + 10 * 60;
     const states = new Map<number, { total: number; items: Recording[] }>([[0, { total: 0, items: [] }]]);
+
     for (const entry of candidates) {
       const nextStates = new Map(states);
       for (const [sum, state] of states.entries()) {
         const nextTotal = sum + entry.duration;
-        if (nextTotal > maximumSeconds) continue;
+        if (nextTotal > maxBudget || state.items.some((item) => item.id === entry.recording.id)) continue;
         const items = [...state.items, entry.recording];
         const existing = nextStates.get(nextTotal);
-        const shouldReplace = !existing || items.length > existing.items.length || (items.length === existing.items.length && nextTotal > existing.total);
-        if (shouldReplace) nextStates.set(nextTotal, { total: nextTotal, items });
+        const candidate = { total: nextTotal, items };
+        const shouldReplace = !existing || items.length > existing.items.length || (items.length === existing.items.length && Math.abs(targetSeconds - nextTotal) < Math.abs(targetSeconds - existing.total));
+        if (shouldReplace) nextStates.set(nextTotal, candidate);
       }
       for (const [key, value] of nextStates.entries()) states.set(key, value);
     }
 
     const feasible = Array.from(states.values())
       .filter((state) => state.items.length > 0)
+      .map((state) => ({ ...state, distance: Math.abs(targetSeconds - state.total), insidePreferred: state.total >= preferredLower && state.total <= preferredUpper }))
       .sort((a, b) => {
-        const aDistance = Math.abs(targetSeconds - a.total);
-        const bDistance = Math.abs(targetSeconds - b.total);
-        if (aDistance !== bDistance) return aDistance - bDistance;
+        if (a.insidePreferred !== b.insidePreferred) return Number(a.insidePreferred) ? -1 : 1;
+        if (a.distance !== b.distance) return a.distance - b.distance;
+        const excessA = Math.max(0, a.total - targetSeconds);
+        const excessB = Math.max(0, b.total - targetSeconds);
+        if (excessA !== excessB) return excessA - excessB;
         return b.total - a.total;
       });
 
@@ -200,16 +216,16 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
     <View style={styles.sessionCard}>
       <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
       <Text style={styles.sessionTitle}>Build My Listening Session</Text>
-      <Text style={styles.sessionDescription}>{minutes} minutes available</Text>
+      <Text style={styles.sessionDescription}>{formatMinutesLabel(minutes)} available</Text>
       <RangeSlider
         value={minutes}
         min={5}
         max={120}
-        step={5}
+        step={1}
         onChange={setMinutes}
         label="How much time do you have?"
         showValue
-        formatter={(value) => `${Math.round(value)} minutes`}
+        formatter={(value) => formatMinutesLabel(value)}
         trackStyle={styles.timeTrack}
         fillStyle={styles.timeFill}
         thumbStyle={styles.timeThumb}
@@ -283,7 +299,7 @@ export function PublicHome() {
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isMobile = hydrated && width < 700;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />{loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text>  <Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}<FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} /><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} />{Boolean(payload?.rabbis?.filter((rabbi) => rabbi.featured).length) && <View style={styles.section}><SectionTitle title="Featured Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).filter((rabbi) => rabbi.featured).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View>}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;}
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />  {loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text>  <Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}{Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}<Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} /><View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;}
 
 export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARchei Torah</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;

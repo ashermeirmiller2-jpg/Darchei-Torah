@@ -206,6 +206,51 @@ function publicFolder(folder, parentId) {
   return { id: folder.id, name: folder.name, parentId };
 }
 
+function toRabbiFromFolder(folder, saved = {}) {
+  const name = String(saved.name || folder.name || '').trim();
+  return {
+    id: saved.id || folder.id,
+    name: name || folder.name,
+    description: saved.description || saved.biography || `Explore ${folder.name}'s shiurim`,
+    biography: saved.biography || '',
+    photoUrl: saved.photoUrl || null,
+    featured: Boolean(saved.featured),
+    enabled: saved.enabled !== false,
+    sortOrder: Number(saved.sortOrder || 0),
+  };
+}
+
+function mergeRabbis(content, folders = []) {
+  const saved = Array.isArray(content.rabbis) ? content.rabbis : [];
+  const byId = new Map();
+  const byName = new Map();
+  const assign = (value) => {
+    const candidate = value && value.name ? { ...value, name: String(value.name).trim() } : value;
+    if (!candidate || !candidate.name) return;
+    const idKey = String(candidate.id || candidate.name).trim();
+    if (idKey) byId.set(idKey, { ...(byId.get(idKey) || {}), ...candidate });
+    if (candidate.id) byId.set(String(candidate.id).trim(), { ...(byId.get(String(candidate.id).trim()) || {}), ...candidate });
+    const lowerName = String(candidate.name).trim().toLowerCase();
+    if (lowerName) byName.set(lowerName, { ...(byName.get(lowerName) || {}), ...candidate });
+  };
+  for (const rabbi of saved) {
+    assign(rabbi);
+  }
+  for (const folder of folders) {
+    if (!folder || !folder.id || !folder.name) continue;
+    const savedRabbi = byId.get(folder.id) || byName.get(String(folder.name).trim().toLowerCase()) || {};
+    const candidate = toRabbiFromFolder(folder, savedRabbi);
+    assign(candidate);
+  }
+  const merged = new Map();
+  for (const rabbi of [...byId.values(), ...byName.values()]) {
+    const key = String(rabbi.id || rabbi.name).trim();
+    if (!key) continue;
+    merged.set(key, { ...(merged.get(key) || {}), ...rabbi, name: String(rabbi.name).trim() });
+  }
+  return [...merged.values()].filter((rabbi) => rabbi && rabbi.name).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name));
+}
+
 function sign(value) { return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(value).digest('base64url'); }
 function makeSession(username) { const payload = Buffer.from(JSON.stringify({ username, expiresAt: Math.floor(Date.now() / 1000) + sessionDurationSeconds })).toString('base64url'); return `${payload}.${sign(payload)}`; }
 function isAdmin(req) {
@@ -335,22 +380,28 @@ function recordingMetadata(content, file) {
     ...metadata,
   };
 }
-function buildHome(content, files, covers) {
-  const rabbiById = new Map(content.rabbis.map((rabbi) => [rabbi.id, rabbi]));
-  const recordings = files.map((file) => recordingMetadata(content, file)).filter((recording) => recording.visible !== false).map((recording) => {
-    const rabbi = rabbiById.get(recording.rabbiId);
+function buildHome(content, files, covers, folders = []) {
+  const rabbis = mergeRabbis(content, folders).filter((rabbi) => rabbi.enabled !== false);
+  const rabbiById = new Map(rabbis.map((rabbi) => [rabbi.id, rabbi]));
+  const recordings = files.map((file) => {
+    const saved = content.recordings[file.id] || {};
+    const rabbi = rabbiById.get(saved.rabbiId || null) || (folders.length && saved.rabbiId ? undefined : undefined);
+    const inferredRabbi = folders.find((folder) => folder.id === saved.rabbiId || folder.name === saved.rabbiName) || null;
+    const recording = recordingMetadata(content, file);
+    const resolvedRabbi = rabbi || (saved.rabbiId ? rabbiById.get(saved.rabbiId) : inferredRabbi ? rabbiById.get(inferredRabbi.id) : null);
     return {
       ...recording,
-      rabbiName: recording.rabbiName || rabbi?.name || null,
-      coverUrl: content.recordings[recording.id]?.coverUrl || covers[recording.id]?.coverUrl || rabbi?.photoUrl || null,
+      rabbiName: recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null,
+      rabbiId: recording.rabbiId || saved.rabbiId || resolvedRabbi?.id || null,
+      coverUrl: content.recordings[recording.id]?.coverUrl || covers[recording.id]?.coverUrl || resolvedRabbi?.photoUrl || null,
     };
-  });
+  }).filter((recording) => recording.visible !== false);
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || new Date(b.createdTime || 0) - new Date(a.createdTime || 0)).slice(0, limit);
   const featuredIds = new Set(recordings.filter((recording) => recording.featured).map((recording) => recording.id));
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis: content.rabbis.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), categories: content.categories.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), recordings, featuredShiurim: recordings.filter((recording) => featuredIds.has(recording.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), newThisWeek: pick((recording) => recording.new || new Date(recording.createdTime || 0).getTime() >= week), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), recordings, featuredShiurim: recordings.filter((recording) => featuredIds.has(recording.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), newThisWeek: pick((recording) => recording.new || new Date(recording.createdTime || 0).getTime() >= week), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
 
 function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbi.photoUrl || null, featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
@@ -363,10 +414,10 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: max
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
-app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } res.json({ ...buildHome(content, contents.recordings, covers), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
+app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const home = buildHome(content, contents.recordings, covers, contents.folders); res.json({ ...home, folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
-app.get('/api/rabbis', async (_req, res) => { try { const content = await readContent(); res.json({ rabbis: content.rabbis.filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
-app.get('/api/rabbis/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const home = buildHome(content, files, covers); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
+app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
+app.get('/api/rabbis/:id', async (req, res) => { try { const [content, rootFolders, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); const rabbis = mergeRabbis(content, rootFolders.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const directory = rootFolders.folders.find((folder) => folder.id === rabbi.id || folder.name === rabbi.name) || null; const files = directory ? (await listDriveContents(directory.id)).recordings : []; const home = buildHome(content, files, covers, directory ? [directory] : []); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
 app.get('/api/collections', async (_req, res) => { try { const content = await readContent(); res.json({ collections: content.collections.filter((item) => isActive(item)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load collections' }); } });
 app.get('/api/collections/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const collection = content.collections.find((item) => item.id === req.params.id && isActive(item)); if (!collection) return res.status(404).json({ error: 'Collection not found' }); const home = buildHome(content, files, covers); res.json({ collection, recordings: (collection.recordingIds || []).map((id) => home._recordingIndex[id]).filter(Boolean) }); } catch { res.status(500).json({ error: 'Unable to load collection' }); } });
 app.get('/api/recording-details/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const home = buildHome(content, files, covers); const recording = home._recordingIndex[req.params.id]; if (!recording) return res.status(404).json({ error: 'Recording not found' }); const related = home.recordings.filter((item) => item.id !== recording.id && ((item.rabbiId && item.rabbiId === recording.rabbiId) || (item.categoryId && item.categoryId === recording.categoryId))).slice(0, 8); res.json({ recording, related }); } catch { res.status(500).json({ error: 'Unable to load recording details' }); } });
