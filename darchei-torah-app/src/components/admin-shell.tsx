@@ -11,6 +11,7 @@ const navigation = [
   ['Featured Content', '/admin/featured'], ['Covers', '/admin/covers'], ['Playlists', null], ['Radio', null], ['Advertisements', null], ['Sponsored Content', null],
   ['Announcements', null], ['Seasonal Collections', null],
 ] as const;
+let activeAdminToken: string | null = null;
 
 export function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
   const [username, setUsername] = useState('');
@@ -36,7 +37,11 @@ export function AdminShell({ token, title, children }: { token: string; title: s
 }
 
 export function useAdminSession() {
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setTokenState] = useState<string | null>(activeAdminToken);
+  const setToken = (nextToken: string) => {
+    activeAdminToken = nextToken;
+    setTokenState(nextToken);
+  };
   return { token, setToken, headers: token ? { Authorization: `Bearer ${token}` } : undefined };
 }
 

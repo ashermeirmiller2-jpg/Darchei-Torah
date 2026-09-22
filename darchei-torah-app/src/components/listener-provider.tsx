@@ -43,7 +43,7 @@ type ListenerContextValue = {
   repeatMode: RepeatMode;
   toggleFavorite: (id: string) => void;
   isFavorite: (id: string) => boolean;
-  play: (recording: ListenerRecording, queue?: ListenerRecording[]) => void;
+  play: (recording: ListenerRecording, queue?: ListenerRecording[], startAtSeconds?: number) => void;
   playAll: (recordings: ListenerRecording[], shuffle?: boolean) => void;
   next: () => void;
   previous: () => void;
@@ -140,6 +140,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const hydrated = useRef(false);
   const restorePending = useRef<string | null>(null);
+  const startPending = useRef<{ id: string; seconds: number } | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -191,8 +192,16 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     }
   }, [activeRecording, positions, status.duration]);
 
+  useEffect(() => {
+    const pending = startPending.current;
+    if (!pending || activeRecording?.id !== pending.id || status.duration <= 0) return;
+    player.seekTo(pending.seconds);
+    startPending.current = null;
+    player.play();
+  }, [activeRecording, player, status.duration]);
+
   const orderedQueue = useMemo(() => queue, [queue]);
-  const play = (recording: ListenerRecording, nextQueue = queue) => {
+  const play = (recording: ListenerRecording, nextQueue = queue, startAtSeconds?: number) => {
     if (activeRecording?.id === recording.id) {
       if (status.playing) { savePosition(); player.pause(); } else player.play();
       return;
@@ -201,9 +210,10 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     setActiveRecording(recording);
     setRecent((current) => [recording.id, ...current.filter((id) => id !== recording.id)].slice(0, 30));
     setQueue(nextQueue.length ? nextQueue : [recording]);
-    restorePending.current = recording.id;
+    restorePending.current = startAtSeconds === undefined ? recording.id : null;
+    startPending.current = typeof startAtSeconds === 'number' && startAtSeconds > 0 ? { id: recording.id, seconds: startAtSeconds } : null;
     player.replace(recording.source);
-    player.play();
+    if (!startPending.current) player.play();
   };
   const playAll = (recordings: ListenerRecording[], shouldShuffle = shuffle) => {
     const nextQueue = [...recordings];

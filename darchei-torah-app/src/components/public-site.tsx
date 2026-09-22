@@ -46,6 +46,10 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   const isMobile = hydrated && width < 760;
+  const submitSearch = () => {
+    const normalizedQuery = query.trim();
+    if (normalizedQuery) router.push(`/search?q=${encodeURIComponent(normalizedQuery)}` as never);
+  };
   const navItems = [
     { href: '/', label: 'Home' },
     { href: '/explore', label: 'Browse' },
@@ -91,12 +95,15 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
         <TextInput
           accessibilityLabel="Search shiurim"
           onChangeText={setQuery}
-          onSubmitEditing={() => query.trim() && router.push(`/search?q=${encodeURIComponent(query.trim())}` as never)}
+          onSubmitEditing={submitSearch}
           placeholder="Search shiurim"
           placeholderTextColor="#7d8ca3"
           style={styles.searchInput}
           value={query}
         />
+        <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
+          <Text style={styles.searchSubmitText}>Search</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -165,7 +172,6 @@ function formatMinutesLabel(value: number) {
 }
 
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
-  const { playAll } = useListener();
   const [minutes, setMinutes] = useState(35);
   const [results, setResults] = useState<Recording[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -215,12 +221,9 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
       {results.length > 0 && (
         <>
           <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
-          <View style={styles.sessionList}>
-            {results.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{normalizeRecordingTitle(recording.title || recording.name)} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
+          <View style={styles.timeFrameResults}>
+            {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
           </View>
-          <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlay}>
-            <Text style={styles.sessionPlayText}>Play these results</Text>
-          </Pressable>
         </>
       )}
       {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
@@ -262,7 +265,7 @@ export function PublicHome() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const { positions } = useListener();
+  const { positions, play } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
@@ -272,11 +275,11 @@ export function PublicHome() {
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
-  const featured = payload?.featuredShiurim?.[0] || recordings[0];
+  const featured = payload?.featuredShiurim?.[0];
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isMobile = hydrated && width < 700;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />  {loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text>  <Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}{Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}<Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} /><View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;}
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />  {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>{featured && <View style={[styles.hero, styles.heroCompact, isMobile && styles.heroMobile]}><Cover recording={featured} mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text><Text numberOfLines={2} style={styles.heroTitle}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Pressable onPress={() => { const item = toListenerRecording(featured); play(item, [item]); }} style={styles.featuredPlay}><Text style={styles.featuredPlayText}>Play featured</Text></Pressable></View></View>}{Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} /><TimeFrameBuilder recordings={recordings} /></>}</View></ScrollView>;}
 
 export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARchei Torah</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;
@@ -305,6 +308,7 @@ const styles = StyleSheet.create({
   sessionButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
   sessionResult: { color: '#2d6cdf', fontSize: 13, fontWeight: '700', marginTop: 14 },
   sessionList: { marginTop: 8 },
+  timeFrameResults: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
   sessionItem: { color: '#415678', fontSize: 12, marginTop: 5 },
   sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
   sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
@@ -349,6 +353,8 @@ const styles = StyleSheet.create({
   searchMobile: { flexBasis: '100%', width: '100%' },
   searchIcon: { color: '#2d6cdf', fontSize: 22, marginRight: 7 },
   searchInput: { color: '#142950', flex: 1, fontSize: 13 },
+  searchSubmit: { backgroundColor: '#2d6cdf', borderRadius: 8, marginLeft: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  searchSubmitText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   hero: {
     backgroundColor: '#edf5ff',
     borderColor: '#dfeaf7',
@@ -363,6 +369,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 20,
   },
+  heroCompact: { minHeight: 240 },
+  featuredPlay: { alignSelf: 'flex-start', backgroundColor: '#142950', borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  featuredPlayText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
   cover: { backgroundColor: '#dfeaf7', height: 154, width: 154 },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
