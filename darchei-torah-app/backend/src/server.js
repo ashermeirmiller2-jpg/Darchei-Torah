@@ -182,7 +182,27 @@ async function listDriveContents(parentId) {
 }
 
 async function listRecordings() {
-  return (await listDriveContents(folderId)).recordings;
+  const entries = await listRecordingEntries(folderId);
+  return entries.map(({ file, folder }) => ({ ...file, _folderContext: folder }));
+}
+
+async function listRecordingsInFolder(parentId, visited = new Set()) {
+  if (visited.has(parentId)) return [];
+  visited.add(parentId);
+  const contents = await listDriveContents(parentId);
+  const nested = await Promise.all(contents.folders.map((folder) => listRecordingsInFolder(folder.id, visited)));
+  return [...contents.recordings, ...nested.flat()];
+}
+
+async function listRecordingEntries(parentId, ownerFolder = null, visited = new Set()) {
+  if (visited.has(parentId)) return [];
+  visited.add(parentId);
+  const contents = await listDriveContents(parentId);
+  const nested = await Promise.all(contents.folders.map((folder) => listRecordingEntries(folder.id, ownerFolder || folder, visited)));
+  return [
+    ...contents.recordings.map((file) => ({ file, folder: ownerFolder })),
+    ...nested.flat(),
+  ];
 }
 
 async function assertFolderUnderRoot(requestedFolderId) {
@@ -385,10 +405,15 @@ function buildHome(content, files, covers, folders = []) {
   const rabbiById = new Map(rabbis.map((rabbi) => [rabbi.id, rabbi]));
   const recordings = files.map((file) => {
     const saved = content.recordings[file.id] || {};
+    const folderContext = file._folderContext || null;
     const rabbi = rabbiById.get(saved.rabbiId || null) || (folders.length && saved.rabbiId ? undefined : undefined);
-    const inferredRabbi = folders.find((folder) => folder.id === saved.rabbiId || folder.name === saved.rabbiName) || null;
+    const inferredRabbi = folders.find((folder) => folder.id === saved.rabbiId || folder.name === saved.rabbiName) || folderContext;
     const recording = recordingMetadata(content, file);
-    const resolvedRabbi = rabbi || (saved.rabbiId ? rabbiById.get(saved.rabbiId) : inferredRabbi ? rabbiById.get(inferredRabbi.id) : null);
+    const resolvedRabbi = rabbi
+      || (saved.rabbiId ? rabbiById.get(saved.rabbiId) : null)
+      || (inferredRabbi ? rabbiById.get(inferredRabbi.id) : null)
+      || (folders.length === 1 ? folders[0] : null)
+      || folderContext;
     return {
       ...recording,
       rabbiName: recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null,
@@ -413,11 +438,11 @@ app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
-app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
+app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const home = buildHome(content, contents.recordings, covers, contents.folders); res.json({ ...home, folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
-app.get('/api/rabbis/:id', async (req, res) => { try { const [content, rootFolders, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); const rabbis = mergeRabbis(content, rootFolders.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const directory = rootFolders.folders.find((folder) => folder.id === rabbi.id || folder.name === rabbi.name) || null; const files = directory ? (await listDriveContents(directory.id)).recordings : []; const home = buildHome(content, files, covers, directory ? [directory] : []); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
+app.get('/api/rabbis/:id', async (req, res) => { try { const [content, rootFolders, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); const rabbis = mergeRabbis(content, rootFolders.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const directory = rootFolders.folders.find((folder) => folder.id === rabbi.id || folder.name === rabbi.name) || null; const files = directory ? await listRecordingsInFolder(directory.id) : []; const home = buildHome(content, files, covers, directory ? [directory] : []); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
 app.get('/api/collections', async (_req, res) => { try { const content = await readContent(); res.json({ collections: content.collections.filter((item) => isActive(item)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load collections' }); } });
 app.get('/api/collections/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const collection = content.collections.find((item) => item.id === req.params.id && isActive(item)); if (!collection) return res.status(404).json({ error: 'Collection not found' }); const home = buildHome(content, files, covers); res.json({ collection, recordings: (collection.recordingIds || []).map((id) => home._recordingIndex[id]).filter(Boolean) }); } catch { res.status(500).json({ error: 'Unable to load collection' }); } });
 app.get('/api/recording-details/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const home = buildHome(content, files, covers); const recording = home._recordingIndex[req.params.id]; if (!recording) return res.status(404).json({ error: 'Recording not found' }); const related = home.recordings.filter((item) => item.id !== recording.id && ((item.rabbiId && item.rabbiId === recording.rabbiId) || (item.categoryId && item.categoryId === recording.categoryId))).slice(0, 8); res.json({ recording, related }); } catch { res.status(500).json({ error: 'Unable to load recording details' }); } });
@@ -425,7 +450,7 @@ app.get('/api/search', async (req, res) => { try { const [content, files, covers
 app.post('/api/recordings/:id/play', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const content = await readContent(); const current = content.recordings[req.params.id] || {}; content.recordings[req.params.id] = { ...current, playCount: Number(current.playCount || 0) + 1 }; await writeContent(content); res.json({ playCount: content.recordings[req.params.id].playCount }); } catch { res.status(500).json({ error: 'Unable to record play' }); } });
 app.put('/api/admin/content', requireAdmin, async (req, res) => { if (!req.body || typeof req.body !== 'object') return res.status(400).json({ error: 'Content object is required' }); try { const current = await readContent(); const next = { ...current, ...req.body, settings: { ...current.settings, ...(req.body.settings || {}) } }; await writeContent(next); res.json({ content: next }); } catch { res.status(500).json({ error: 'Unable to save content' }); } });
 app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.json({ content: await readContent() }); } catch { res.status(500).json({ error: 'Unable to load content' }); } });
-app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ rabbis: content.rabbis.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
+app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
 app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, files] = await Promise.all([readContent(), listRecordings()]); res.json({ recordings: files.map((file) => { const recording = content.recordings[file.id] || {}; const metadata = normalizeShiurStartMetadata(recording); return { id: file.id, title: displayRecordingTitle(recording.title || file.name), description: recording.description || '', rabbiId: recording.rabbiId || null, categoryId: recording.categoryId || null, category: recording.category || null, visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0), shiurStartSeconds: metadata.shiurStartSeconds, shiurStartSource: metadata.shiurStartSource, shiurStartConfidence: metadata.shiurStartConfidence, shiurSkipEnabled: metadata.shiurSkipEnabled }; }) }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (req, res) => {

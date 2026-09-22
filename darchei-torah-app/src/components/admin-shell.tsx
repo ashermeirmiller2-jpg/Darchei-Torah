@@ -8,7 +8,7 @@ export type AdminHeaders = { Authorization: string };
 
 const navigation = [
   ['Dashboard', '/admin'], ['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'],
-  ['Featured Content', '/admin/featured'], ['Playlists', null], ['Radio', null], ['Advertisements', null], ['Sponsored Content', null],
+  ['Featured Content', '/admin/featured'], ['Covers', '/admin/covers'], ['Playlists', null], ['Radio', null], ['Advertisements', null], ['Sponsored Content', null],
   ['Announcements', null], ['Seasonal Collections', null],
 ] as const;
 
