@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
+import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
@@ -166,51 +167,27 @@ function formatMinutesLabel(value: number) {
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   const { playAll } = useListener();
   const [minutes, setMinutes] = useState(35);
-  const [session, setSession] = useState<Recording[]>([]);
-  const known = recordings.filter((recording) => Number(recording.durationSeconds) > 0);
+  const [results, setResults] = useState<Recording[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
 
-  const build = () => {
-    const targetSeconds = minutes * 60;
-    const candidates = known
-      .map((recording) => ({ recording, duration: Math.round(Number(recording.durationSeconds || 0)) }))
-      .filter((entry) => entry.duration > 0)
-      .sort((a, b) => b.duration - a.duration);
-
-    const preferredLower = targetSeconds - 3 * 60;
-    const preferredUpper = targetSeconds + 3 * 60;
-    const maxBudget = targetSeconds + 10 * 60;
-    const states = new Map<number, { total: number; items: Recording[] }>([[0, { total: 0, items: [] }]]);
-
-    for (const entry of candidates) {
-      const nextStates = new Map(states);
-      for (const [sum, state] of states.entries()) {
-        const nextTotal = sum + entry.duration;
-        if (nextTotal > maxBudget || state.items.some((item) => item.id === entry.recording.id)) continue;
-        const items = [...state.items, entry.recording];
-        const existing = nextStates.get(nextTotal);
-        const candidate = { total: nextTotal, items };
-        const shouldReplace = !existing || items.length > existing.items.length || (items.length === existing.items.length && Math.abs(targetSeconds - nextTotal) < Math.abs(targetSeconds - existing.total));
-        if (shouldReplace) nextStates.set(nextTotal, candidate);
-      }
-      for (const [key, value] of nextStates.entries()) states.set(key, value);
+  const build = async () => {
+    setIsSearching(true);
+    setSearchMessage(null);
+    try {
+      const response = await fetch(apiUrl(`/api/time-frame?minutes=${minutes}`));
+      const payload = await response.json() as { recordings?: Recording[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to find recordings for this time frame');
+      const matches = payload.recordings || [];
+      setResults(matches);
+      if (!matches.length) setSearchMessage('No recordings found near this length.');
+    } catch (reason) {
+      setResults([]);
+      setSearchMessage(reason instanceof Error ? reason.message : 'Unable to find recordings for this time frame');
+    } finally {
+      setIsSearching(false);
     }
-
-    const feasible = Array.from(states.values())
-      .filter((state) => state.items.length > 0)
-      .map((state) => ({ ...state, distance: Math.abs(targetSeconds - state.total), insidePreferred: state.total >= preferredLower && state.total <= preferredUpper }))
-      .sort((a, b) => {
-        if (a.insidePreferred !== b.insidePreferred) return Number(a.insidePreferred) ? -1 : 1;
-        if (a.distance !== b.distance) return a.distance - b.distance;
-        const excessA = Math.max(0, a.total - targetSeconds);
-        const excessB = Math.max(0, b.total - targetSeconds);
-        if (excessA !== excessB) return excessA - excessB;
-        return b.total - a.total;
-      });
-
-    setSession(feasible.length ? feasible[0].items : []);
   };
-
-  const sessionMinutes = session.reduce((total, recording) => total + Number(recording.durationSeconds || 0), 0) / 60;
 
   return (
     <View style={styles.sessionCard}>
@@ -232,21 +209,21 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
         labelStyle={styles.sessionSliderLabel}
         valueStyle={styles.sessionSliderValue}
       />
-      <Pressable onPress={build} style={styles.sessionButton}>
-        <Text style={styles.sessionButtonText}>Build My Listening Session</Text>
+      <Pressable disabled={isSearching} onPress={() => void build()} style={[styles.sessionButton, isSearching && styles.sessionButtonDisabled]}>
+        <Text style={styles.sessionButtonText}>{isSearching ? 'Finding recordings…' : 'Find recordings'}</Text>
       </Pressable>
-      {session.length > 0 && (
+      {results.length > 0 && (
         <>
-          <Text style={styles.sessionResult}>Your {minutes}-minute session · {sessionMinutes.toFixed(1)} minutes</Text>
+          <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
           <View style={styles.sessionList}>
-            {session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{normalizeRecordingTitle(recording.title || recording.name)} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
+            {results.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{normalizeRecordingTitle(recording.title || recording.name)} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
           </View>
-          <Pressable onPress={() => playAll(session.map(toListenerRecording))} style={styles.sessionPlay}>
-            <Text style={styles.sessionPlayText}>Play session</Text>
+          <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlay}>
+            <Text style={styles.sessionPlayText}>Play these results</Text>
           </Pressable>
         </>
       )}
-      {known.length === 0 && <Text style={styles.sessionHint}>Duration data is not available for enough recordings yet.</Text>}
+      {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
     </View>
   );
 }
@@ -291,7 +268,7 @@ export function PublicHome() {
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
-  useEffect(() => { if (folderId) return; fetch(apiUrl('/api/home')).then(async (response) => { const value = await response.json() as HomePayload & { error?: string }; if (!response.ok) throw new Error(value.error || 'Unable to load the library'); setPayload(value); }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => setLoading(false)); }, [folderId]);
+  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => setLoading(false)); }, [folderId]);
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
@@ -324,6 +301,7 @@ const styles = StyleSheet.create({
   sessionOptionText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
   sessionOptionTextActive: { color: '#ffffff' },
   sessionButton: { alignItems: 'center', backgroundColor: '#142950', borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  sessionButtonDisabled: { opacity: 0.65 },
   sessionButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
   sessionResult: { color: '#2d6cdf', fontSize: 13, fontWeight: '700', marginTop: 14 },
   sessionList: { marginTop: 8 },

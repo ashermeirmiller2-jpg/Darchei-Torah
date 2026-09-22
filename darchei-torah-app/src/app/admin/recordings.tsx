@@ -10,6 +10,9 @@ type Item = {
   rabbiId?: string | null;
   categoryId?: string | null;
   category?: string | null;
+  rabbiName?: string | null;
+  durationSeconds?: number | null;
+  coverUrl?: string | null;
   visible?: boolean;
   featured?: boolean;
   trending?: boolean;
@@ -44,14 +47,16 @@ export default function RecordingsAdmin() {
 
   const load = async () => {
     const headers = { Authorization: `Bearer ${session.token}` };
-    const [recordingsResponse, contentResponse] = await Promise.all([
+    const [recordingsResponse, rabbisResponse, contentResponse] = await Promise.all([
       fetch(adminApiUrl('/api/admin/recordings'), { headers }),
+      fetch(adminApiUrl('/api/admin/rabbis'), { headers }),
       fetch(adminApiUrl('/api/admin/content'), { headers }),
     ]);
     const recordings = await recordingsResponse.json() as { recordings?: Item[] };
+    const rabbiPayload = await rabbisResponse.json() as { rabbis?: Option[] };
     const content = await contentResponse.json() as { content?: { rabbis?: Option[]; categories?: Option[] } };
     setItems(recordings.recordings || []);
-    setRabbis(content.content?.rabbis || []);
+    setRabbis(rabbiPayload.rabbis || []);
     setCategories(content.content?.categories || []);
   };
 
@@ -126,6 +131,7 @@ export default function RecordingsAdmin() {
         <View key={item.id} style={styles.row}>
           <View style={styles.copy}>
             <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
+            <Text style={styles.meta}>{item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
             <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featured ? 'Featured' : 'Standard'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
           </View>
           <Pressable onPress={() => setEditing({ ...item })}><Text style={styles.action}>Edit</Text></Pressable>

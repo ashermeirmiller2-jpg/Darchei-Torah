@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { PublicRecordingList } from '@/components/public-site';
-import { apiUrl } from '@/lib/public-recordings';
+import { fetchPublicJson } from '@/lib/public-api-cache';
 
 type Recording = { id: string; name: string; title?: string; streamUrl: string };
 export default function SearchPage() {
@@ -12,12 +12,8 @@ export default function SearchPage() {
   useEffect(() => {
     setRecordings(null);
     setError(null);
-    fetch(apiUrl(`/api/search?q=${encodeURIComponent(q || '')}`))
-      .then(async (response) => {
-        const payload = await response.json() as { results?: Recording[]; error?: string };
-        if (!response.ok) throw new Error(payload.error || 'Unable to search recordings');
-        setRecordings(payload.results || []);
-      })
+    fetchPublicJson<{ results?: Recording[] }>(`/api/search?q=${encodeURIComponent(q || '')}`, 30_000)
+      .then((payload) => setRecordings(payload.results || []))
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to search recordings'));
   }, [q]);
   if (recordings === null) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}><ActivityIndicator color="#b56a3b" /></View>;
