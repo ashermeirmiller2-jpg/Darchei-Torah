@@ -6,6 +6,7 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
+import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
@@ -67,7 +68,7 @@ export default function FullPlayer() {
           {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
         </View>
 
-        <Text style={styles.title}>{activeRecording.title}</Text>
+        <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
         <Text style={styles.speaker}>{activeRecording.speaker}</Text>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />
@@ -94,7 +95,7 @@ export default function FullPlayer() {
         <View style={styles.actions}>
           <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}><Text style={styles.action}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable>
           <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}><Text style={styles.action}>＋ Queue</Text></Pressable>
-          <Pressable onPress={() => triggerDownload(activeRecording.id, activeRecording.title)} style={styles.actionChip}><Text style={styles.action}>↓ Download</Text></Pressable>
+          <Pressable onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}><Text style={styles.action}>↓ Download</Text></Pressable>
           <Pressable onPress={toggleShuffle} style={styles.actionChip}><Text style={styles.action}>{shuffle ? '↝ Shuffle on' : '↝ Shuffle'}</Text></Pressable>
           <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}><Text style={styles.action}>↻ {repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text></Pressable>
         </View>
@@ -133,7 +134,7 @@ export default function FullPlayer() {
         {upNext.length ? upNext.map((recording) => (
           <View key={recording.id} style={styles.queueItem}>
             <Pressable onPress={() => play(recording, queue)} style={styles.queueCopy}>
-              <Text style={styles.queueText}>{recording.title}</Text>
+              <Text style={styles.queueText}>{normalizeRecordingTitle(recording.title)}</Text>
               <Text style={styles.queueSpeaker}>{recording.speaker}</Text>
             </Pressable>
             <Pressable accessibilityLabel={`Remove ${recording.title} from queue`} onPress={() => removeFromQueue(recording.id)}>

@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 
 import { useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
+import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
@@ -119,12 +120,12 @@ function RecordingCard({ recording }: { recording: Recording }) {
 
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
-        <Text numberOfLines={2} style={styles.cardTitle}>{recording.title || recording.name}</Text>
+        <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
 
         <View style={styles.cardActions}>
           <Pressable
-            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${recording.title || recording.name}`}
+            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`}
             onPress={() => play(recordingListener, [recordingListener])}
             style={styles.cardPlay}
           >
@@ -139,7 +140,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
             <Text style={styles.queue}>＋</Text>
           </Pressable>
 
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, recording.title || recording.name)}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name))}>
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
@@ -222,7 +223,7 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
         <>
           <Text style={styles.sessionResult}>Your {minutes}-minute session · {sessionMinutes.toFixed(1)} minutes</Text>
           <View style={styles.sessionList}>
-            {session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{recording.title || recording.name} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
+            {session.map((recording) => <Text key={recording.id} style={styles.sessionItem}>{normalizeRecordingTitle(recording.title || recording.name)} · {formatDuration(Number(recording.durationSeconds))}</Text>)}
           </View>
           <Pressable onPress={() => playAll(session.map(toListenerRecording))} style={styles.sessionPlay}>
             <Text style={styles.sessionPlayText}>Play session</Text>
@@ -282,8 +283,7 @@ export function PublicHome() {
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isMobile = hydrated && width < 700;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />{loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text><Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{featured.title || featured.name}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}<FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} /><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} />{Boolean(payload?.rabbis?.filter((rabbi) => rabbi.featured).length) && <View style={styles.section}><SectionTitle title="Featured Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).filter((rabbi) => rabbi.featured).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View>}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;
-}
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />{loading ? <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <><TimeFrameBuilder recordings={recordings} />{featured && <View style={[styles.hero, isMobile && styles.heroMobile]}><Cover recording={featured} large mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text>  <Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Text numberOfLines={3} style={styles.heroDescription}>{featured.description || 'Make space for Torah with Darchei Torah.'}</Text><View style={styles.heroAction}><RecordingCard recording={featured} /></View></View></View>}<FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} /><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} />{Boolean(payload?.rabbis?.filter((rabbi) => rabbi.featured).length) && <View style={styles.section}><SectionTitle title="Featured Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).filter((rabbi) => rabbi.featured).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View>}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View></>}</View></ScrollView>;}
 
 export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARchei Torah</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;

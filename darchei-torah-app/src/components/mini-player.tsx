@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimen
 import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
+import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
@@ -79,7 +80,7 @@ export function MiniPlayer() {
             {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
           </View>
           <View style={styles.copy}>
-            <Text style={styles.title} numberOfLines={1}>{activeRecording.title}</Text>
+            <Text style={styles.title} numberOfLines={1}>{normalizeRecordingTitle(activeRecording.title)}</Text>
             <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
           </View>
         </Pressable>
@@ -112,7 +113,7 @@ export function MiniPlayer() {
               {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={neutralCover} style={styles.panelLogo} />}
             </View>
 
-            <Text style={styles.panelRecordingTitle} numberOfLines={2}>{activeRecording.title}</Text>
+            <Text style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
             <Text style={styles.panelSpeaker}>{activeRecording.speaker}</Text>
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
@@ -138,7 +139,7 @@ export function MiniPlayer() {
               <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
               </Pressable>
-              <Pressable onPress={() => triggerDownload(activeRecording.id, activeRecording.title)} style={styles.actionChip}>
+              <Pressable onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>↓ Download</Text>
               </Pressable>
               <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
@@ -180,7 +181,7 @@ export function MiniPlayer() {
                 {upNext.map((recording) => (
                   <View key={recording.id} style={styles.queueItem}>
                     <Pressable onPress={() => play(recording, queue)} style={styles.queueInfo}>
-                      <Text style={styles.queueTitle} numberOfLines={1}>{recording.title}</Text>
+                      <Text style={styles.queueTitle} numberOfLines={1}>{normalizeRecordingTitle(recording.title)}</Text>
                       <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
                     </Pressable>
                     <Pressable onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>

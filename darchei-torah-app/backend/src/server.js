@@ -289,6 +289,35 @@ async function detectSpeechStartFromAudioFile(filePath) {
     return null;
   }
 }
+async function hydrateRecordingAnalysis(content, file) {
+  const existing = content.recordings[file.id] || {};
+  const hasStart = Object.prototype.hasOwnProperty.call(existing, 'shiurStartSeconds') && existing.shiurStartSeconds !== null && existing.shiurStartSeconds !== undefined;
+  if (existing.shiurSkipEnabled === false || hasStart) return;
+  const tempPath = path.join(dataDirectory, `analysis-${file.id}.tmp`);
+  try {
+    await fsp.mkdir(dataDirectory, { recursive: true });
+    const drive = await getDrive();
+    const response = await drive.files.get({ fileId: file.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream' });
+    await writeStreamToFile(response.data, tempPath);
+    const analysis = await detectSpeechStartFromAudioFile(tempPath);
+    if (!analysis || !analysis.valid) return;
+    const next = {
+      ...existing,
+      durationSeconds: asFiniteNumber(existing.durationSeconds, analysis.durationSeconds),
+      shiurStartSeconds: analysis.startSeconds > 0 ? Number(analysis.startSeconds.toFixed(2)) : null,
+      shiurStartSource: 'automatic',
+      shiurStartConfidence: analysis.startSeconds > 0 ? Number(Math.max(0, Math.min(1, analysis.confidence || 0.7)).toFixed(2)) : null,
+      shiurSkipEnabled: analysis.startSeconds > 0,
+      updatedAt: new Date().toISOString(),
+    };
+    content.recordings[file.id] = next;
+    await writeContent(content);
+  } catch (error) {
+    console.error('automatic shiur analysis skipped', safeErrorCode(error), error?.message || 'unknown');
+  } finally {
+    await fsp.unlink(tempPath).catch(() => {});
+  }
+}
 function recordingMetadata(content, file) {
   const saved = content.recordings[file.id] || {};
   const metadata = normalizeShiurStartMetadata(saved);
@@ -332,9 +361,9 @@ function findEntity(items, id) { return items.find((item) => item.id === id); }
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 app.get('/health', (_req, res) => res.json({ ok: true }));
-app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
-app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
-app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); res.json({ ...buildHome(content, contents.recordings, covers), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
+app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
+app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } const recordings = buildHome(content, contents.recordings, covers).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
+app.get('/api/home', async (_req, res) => { try { const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(folderId), readMapping()]); for (const file of contents.recordings) { await hydrateRecordingAnalysis(content, file); } res.json({ ...buildHome(content, contents.recordings, covers), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/rabbis', async (_req, res) => { try { const content = await readContent(); res.json({ rabbis: content.rabbis.filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
 app.get('/api/rabbis/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const home = buildHome(content, files, covers); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id) }); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });

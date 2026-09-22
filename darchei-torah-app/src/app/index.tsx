@@ -8,6 +8,7 @@ import { useListener } from '@/components/listener-provider';
 import { PublicHome } from '@/components/public-site';
 import { SeekBar } from '@/components/seek-bar';
 import { apiUrl } from '@/lib/api';
+import { normalizeRecordingTitle } from '@/lib/recording-title';
 import {
   ActivityIndicator,
   Pressable,
@@ -75,7 +76,7 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
 
   return {
     id: recording.id,
-    title: recording.title || recording.name,
+    title: normalizeRecordingTitle(recording.title || recording.name),
     speaker: recording.rabbiName || recording.speaker || 'Darchei Torah',
     category,
     date: recording.createdTime
