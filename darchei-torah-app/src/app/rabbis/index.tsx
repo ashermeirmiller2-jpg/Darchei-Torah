@@ -12,5 +12,5 @@ export default function RabbisPage() {
   if (loading) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}><ActivityIndicator color="#b56a3b" /></View>;
   if (error) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 }}><Text style={{ color: '#b42318' }}>{error}</Text></View>;
   if (!rabbis.length) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 }}><Text style={{ color: '#142950', fontSize: 20, fontWeight: '800' }}>No Rabbis yet.</Text><Text style={{ color: '#5b6e8d', marginTop: 8 }}>Drive folders will appear here when available.</Text></View>;
-  return <PublicDirectory title="Rabbis" description="Listen by the voices and teachers behind Darchei Torah." items={rabbis} kind="rabbi" />;
+  return <PublicDirectory title="Rabbis" description="Listen by the voices and teachers behind Shivti." items={rabbis} kind="rabbi" />;
 }

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useListener } from '@/components/listener-provider';
@@ -10,8 +10,8 @@ import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 
 const Link: any = RouterLink;
-const darcheiTorahLogo = require('@/assets/images/darchei-torah-logo.png');
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
+const shivtiLogo = require('@/assets/images/shivti-logo.png');
 
 function triggerDownload(recordingId: string, title: string) {
   if (typeof document === 'undefined') return;
@@ -30,7 +30,8 @@ type Recording = { id: string; name: string; title?: string; rabbiId?: string | 
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; description?: string };
-type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[] };
+type CarouselItem = { id: string; kind: string; title: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
+type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
@@ -64,10 +65,9 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
     <View style={styles.header}>
       <Link href="/" asChild>
         <Pressable style={styles.brandPressable}>
-          <Image source={darcheiTorahLogo} style={styles.logoImage} />
+          <Image accessibilityLabel="Shivti logo" contentFit="contain" source={shivtiLogo} style={styles.brandLogo} />
           <View style={styles.brandTextWrap}>
-            <Text style={styles.logo}>Darchei</Text>
-            <Text style={styles.logoAccent}>Torah</Text>
+            <Text style={styles.logo}>Shivti</Text>
           </View>
         </Pressable>
       </Link>
@@ -88,6 +88,11 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
             <Text style={styles.playerLink}>Now playing</Text>
           </Pressable>
         )}
+        <Link href="/admin" asChild>
+          <Pressable style={styles.adminLinkButton} accessibilityLabel="Admin sign in">
+            <Text style={styles.adminLinkText}>Admin</Text>
+          </Pressable>
+        </Link>
       </View>
 
       <View style={[styles.search, isMobile && styles.searchMobile]}>
@@ -101,6 +106,11 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
           style={styles.searchInput}
           value={query}
         />
+        {query.length > 0 && (
+          <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
+            <Text style={styles.searchClearText}>✕</Text>
+          </Pressable>
+        )}
         <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
           <Text style={styles.searchSubmitText}>Search</Text>
         </Pressable>
@@ -129,7 +139,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text>
-        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Darchei Torah'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
+        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
 
         <View style={styles.cardActions}>
           <Pressable
@@ -236,6 +246,97 @@ function Shelf({ title, recordings, link }: { title: string; recordings: Recordi
   return <View style={styles.section}><SectionTitle title={title} link={link} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
 }
 
+function useCountdownLabel(countdownAt?: string | null) {
+  const [label, setLabel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!countdownAt) { setLabel(null); return; }
+    const target = new Date(countdownAt).getTime();
+    if (Number.isNaN(target)) { setLabel(null); return; }
+    const tick = () => {
+      const diffMs = target - Date.now();
+      if (diffMs <= 0) { setLabel(null); return; }
+      const totalMinutes = Math.floor(diffMs / 60000);
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      setLabel(hours > 0 ? `Starts in ${hours}h ${minutes}m` : `Starts in ${minutes}m`);
+    };
+    tick();
+    const interval = setInterval(tick, 30000);
+    return () => clearInterval(interval);
+  }, [countdownAt]);
+  return label;
+}
+
+function CarouselCard({ item }: { item: CarouselItem }) {
+  const countdown = useCountdownLabel(item.countdownAt);
+  const card = <Pressable style={carouselStyles.card}>
+    {item.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : <View style={[carouselStyles.cardCover, carouselStyles.cardCoverFallback]}><Image source={neutralCover} style={carouselStyles.cardCoverLogo} /></View>}
+    {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
+    <View style={carouselStyles.cardBody}>
+      <Text numberOfLines={2} style={carouselStyles.cardTitle}>{item.title}</Text>
+      {Boolean(item.subtitle) && <Text numberOfLines={1} style={carouselStyles.cardSubtitle}>{item.subtitle}</Text>}
+    </View>
+  </Pressable>;
+  return item.link ? <Link href={item.link as never} asChild>{card}</Link> : card;
+}
+
+const CAROUSEL_CARD_WIDTH = 224;
+
+function ContentCarousel({ items }: { items: CarouselItem[] }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const indexRef = useRef(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!items.length || paused) return;
+    const interval = setInterval(() => {
+      indexRef.current = (indexRef.current + 1) % items.length;
+      scrollRef.current?.scrollTo({ x: indexRef.current * CAROUSEL_CARD_WIDTH, animated: true });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [items.length, paused]);
+  if (!items.length) return null;
+  const scrollBy = (direction: 1 | -1) => {
+    indexRef.current = Math.max(0, Math.min(items.length - 1, indexRef.current + direction));
+    scrollRef.current?.scrollTo({ x: indexRef.current * CAROUSEL_CARD_WIDTH, animated: true });
+  };
+  return <View style={carouselStyles.section} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
+    <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><Text style={carouselStyles.arrowText}>‹</Text></Pressable>
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={carouselStyles.track}
+      onTouchStart={() => setPaused(true)}
+      onScrollBeginDrag={() => setPaused(true)}
+      onMomentumScrollEnd={(event) => {
+        indexRef.current = Math.round(event.nativeEvent.contentOffset.x / CAROUSEL_CARD_WIDTH);
+        setPaused(false);
+      }}
+    >
+      {items.map((item) => <CarouselCard item={item} key={item.id} />)}
+    </ScrollView>
+    <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><Text style={carouselStyles.arrowText}>›</Text></Pressable>
+  </View>;
+}
+
+const carouselStyles = StyleSheet.create({
+  section: { alignItems: 'center', flexDirection: 'row', marginTop: 4, position: 'relative' },
+  track: { gap: 12, paddingHorizontal: 4, paddingVertical: 4 },
+  card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden', width: 212 },
+  cardCover: { backgroundColor: '#dfeaf7', height: 118, width: '100%' },
+  cardCoverFallback: { alignItems: 'center', justifyContent: 'center' },
+  cardCoverLogo: { height: 40, opacity: 0.5, width: 40 },
+  cardBody: { padding: 10 },
+  cardTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  cardSubtitle: { color: '#5b6e8d', fontSize: 11, marginTop: 4 },
+  countdownBadge: { backgroundColor: 'rgba(20,41,80,0.85)', borderRadius: 8, left: 8, paddingHorizontal: 8, paddingVertical: 3, position: 'absolute', top: 8 },
+  countdownText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+  arrow: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, height: 36, justifyContent: 'center', width: 36, zIndex: 2 },
+  arrowLeft: { marginRight: -18 },
+  arrowRight: { marginLeft: -18 },
+  arrowText: { color: '#2d6cdf', fontSize: 18, fontWeight: '800' },
+});
+
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
   return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
 }
@@ -265,7 +366,7 @@ export function PublicHome() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const { positions, play } = useListener();
+  const { positions } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
@@ -275,18 +376,35 @@ export function PublicHome() {
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
-  const featured = payload?.featuredShiurim?.[0];
+  const featuredShiurim = payload?.featuredShiurim || [];
   if (folderId) return <PublicFolderView folderId={folderId} />;
-  const isMobile = hydrated && width < 700;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}><PublicHeader query={query} setQuery={setQuery} />  {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>{featured && <View style={[styles.hero, styles.heroCompact, isMobile && styles.heroMobile]}><Cover recording={featured} mobile={isMobile} /><View style={[styles.heroCopy, isMobile && styles.heroCopyMobile]}><Text style={styles.eyebrow}>FEATURED SHIUR</Text><Text numberOfLines={2} style={styles.heroTitle}>{normalizeRecordingTitle(featured.title || featured.name)}</Text><Text style={styles.heroMeta}>{featured.rabbiName || 'Darchei Torah'}{featured.category ? `  ·  ${featured.category}` : ''}</Text><Pressable onPress={() => { const item = toListenerRecording(featured); play(item, [item]); }} style={styles.featuredPlay}><Text style={styles.featuredPlayText}>Play featured</Text></Pressable></View></View>}{Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}<View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View><Shelf title="Continue Listening" recordings={continueListening} /><Shelf title="New This Week" recordings={payload?.newThisWeek || []} /><Shelf title="Trending" recordings={payload?.trending || []} /><TimeFrameBuilder recordings={recordings} /></>}</View></ScrollView>;}
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
+    <PublicHeader query={query} setQuery={setQuery} />
+    {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
+      {/* TOP: content carousel — live/upcoming when curated by Admin, otherwise recently added */}
+      {Boolean(payload?.carousel?.length) && <View style={styles.section}><SectionTitle title="Live & Recent" /><ContentCarousel items={payload?.carousel || []} /></View>}
+
+      {/* MIDDLE: Rabbis, then Time Frame */}
+      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
+      <TimeFrameBuilder recordings={recordings} />
+      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View>
+      <Shelf title="Continue Listening" recordings={continueListening} />
+      <Shelf title="New This Week" recordings={payload?.newThisWeek || []} />
+      <Shelf title="Trending" recordings={payload?.trending || []} />
+
+      {/* BOTTOM: Featured Shiurim — admin-curated only, compact horizontal row */}
+      <Shelf title="Featured Shiurim" recordings={featuredShiurim} />
+    </>}
+  </View></ScrollView>;
+}
 
 export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARchei Torah</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;
 }
 
 export function PublicDirectory({ title, description, items, kind }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection' }) {
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>DARCHEI TORAH</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>{kind === 'rabbi' ? <View style={styles.rabbiGrid}>{items.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{items.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>{kind === 'rabbi' ? <View style={styles.rabbiGrid}>{items.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{items.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}</View></ScrollView>;
 }
 
 const styles = StyleSheet.create({
@@ -336,11 +454,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 18,
   },
-  brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  logoImage: { height: 42, width: 42 },
+  brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  brandLogo: { borderRadius: 12, height: 42, width: 42 },
   brandTextWrap: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap' },
-  logo: { color: '#142950', fontSize: 23, fontWeight: '700' },
-  logoAccent: { color: '#2d6cdf', fontSize: 23, fontWeight: '700' },
+  logo: { color: '#142950', fontSize: 22, fontWeight: '800', letterSpacing: 0.2 },
   tagline: { color: '#7d8ca3', fontSize: 11, marginTop: 2 },
   nav: { alignItems: 'center', flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginHorizontal: 8 },
   navItem: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
@@ -349,11 +466,15 @@ const styles = StyleSheet.create({
   navTextActive: { color: '#1d4ea8', fontWeight: '700' },
   playerLinkButton: { borderColor: '#cfe0ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
   playerLink: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
-  search: { alignItems: 'center', backgroundColor: '#f5f9ff', borderColor: '#dfeaf7', borderRadius: 14, borderWidth: 1, flexDirection: 'row', height: 46, paddingHorizontal: 12, width: 220 },
+  adminLinkButton: { paddingHorizontal: 12, paddingVertical: 8 },
+  adminLinkText: { color: '#8598b8', fontSize: 12, fontWeight: '700' },
+  search: { alignItems: 'center', backgroundColor: '#eef4fd', borderRadius: 999, flexDirection: 'row', height: 46, paddingHorizontal: 16, width: 240 },
   searchMobile: { flexBasis: '100%', width: '100%' },
-  searchIcon: { color: '#2d6cdf', fontSize: 22, marginRight: 7 },
-  searchInput: { color: '#142950', flex: 1, fontSize: 13 },
-  searchSubmit: { backgroundColor: '#2d6cdf', borderRadius: 8, marginLeft: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  searchIcon: { color: '#7d8ca3', fontSize: 18, marginRight: 8 },
+  searchInput: { color: '#142950', flex: 1, fontSize: 13, outlineStyle: 'none' as never },
+  searchClear: { alignItems: 'center', backgroundColor: '#dbe6f6', borderRadius: 999, height: 20, justifyContent: 'center', marginRight: 6, width: 20 },
+  searchClearText: { color: '#5b6e8d', fontSize: 11, fontWeight: '700' },
+  searchSubmit: { backgroundColor: '#2d6cdf', borderRadius: 999, marginLeft: 6, paddingHorizontal: 14, paddingVertical: 8 },
   searchSubmitText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   hero: {
     backgroundColor: '#edf5ff',

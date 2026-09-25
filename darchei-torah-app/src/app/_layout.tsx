@@ -14,7 +14,7 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Head><title>Darchei Torah | Torah listening</title><meta name="description" content="Listen to shiurim and Torah recordings from Darchei Torah." /></Head>
+      <Head><title>Shivti | Torah listening</title><meta name="description" content="Listen to shiurim and Torah recordings from Shivti." /></Head>
       <ListenerProvider>
         <AnimatedSplashOverlay />
         {Platform.OS !== 'web' ? <AppTabs /> : <Stack screenOptions={{ headerShown: false }} />}

@@ -44,21 +44,40 @@ const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const sessionDurationSeconds = 8 * 60 * 60;
 const cookieName = 'darchei_torah_admin';
 const driveFolderMimeType = 'application/vnd.google-apps.folder';
-const audioFallbackExtensions = new Set(['aac', 'flac', 'm4a', 'mp3', 'mp4', 'oga', 'ogg', 'opus', 'wav', 'webm']);
+const driveShortcutMimeType = 'application/vnd.google-apps.shortcut';
+// Any file (regardless of the MIME type Drive reports) whose extension matches one of these is treated as audio.
+// Drive frequently mislabels real audio files as application/octet-stream or an unrelated generic type.
+const audioFallbackExtensions = new Set(['3g2', '3gp', '3gpp', 'aac', 'ac3', 'aif', 'aiff', 'alac', 'amr', 'ape', 'caf', 'flac', 'm4a', 'm4b', 'mid', 'midi', 'mka', 'mp3', 'mp4', 'oga', 'ogg', 'ogx', 'opus', 'wav', 'wma', 'weba', 'webm']);
 const audioMimeTypesByExtension = new Map([
+  ['3g2', 'audio/3gpp2'],
+  ['3gp', 'audio/3gpp'],
+  ['3gpp', 'audio/3gpp'],
   ['aac', 'audio/aac'],
+  ['ac3', 'audio/ac3'],
+  ['aif', 'audio/aiff'],
+  ['aiff', 'audio/aiff'],
+  ['alac', 'audio/mp4'],
+  ['amr', 'audio/amr'],
+  ['ape', 'audio/x-ape'],
+  ['caf', 'audio/x-caf'],
   ['flac', 'audio/flac'],
   ['m4a', 'audio/mp4'],
+  ['m4b', 'audio/mp4'],
+  ['mid', 'audio/midi'],
+  ['midi', 'audio/midi'],
+  ['mka', 'audio/x-matroska'],
   ['mp3', 'audio/mpeg'],
   ['mp4', 'audio/mp4'],
   ['oga', 'audio/ogg'],
   ['ogg', 'audio/ogg'],
+  ['ogx', 'audio/ogg'],
   ['opus', 'audio/opus'],
   ['wav', 'audio/wav'],
+  ['wma', 'audio/x-ms-wma'],
+  ['weba', 'audio/webm'],
   ['webm', 'audio/webm'],
 ]);
-const audioOnlyVideoMimeTypes = new Set(['video/3gpp', 'video/3gpp2', 'video/mp4']);
-const displayTitleExtensions = /\.(?:aac|flac|m4a|mp3|mp4|oga|ogg|opus|wav|webm|3gp|3gpp)(?:\.(?:ogx))?$/i;
+const displayTitleExtensions = /\.(?:3g2|3gp|3gpp|aac|ac3|aif|aiff|alac|amr|ape|caf|flac|m4a|m4b|mid|midi|mka|mp3|mp4|oga|ogg|ogx|opus|wav|wma|weba|webm)(?:\.(?:ogx))?$/i;
 let driveClient;
 const discoveryCacheTtlMs = 90 * 1000;
 let discoveryCache = null;
@@ -139,25 +158,28 @@ async function getDrive() {
   return driveClient;
 }
 
+function fileExtension(name) {
+  return String(name || '').toLowerCase().split('.').pop() || '';
+}
+
 function isAudioFile(file) {
-  if (!file.id || !file.name || file.mimeType === driveFolderMimeType) return false;
+  if (!file.id || !file.name || file.mimeType === driveFolderMimeType || file.mimeType === driveShortcutMimeType) return false;
   if (file.mimeType?.startsWith('audio/')) return true;
-  const extension = file.name.toLowerCase();
-  const audioOnlyVideo = audioOnlyVideoMimeTypes.has(file.mimeType) &&
+  const extension = fileExtension(file.name);
+  // A video container with zero-by-zero reported dimensions has no visual track and is really audio-only.
+  const audioOnlyVideo = file.mimeType?.startsWith('video/') &&
     file.videoMediaMetadata?.width === 0 &&
-    file.videoMediaMetadata?.height === 0 &&
-    (extension.endsWith('.ogg.ogx') || extension.endsWith('.oga.ogx') || extension.endsWith('.mp4'));
+    file.videoMediaMetadata?.height === 0;
   if (audioOnlyVideo) return true;
-  if (file.mimeType !== 'application/octet-stream' && file.mimeType !== 'binary/octet-stream') return false;
-  return audioFallbackExtensions.has(extension.split('.').pop());
+  // Drive frequently mislabels real audio files (octet-stream, unrecognized/generic types); trust the extension.
+  return audioFallbackExtensions.has(extension);
 }
 
 function audioContentType(file) {
   if (!isAudioFile(file)) return null;
   if (file.mimeType?.startsWith('audio/')) return file.mimeType;
-  if (file.mimeType === 'video/3gpp' || file.mimeType === 'video/3gpp2') return 'audio/3gpp';
-  if (file.mimeType === 'video/mp4') return 'audio/mp4';
-  return audioMimeTypesByExtension.get(file.name.toLowerCase().split('.').pop());
+  if (file.mimeType?.startsWith('video/')) return `audio/${file.mimeType.slice('video/'.length)}`;
+  return audioMimeTypesByExtension.get(fileExtension(file.name)) || 'application/octet-stream';
 }
 
 function displayRecordingTitle(value) {
@@ -165,23 +187,71 @@ function displayRecordingTitle(value) {
   return title.replace(displayTitleExtensions, '') || title;
 }
 
-async function listDriveContents(parentId) {
+async function resolveShortcut(file) {
+  const targetId = file.shortcutDetails?.targetId;
+  const targetMimeType = file.shortcutDetails?.targetMimeType;
+  if (!targetId) return null;
+  if (targetMimeType === driveFolderMimeType) return { id: targetId, name: file.name, mimeType: driveFolderMimeType };
+  try {
+    const drive = await getDrive();
+    const response = await drive.files.get({
+      fileId: targetId,
+      fields: 'id,name,mimeType,size,createdTime,modifiedTime,videoMediaMetadata',
+      supportsAllDrives: false,
+    });
+    return { ...response.data, name: file.name || response.data.name };
+  } catch {
+    return null;
+  }
+}
+
+async function listDriveContents(parentId, diagnostics = null) {
   const drive = await getDrive();
   const files = [];
   let pageToken;
   do {
     const response = await drive.files.list({
       q: `'${parentId}' in parents and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, videoMediaMetadata)',
+      fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime, videoMediaMetadata, shortcutDetails)',
       orderBy: 'createdTime desc', pageSize: 1000, pageToken, spaces: 'drive',
     });
     files.push(...(response.data.files || []));
     pageToken = response.data.nextPageToken || undefined;
   } while (pageToken);
-  return {
-    recordings: files.filter(isAudioFile),
-    folders: files.filter((file) => file.id && file.name && file.mimeType === driveFolderMimeType),
-  };
+
+  const resolved = [];
+  for (const file of files) {
+    if (diagnostics) diagnostics.totalFiles += 1;
+    if (file.mimeType === driveShortcutMimeType) {
+      if (diagnostics) diagnostics.shortcuts += 1;
+      const target = await resolveShortcut(file);
+      if (target) resolved.push(target);
+      else if (diagnostics) diagnostics.unresolvedShortcuts += 1;
+      continue;
+    }
+    resolved.push(file);
+  }
+
+  const recordings = [];
+  const folders = [];
+  for (const file of resolved) {
+    if (!file.id || !file.name) continue;
+    if (file.mimeType === driveFolderMimeType) {
+      folders.push(file);
+      if (diagnostics) diagnostics.folders += 1;
+      continue;
+    }
+    if (isAudioFile(file)) {
+      recordings.push(file);
+      if (diagnostics) diagnostics.audioRecognized += 1;
+      continue;
+    }
+    if (diagnostics) {
+      const key = file.mimeType || 'unknown';
+      diagnostics.rejectedByMimeType[key] = (diagnostics.rejectedByMimeType[key] || 0) + 1;
+    }
+  }
+  return { recordings, folders };
 }
 
 async function listRecordings() {
@@ -189,29 +259,53 @@ async function listRecordings() {
   return discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder }));
 }
 
-async function listRecordingEntries(parentId, ownerFolder = null, visited = new Set(), initialContents = null, folderPath = []) {
+async function listRecordingEntries(parentId, ownerFolder = null, visited = new Set(), initialContents = null, folderPath = [], diagnostics = null) {
   if (visited.has(parentId)) return [];
   visited.add(parentId);
-  const contents = initialContents || await listDriveContents(parentId);
-  const nested = await Promise.all(contents.folders.map((folder) => listRecordingEntries(folder.id, ownerFolder || folder, visited, null, [...folderPath, folder])));
+  const contents = initialContents || await listDriveContents(parentId, diagnostics);
+  const nested = await Promise.all(contents.folders.map((folder) => listRecordingEntries(folder.id, ownerFolder || folder, visited, null, [...folderPath, folder], diagnostics)));
   return [
     ...contents.recordings.map((file) => ({ file, folder: ownerFolder, folderPath })),
     ...nested.flat(),
   ];
 }
 
+let durationHydrationInFlight = false;
+async function scheduleDurationHydration(discovery) {
+  if (durationHydrationInFlight) return;
+  const missing = discovery.entries.filter(({ file }) => !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis)));
+  if (!missing.length) return;
+  durationHydrationInFlight = true;
+  (async () => {
+    try {
+      const content = await readContent();
+      // Process a bounded batch per discovery cycle so this never blocks requests or overwhelms Drive/ffmpeg.
+      for (const { file } of missing.slice(0, 6)) {
+        await hydrateRecordingAnalysis(content, file);
+      }
+    } catch (error) {
+      console.error('duration hydration sweep failed', error?.message || error);
+    } finally {
+      durationHydrationInFlight = false;
+    }
+  })();
+}
+
 async function getRecordingDiscovery() {
   if (discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs) return discoveryCache;
   if (discoveryPromise) return discoveryPromise;
   discoveryPromise = (async () => {
-    const rootContents = await listDriveContents(folderId);
-    const entries = await listRecordingEntries(folderId, null, new Set(), rootContents);
-    const value = { createdAt: Date.now(), rootContents, entries };
+    const diagnostics = { totalFiles: 0, folders: 0, shortcuts: 0, unresolvedShortcuts: 0, audioRecognized: 0, rejectedByMimeType: {} };
+    const rootContents = await listDriveContents(folderId, diagnostics);
+    const entries = await listRecordingEntries(folderId, null, new Set(), rootContents, [], diagnostics);
+    const value = { createdAt: Date.now(), rootContents, entries, diagnostics };
     discoveryCache = value;
     return value;
   })();
   try {
-    return await discoveryPromise;
+    const value = await discoveryPromise;
+    scheduleDurationHydration(value).catch(() => {});
+    return value;
   } finally {
     discoveryPromise = null;
   }
@@ -224,15 +318,23 @@ function invalidateRecordingDiscovery() {
 async function assertFolderUnderRoot(requestedFolderId) {
   if (requestedFolderId === folderId) return { id: folderId, name: 'Recordings', parentId: null };
   const drive = await getDrive();
-  const visited = new Set();
-  let currentId = requestedFolderId;
+  const initial = await drive.files.get({ fileId: requestedFolderId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
+  if (initial.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
+  const requested = { id: initial.data.id, name: initial.data.name, parentId: initial.data.parents?.[0] || null };
+  const visited = new Set([requestedFolderId]);
+  let parents = initial.data.parents;
+  let currentId = parents?.[0];
+  // Walk up the ancestor chain only to confirm this folder actually lives under the recordings root;
+  // the folder's own id/name/parentId (captured above) is always what gets returned to the caller.
   while (currentId && !visited.has(currentId)) {
+    if (parents?.includes(folderId)) return requested;
     visited.add(currentId);
     const response = await drive.files.get({ fileId: currentId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
     if (response.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
-    if (response.data.parents?.includes(folderId)) return { id: response.data.id, name: response.data.name, parentId: folderId };
-    currentId = response.data.parents?.[0];
+    parents = response.data.parents;
+    currentId = parents?.[0];
   }
+  if (parents?.includes(folderId)) return requested;
   const error = new Error('folder is outside recordings root');
   error.code = 404;
   throw error;
@@ -315,6 +417,7 @@ const defaultContent = {
   sponsoredContent: [],
   announcements: [],
   collections: [],
+  carousel: [],
 };
 async function readContent() { try { return { ...defaultContent, ...JSON.parse(await fsp.readFile(contentPath, 'utf8')) }; } catch (error) { if (error.code === 'ENOENT') return { ...defaultContent }; throw error; } }
 async function writeContent(content) { await fsp.mkdir(dataDirectory, { recursive: true }); const temp = `${contentPath}.tmp`; await fsp.writeFile(temp, `${JSON.stringify(content, null, 2)}\n`); await fsp.rename(temp, contentPath); }
@@ -372,8 +475,14 @@ async function detectSpeechStartFromAudioFile(filePath) {
 }
 async function hydrateRecordingAnalysis(content, file) {
   const existing = content.recordings[file.id] || {};
+  const hasDuration = asFiniteNumber(existing.durationSeconds, null) !== null || Boolean(file.videoMediaMetadata?.durationMillis);
   const hasStart = Object.prototype.hasOwnProperty.call(existing, 'shiurStartSeconds') && existing.shiurStartSeconds !== null && existing.shiurStartSeconds !== undefined;
-  if (existing.shiurSkipEnabled === false || hasStart) return;
+  const needsStart = existing.shiurSkipEnabled !== false && !hasStart;
+  const needsDuration = !hasDuration;
+  if (!needsStart && !needsDuration) return;
+  // Avoid repeatedly re-downloading/probing the same file every discovery cycle.
+  const recentlyProbed = existing.durationProbedAt && Date.now() - Date.parse(existing.durationProbedAt) < 6 * 60 * 60 * 1000;
+  if (recentlyProbed) return;
   const tempPath = path.join(dataDirectory, `analysis-${file.id}.tmp`);
   try {
     await fsp.mkdir(dataDirectory, { recursive: true });
@@ -381,20 +490,25 @@ async function hydrateRecordingAnalysis(content, file) {
     const response = await drive.files.get({ fileId: file.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream' });
     await writeStreamToFile(response.data, tempPath);
     const analysis = await detectSpeechStartFromAudioFile(tempPath);
-    if (!analysis || !analysis.valid) return;
     const next = {
       ...existing,
-      durationSeconds: asFiniteNumber(existing.durationSeconds, analysis.durationSeconds),
-      shiurStartSeconds: analysis.startSeconds > 0 ? Number(analysis.startSeconds.toFixed(2)) : null,
-      shiurStartSource: 'automatic',
-      shiurStartConfidence: analysis.startSeconds > 0 ? Number(Math.max(0, Math.min(1, analysis.confidence || 0.7)).toFixed(2)) : null,
-      shiurSkipEnabled: analysis.startSeconds > 0,
+      durationSeconds: asFiniteNumber(existing.durationSeconds, analysis?.durationSeconds ?? null),
+      durationSource: analysis?.durationSeconds && !hasDuration ? 'ffprobe' : existing.durationSource,
+      durationProbedAt: new Date().toISOString(),
+      ...(needsStart && analysis?.valid ? {
+        shiurStartSeconds: analysis.startSeconds > 0 ? Number(analysis.startSeconds.toFixed(2)) : null,
+        shiurStartSource: 'automatic',
+        shiurStartConfidence: analysis.startSeconds > 0 ? Number(Math.max(0, Math.min(1, analysis.confidence || 0.7)).toFixed(2)) : null,
+        shiurSkipEnabled: analysis.startSeconds > 0,
+      } : {}),
       updatedAt: new Date().toISOString(),
     };
     content.recordings[file.id] = next;
     await writeContent(content);
   } catch (error) {
     console.error('automatic shiur analysis skipped', safeErrorCode(error), error?.message || 'unknown');
+    content.recordings[file.id] = { ...existing, durationProbedAt: new Date().toISOString() };
+    await writeContent(content).catch(() => {});
   } finally {
     await fsp.unlink(tempPath).catch(() => {});
   }
@@ -443,8 +557,43 @@ function buildHome(content, files, covers, folders = []) {
   const featuredIds = new Set(recordings.filter((recording) => recording.featured).map((recording) => recording.id));
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), recordings, featuredShiurim: recordings.filter((recording) => featuredIds.has(recording.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), newThisWeek: pick((recording) => recording.new || new Date(recording.createdTime || 0).getTime() >= week), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), recordings, featuredShiurim: recordings.filter((recording) => featuredIds.has(recording.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), newThisWeek: pick((recording) => recording.new || new Date(recording.createdTime || 0).getTime() >= week), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
+
+function buildCarousel(content, recordings) {
+  const byId = new Map(recordings.map((recording) => [recording.id, recording]));
+  const manual = (content.carousel || []).filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  const fromManual = manual.map((item) => {
+    const recording = item.recordingId ? byId.get(item.recordingId) : null;
+    return {
+      id: item.id,
+      kind: item.kind || (recording ? 'recording' : 'custom'),
+      title: item.title || (recording ? normalizeRecordingTitleForCarousel(recording) : 'Shivti'),
+      subtitle: item.subtitle || recording?.rabbiName || '',
+      coverUrl: item.coverUrl || recording?.coverUrl || null,
+      recordingId: item.recordingId || null,
+      countdownAt: item.countdownAt || null,
+      link: item.link || (recording ? `/recordings/${recording.id}` : null),
+    };
+  });
+  if (fromManual.length) return fromManual;
+  // No curated carousel yet: surface recently added recordings instead of a fake "live" placeholder.
+  return recordings
+    .slice()
+    .sort((a, b) => new Date(b.createdTime || 0) - new Date(a.createdTime || 0))
+    .slice(0, 8)
+    .map((recording) => ({
+      id: recording.id,
+      kind: 'recording',
+      title: normalizeRecordingTitleForCarousel(recording),
+      subtitle: recording.rabbiName || '',
+      coverUrl: recording.coverUrl || null,
+      recordingId: recording.id,
+      countdownAt: null,
+      link: `/recordings/${recording.id}`,
+    }));
+}
+function normalizeRecordingTitleForCarousel(recording) { return recording.title || recording.name || 'Shivti'; }
 
 function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbi.photoUrl || null, featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
 function publicCategory(category) { return { id: category.id, name: category.name, description: category.description || '', imageUrl: category.imageUrl || null, enabled: category.enabled !== false, sortOrder: Number(category.sortOrder || 0) }; }
@@ -491,6 +640,30 @@ app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.jso
 app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
 app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
+app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
+  try {
+    const discovery = await getRecordingDiscovery();
+    const missingDriveDuration = discovery.entries.filter(({ file }) => !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis))).length;
+    const content = await readContent();
+    const stillMissingDuration = discovery.entries.filter(({ file }) => {
+      const saved = content.recordings[file.id];
+      return asFiniteNumber(saved?.durationSeconds, null) === null && !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis));
+    }).length;
+    res.json({
+      totalFilesScanned: discovery.diagnostics.totalFiles,
+      foldersDiscovered: discovery.diagnostics.folders,
+      shortcutsSeen: discovery.diagnostics.shortcuts,
+      shortcutsUnresolved: discovery.diagnostics.unresolvedShortcuts,
+      audioRecordingsDiscovered: discovery.entries.length,
+      rejectedByMimeType: discovery.diagnostics.rejectedByMimeType,
+      recordingsMissingDriveDuration: missingDriveDuration,
+      recordingsStillMissingDurationAfterCache: stillMissingDuration,
+    });
+  } catch (error) {
+    console.error('discovery diagnostics failed', safeErrorCode(error));
+    res.status(500).json({ error: 'Unable to load discovery diagnostics', code: safeErrorCode(error) });
+  }
+});
 app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
   let tempPath;
@@ -545,6 +718,10 @@ app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { co
 app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => { if (!req.file || !allowedMimeTypes.has(req.file.mimetype) || !validSignature(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); const photoDirectory = path.join(dataDirectory, 'rabbis'); await fsp.mkdir(photoDirectory, { recursive: true }); await Promise.all([...allowedMimeTypes].map((mimeType) => fsp.unlink(path.join(photoDirectory, `${rabbi.id}.${extension(mimeType)}`)).catch((error) => { if (error.code !== 'ENOENT') throw error; }))); const ext = extension(req.file.mimetype); const filePath = path.join(photoDirectory, `${rabbi.id}.${ext}`); await fsp.writeFile(`${filePath}.tmp`, req.file.buffer); await fsp.rename(`${filePath}.tmp`, filePath); rabbi.photoUrl = `/api/rabbis/${encodeURIComponent(rabbi.id)}/photo`; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to save Rabbi photo' }); } });
 app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); const photoDirectory = path.join(dataDirectory, 'rabbis'); await Promise.all([...allowedMimeTypes].map((mimeType) => fsp.unlink(path.join(photoDirectory, `${rabbi.id}.${extension(mimeType)}`)).catch((error) => { if (error.code !== 'ENOENT') throw error; }))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
 app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const filePath = path.join(dataDirectory, 'rabbis', `${rabbi.id}.${extension(mimeType)}`); if (fs.existsSync(filePath)) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(await fsp.readFile(filePath)); } return res.status(404).end(); } catch { return res.status(404).end(); } });
+app.get('/api/admin/carousel', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ carousel: [...(content.carousel || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load carousel' }); } });
+app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'recording', recordingId: req.body?.recordingId || null, coverUrl: req.body?.coverUrl || null, link: req.body?.link || null, countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });
+app.patch('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); Object.assign(item, { ...req.body, id: item.id, updatedAt: new Date().toISOString() }); await writeContent(content); res.json({ item }); } catch { res.status(500).json({ error: 'Unable to update carousel item' }); } });
+app.delete('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = (content.carousel || []).filter((item) => item.id !== req.params.id); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete carousel item' }); } });
 app.post('/api/admin/categories', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Category name is required' }); try { const content = await readContent(); const category = { id: newContentId('category'), name: name.slice(0, 100), description: String(req.body.description || '').slice(0, 500), enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.categories.length), createdAt: new Date().toISOString() }; content.categories.push(category); await writeContent(content); res.status(201).json({ category: publicCategory(category) }); } catch { res.status(500).json({ error: 'Unable to create category' }); } });
 app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const category = findEntity(content.categories, req.params.id); if (!category) return res.status(404).json({ error: 'Category not found' }); Object.assign(category, { ...req.body, name: req.body.name === undefined ? category.name : String(req.body.name).trim().slice(0, 100), sortOrder: req.body.sortOrder === undefined ? category.sortOrder : Number(req.body.sortOrder), enabled: req.body.enabled === undefined ? category.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!category.name) return res.status(400).json({ error: 'Category name is required' }); await writeContent(content); res.json({ category: publicCategory(category) }); } catch { res.status(500).json({ error: 'Unable to update category' }); } });
 app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const previousLength = content.categories.length; content.categories = content.categories.filter((category) => category.id !== req.params.id); if (content.categories.length === previousLength) return res.status(404).json({ error: 'Category not found' }); Object.values(content.recordings).forEach((recording) => { if (recording.categoryId === req.params.id) delete recording.categoryId; }); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete category' }); } });

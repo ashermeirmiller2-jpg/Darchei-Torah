@@ -65,6 +65,7 @@ type CoverAssignment = {
 
 const defaultCategories = ['All'];
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
+const shivtiLogo = require('@/assets/images/shivti-logo.png');
 function displayCategory(filename: string) {
   const lowerName = filename.toLowerCase();
   return defaultCategories.slice(1).find((category) => lowerName.includes(category.toLowerCase())) ?? 'Torah';
@@ -77,7 +78,7 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
   return {
     id: recording.id,
     title: normalizeRecordingTitle(recording.title || recording.name),
-    speaker: recording.rabbiName || recording.speaker || 'Darchei Torah',
+    speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
     date: recording.createdTime
       ? new Date(recording.createdTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -95,7 +96,7 @@ function formatTime(seconds: number) {
 }
 
 function DefaultCover({ style }: { style?: object }) {
-  return <View style={[styles.defaultCover, style]}><Text style={styles.defaultCoverMark}>DT</Text><Text style={styles.defaultCoverBrand}>Darchei Torah</Text><Text style={styles.defaultCoverType}>SHIURIM</Text></View>;
+  return <View style={[styles.defaultCover, style]}><Image contentFit="contain" source={shivtiLogo} style={styles.defaultCoverLogo} /><Text style={styles.defaultCoverBrand}>Shivti</Text><Text style={styles.defaultCoverType}>SHIURIM</Text></View>;
 }
 
 function Artwork({ shiur, source, large = false, wide = false, onError }: { shiur: Shiur; source: number | { uri: string }; large?: boolean; wide?: boolean; onError?: () => void }) {
@@ -241,7 +242,7 @@ export default function HomeScreen() {
         <View style={[styles.content, isWide && styles.contentWide]}>
           <View style={styles.header}>
             <View style={styles.brandLockup}>
-              <View><Text style={styles.brand}>Darchei Torah</Text><Text style={styles.brandSub}>A home for Torah listening</Text></View>
+              <View><Text style={styles.brand}>Shivti</Text><Text style={styles.brandSub}>A home for Torah listening</Text></View>
             </View>
             <Pressable accessibilityLabel="Open admin dashboard" onPress={() => router.push('/admin' as never)} style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}><Text style={styles.headerAction}>ADMIN</Text></Pressable>
           </View>
@@ -354,7 +355,7 @@ const styles = StyleSheet.create({
   featureCardWide: { flexDirection: 'row' },
   artwork: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#536D7A', justifyContent: 'center', overflow: 'hidden', width: 112 },
   defaultCover: { alignItems: 'center', backgroundColor: '#26343A', justifyContent: 'center' },
-  defaultCoverMark: { color: '#D9A56B', fontSize: 30, fontWeight: '800', letterSpacing: 2 },
+  defaultCoverLogo: { height: 78, width: 78 },
   defaultCoverBrand: { color: '#F2EEE7', fontSize: 10, fontWeight: '700', marginTop: 8 },
   defaultCoverType: { color: '#9FB3AE', fontSize: 7, fontWeight: '800', letterSpacing: 2, marginTop: 5 },
   artworkLarge: { aspectRatio: 1.35, width: '100%' },
