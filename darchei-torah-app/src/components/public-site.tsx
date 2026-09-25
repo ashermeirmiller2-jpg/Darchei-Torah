@@ -19,7 +19,7 @@ function triggerDownload(recordingId: string, title: string) {
   anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
   anchor.target = '_blank';
   anchor.rel = 'noopener';
-  anchor.download = `${(title || 'darchei-torah').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
   anchor.style.display = 'none';
   document.body.appendChild(anchor);
   anchor.click();
@@ -192,11 +192,15 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
     setSearchMessage(null);
     try {
       const response = await fetch(apiUrl(`/api/time-frame?minutes=${minutes}`));
-      const payload = await response.json() as { recordings?: Recording[]; error?: string };
+      const payload = await response.json() as { recordings?: Recording[]; durationPendingCount?: number; error?: string };
       if (!response.ok) throw new Error(payload.error || 'Unable to find recordings for this time frame');
       const matches = payload.recordings || [];
       setResults(matches);
-      if (!matches.length) setSearchMessage('No recordings found near this length.');
+      if (payload.durationPendingCount) {
+        setSearchMessage(`${matches.length ? `${matches.length} matching recordings found. ` : ''}${payload.durationPendingCount} recordings are still being analyzed for duration and will appear after analysis completes.`);
+      } else if (!matches.length) {
+        setSearchMessage('No recordings found near this length.');
+      }
     } catch (reason) {
       setResults([]);
       setSearchMessage(reason instanceof Error ? reason.message : 'Unable to find recordings for this time frame');
@@ -356,7 +360,7 @@ function PublicFolderView({ folderId }: { folderId: string }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setPayload(null); setError(null); fetch(apiUrl(`/api/recordings/folder/${encodeURIComponent(folderId)}`)).then(async (response) => { const value = await response.json() as FolderPayload; if (!response.ok) throw new Error(value.error || 'Unable to load the folder'); setPayload(value); }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the folder')); }, [folderId]);
   const openFolder = (folder: DriveFolder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never);
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color="#b56a3b" size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" /><View style={styles.recordingGrid}>{(payload.recordings || []).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" /><View style={styles.recordingGrid}>{(payload.recordings || []).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
 }
 
 const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: '#1d4ea8', fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: '#2d6cdf', fontSize: 22, fontWeight: '800' }, folderName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: '#6a7e9b', fontSize: 12, marginTop: 6 } });

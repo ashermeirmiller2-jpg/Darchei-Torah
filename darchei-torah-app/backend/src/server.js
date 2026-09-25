@@ -80,6 +80,8 @@ const audioMimeTypesByExtension = new Map([
 const displayTitleExtensions = /\.(?:3g2|3gp|3gpp|aac|ac3|aif|aiff|alac|amr|ape|caf|flac|m4a|m4b|mid|midi|mka|mp3|mp4|oga|ogg|ogx|opus|wav|wma|weba|webm)(?:\.(?:ogx))?$/i;
 let driveClient;
 const discoveryCacheTtlMs = 90 * 1000;
+const durationHydrationRefreshMs = 2 * 60 * 1000;
+const durationProbeCooldownMs = 6 * 60 * 60 * 1000;
 let discoveryCache = null;
 let discoveryPromise = null;
 
@@ -276,19 +278,23 @@ async function scheduleDurationHydration(discovery) {
   const missing = discovery.entries.filter(({ file }) => !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis)));
   if (!missing.length) return;
   durationHydrationInFlight = true;
-  (async () => {
-    try {
-      const content = await readContent();
-      // Process a bounded batch per discovery cycle so this never blocks requests or overwhelms Drive/ffmpeg.
-      for (const { file } of missing.slice(0, 6)) {
-        await hydrateRecordingAnalysis(content, file);
-      }
-    } catch (error) {
-      console.error('duration hydration sweep failed', error?.message || error);
-    } finally {
-      durationHydrationInFlight = false;
+  try {
+    const content = await readContent();
+    // Process a bounded batch so this never blocks requests or overwhelms Drive/ffmpeg.
+    const candidates = missing.filter(({ file }) => {
+      const saved = content.recordings[file.id] || {};
+      const hasDuration = Number.isFinite(Number(saved.durationSeconds)) && Number(saved.durationSeconds) > 0;
+      const recentlyProbed = saved.durationProbedAt && Date.now() - Date.parse(saved.durationProbedAt) < durationProbeCooldownMs;
+      return !hasDuration && !recentlyProbed;
+    }).slice(0, 6);
+    for (const { file } of candidates) {
+      await hydrateRecordingAnalysis(content, file);
     }
-  })();
+  } catch (error) {
+    console.error('duration hydration sweep failed', error?.message || error);
+  } finally {
+    durationHydrationInFlight = false;
+  }
 }
 
 async function getRecordingDiscovery() {
@@ -481,7 +487,7 @@ async function hydrateRecordingAnalysis(content, file) {
   const needsDuration = !hasDuration;
   if (!needsStart && !needsDuration) return;
   // Avoid repeatedly re-downloading/probing the same file every discovery cycle.
-  const recentlyProbed = existing.durationProbedAt && Date.now() - Date.parse(existing.durationProbedAt) < 6 * 60 * 60 * 1000;
+  const recentlyProbed = existing.durationProbedAt && Date.now() - Date.parse(existing.durationProbedAt) < durationProbeCooldownMs;
   if (recentlyProbed) return;
   const tempPath = path.join(dataDirectory, `analysis-${file.id}.tmp`);
   try {
@@ -629,7 +635,7 @@ app.get('/api/home', async (_req, res) => { try { const [content, contents, cove
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
 app.get('/api/rabbis/:id', async (req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const rabbis = mergeRabbis(content, discovery.rootContents.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const files = discovery.entries.filter((entry) => entry.folder?.id === rabbi.id).map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || String(a.title).localeCompare(String(b.title)))}); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
-app.get('/api/time-frame', async (req, res) => { const targetMinutes = Number(req.query.minutes); if (!Number.isInteger(targetMinutes) || targetMinutes < 5 || targetMinutes > 120) return res.status(400).json({ error: 'Minutes must be an integer between 5 and 120' }); try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const allRecordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings; const recordings = findTimeFrameRecordings(allRecordings, targetMinutes); res.json({ targetMinutes, toleranceMinutes: timeFrameToleranceMinutes(targetMinutes), recordings, scannedRecordingCount: allRecordings.length }); } catch (error) { console.error('time frame failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to find recordings for this time frame' }); } });
+app.get('/api/time-frame', async (req, res) => { const targetMinutes = Number(req.query.minutes); if (!Number.isInteger(targetMinutes) || targetMinutes < 5 || targetMinutes > 120) return res.status(400).json({ error: 'Minutes must be an integer between 5 and 120' }); try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const allRecordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings; const durationPendingCount = allRecordings.filter((recording) => !Number.isFinite(Number(recording.durationSeconds)) || Number(recording.durationSeconds) <= 0).length; const recordings = findTimeFrameRecordings(allRecordings, targetMinutes); res.json({ targetMinutes, toleranceMinutes: timeFrameToleranceMinutes(targetMinutes), recordings, scannedRecordingCount: allRecordings.length, durationPendingCount, complete: durationPendingCount === 0 }); } catch (error) { console.error('time frame failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to find recordings for this time frame' }); } });
 app.get('/api/collections', async (_req, res) => { try { const content = await readContent(); res.json({ collections: content.collections.filter((item) => isActive(item)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load collections' }); } });
 app.get('/api/collections/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const collection = content.collections.find((item) => item.id === req.params.id && isActive(item)); if (!collection) return res.status(404).json({ error: 'Collection not found' }); const home = buildHome(content, files, covers); res.json({ collection, recordings: (collection.recordingIds || []).map((id) => home._recordingIndex[id]).filter(Boolean) }); } catch { res.status(500).json({ error: 'Unable to load collection' }); } });
 app.get('/api/recording-details/:id', async (req, res) => { try { const [content, files, covers] = await Promise.all([readContent(), listRecordings(), readMapping()]); const home = buildHome(content, files, covers); const recording = home._recordingIndex[req.params.id]; if (!recording) return res.status(404).json({ error: 'Recording not found' }); const related = home.recordings.filter((item) => item.id !== recording.id && ((item.rabbiId && item.rabbiId === recording.rabbiId) || (item.categoryId && item.categoryId === recording.categoryId))).slice(0, 8); res.json({ recording, related }); } catch { res.status(500).json({ error: 'Unable to load recording details' }); } });
@@ -776,7 +782,7 @@ app.get('/api/recordings/:id/download', async (req, res) => {
     const metadata = await getRecordingMetadata(drive, req.params.id);
     if (!isAudioFile(metadata)) return res.status(404).json({ error: 'Recording not found' });
     const contentType = audioContentType(metadata) || 'application/octet-stream';
-    const fileName = (metadata.name || 'darchei-torah-recording').replace(/[\\/]+/g, '_');
+    const fileName = (metadata.name || 'shivti-recording').replace(/[\\/]+/g, '_');
     const response = await drive.files.get(
       { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
       { responseType: 'stream' },
@@ -801,4 +807,17 @@ app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, re
 app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await fsp.unlink(path.join(coversDirectory, `${req.params.id}.${extension(previous.mimeType)}`)).catch(() => {}); } res.json({ cover: null, fallback: true }); });
 app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD || !process.env.ADMIN_SESSION_SECRET) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (req.body.username !== process.env.ADMIN_USERNAME || req.body.password !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
-app.listen(port, () => console.log(`Darchei Torah backend listening on ${port}`));
+function startDurationHydrationWorker() {
+  const refresh = () => {
+    // Refresh metadata before each bounded batch so newly persisted durations are excluded.
+    invalidateRecordingDiscovery();
+    getRecordingDiscovery().catch((error) => console.error('duration hydration refresh failed', safeErrorCode(error)));
+  };
+  setTimeout(refresh, 5_000).unref();
+  setInterval(refresh, durationHydrationRefreshMs).unref();
+}
+
+app.listen(port, () => {
+  console.log(`Shivti backend listening on ${port}`);
+  startDurationHydrationWorker();
+});

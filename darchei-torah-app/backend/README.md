@@ -1,4 +1,4 @@
-# Darchei Torah backend
+# Shivti backend
 
 Standalone Node runtime for the Expo app API. It preserves `/api/recordings`, private audio streaming with HTTP Range support, cover reads/mutations, and admin login.
 
@@ -10,7 +10,7 @@ Standalone Node runtime for the Expo app API. It preserves `/api/recordings`, pr
 - `DARCHEI_TORAH_DATA_DIR`: durable directory for cover files and mapping in a persistent deployment.
 - `PORT`: supplied by the hosting platform.
 
-Never expose these through `EXPO_PUBLIC_*` variables. The default cover filesystem is suitable for local development; production should mount durable storage or replace the cover adapter before relying on assignments across restarts.
+Never expose these through `EXPO_PUBLIC_*` variables. The default cover filesystem is suitable for local development. On Render, mount a persistent disk and set `DARCHEI_TORAH_DATA_DIR` to its mount path so Admin content, Rabbi covers, Featured selections, and Carousel settings survive deploys and restarts.
 
 ## Local run
 

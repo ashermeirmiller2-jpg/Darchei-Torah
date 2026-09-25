@@ -16,7 +16,7 @@ export default function SearchPage() {
       .then((payload) => setRecordings(payload.results || []))
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to search recordings'));
   }, [q]);
-  if (recordings === null) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}><ActivityIndicator color="#b56a3b" /></View>;
+  if (recordings === null) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center' }}><ActivityIndicator color="#2d6cdf" /></View>;
   if (error) return <View style={{ alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 }}><Text style={{ color: '#b42318' }}>{error}</Text></View>;
   return <PublicRecordingList title={`Search results${q ? ` for “${q}”` : ''}`} recordings={recordings} />;
 }

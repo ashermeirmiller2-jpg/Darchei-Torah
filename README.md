@@ -1,3 +1,3 @@
-# Darchei Torah
+# Shivti
 
-Recording app
+Shivti is a Torah listening application.

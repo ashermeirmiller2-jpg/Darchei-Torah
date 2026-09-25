@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   copy: { flex: 1 },
   rowTitle: { color: '#F2EEE7', fontSize: 14, fontWeight: '700' },
   meta: { color: '#8F98A3', fontSize: 12, marginTop: 5 },
-  action: { color: '#D9A56B', fontWeight: '700' },
+  action: { color: '#2d6cdf', fontWeight: '700' },
   primary: { backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 18, paddingHorizontal: 12, paddingVertical: 10 },
   primaryText: { color: '#ffffff', fontWeight: '800' },
   secondary: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 8, borderWidth: 1, marginTop: 10, paddingHorizontal: 12, paddingVertical: 10 },

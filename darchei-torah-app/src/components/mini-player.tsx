@@ -23,7 +23,7 @@ function triggerDownload(recordingId: string, title: string) {
   anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
   anchor.target = '_blank';
   anchor.rel = 'noopener';
-  anchor.download = `${(title || 'darchei-torah').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
   anchor.style.display = 'none';
   document.body.appendChild(anchor);
   anchor.click();

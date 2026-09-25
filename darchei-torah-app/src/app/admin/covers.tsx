@@ -163,7 +163,7 @@ export default function CoverAdminScreen() {
           <Pressable accessibilityLabel="Back" onPress={() => router.back()} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
           <View style={styles.headerCopy}><Text style={styles.eyebrow}>SHIVTI / ADMIN</Text><Text style={styles.title}>Shiur Cover Manager</Text><Text style={styles.subtitle}>Choose the cover shown for each Shiur.</Text></View>
         </View>
-        {!sessionToken ? <View style={styles.loginPanel}><Text style={styles.stateTitle}>Admin sign in</Text><Text style={styles.stateText}>Use your server-configured admin credentials to manage Shiur artwork.</Text><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder="Username" placeholderTextColor="#7F8992" style={styles.input} value={username} /><TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Password" placeholderTextColor="#7F8992" secureTextEntry style={styles.input} value={password} /><Pressable disabled={isLoggingIn} onPress={login} style={({ pressed }) => [styles.primaryButton, isLoggingIn && styles.disabled, pressed && styles.pressed]}><Text style={styles.primaryText}>{isLoggingIn ? 'Signing in...' : 'Sign in'}</Text></Pressable>{errorMessage && <Text style={styles.error}>{errorMessage}</Text>}</View> : isLoading ? <View style={styles.state}><ActivityIndicator color="#D9A56B" size="large" /><Text style={styles.stateText}>Loading Shiurim...</Text></View> : errorMessage && !selectedShiur ? <View style={styles.state}><Text style={styles.stateTitle}>Could not load Shiurim</Text><Text style={styles.stateText}>{errorMessage}</Text><Pressable onPress={loadData} style={styles.primaryButton}><Text style={styles.primaryText}>Try again</Text></Pressable></View> : !selectedShiur ? (
+        {!sessionToken ? <View style={styles.loginPanel}><Text style={styles.stateTitle}>Admin sign in</Text><Text style={styles.stateText}>Use your server-configured admin credentials to manage Shiur artwork.</Text><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder="Username" placeholderTextColor="#7F8992" style={styles.input} value={username} /><TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Password" placeholderTextColor="#7F8992" secureTextEntry style={styles.input} value={password} /><Pressable disabled={isLoggingIn} onPress={login} style={({ pressed }) => [styles.primaryButton, isLoggingIn && styles.disabled, pressed && styles.pressed]}><Text style={styles.primaryText}>{isLoggingIn ? 'Signing in...' : 'Sign in'}</Text></Pressable>{errorMessage && <Text style={styles.error}>{errorMessage}</Text>}</View> : isLoading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading Shiurim...</Text></View> : errorMessage && !selectedShiur ? <View style={styles.state}><Text style={styles.stateTitle}>Could not load Shiurim</Text><Text style={styles.stateText}>{errorMessage}</Text><Pressable onPress={loadData} style={styles.primaryButton}><Text style={styles.primaryText}>Try again</Text></Pressable></View> : !selectedShiur ? (
           <>
             <TextInput accessibilityLabel="Search Shiurim" onChangeText={setQuery} placeholder="Search Shiurim" placeholderTextColor="#7F8992" style={styles.search} value={query} />
             <Text style={styles.listLabel}>{filteredShiurim.length} Shiurim</Text>
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   backButton: { alignItems: 'center', height: 48, justifyContent: 'center', marginRight: 10, width: 48 },
   backText: { color: '#F2EEE7', fontSize: 38, fontWeight: '300', lineHeight: 42 },
   headerCopy: { flex: 1 },
-  eyebrow: { color: '#D9A56B', fontSize: 10, fontWeight: '800', letterSpacing: 1.7 },
+  eyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.7 },
   title: { color: '#F2EEE7', fontSize: 28, fontWeight: '700', marginTop: 5 },
   subtitle: { color: '#89909A', fontSize: 13, marginTop: 5 },
   search: { backgroundColor: '#1B2026', borderColor: '#303740', borderRadius: 10, borderWidth: 1, color: '#F2EEE7', fontSize: 15, height: 52, paddingHorizontal: 16 },
@@ -205,32 +205,32 @@ const styles = StyleSheet.create({
   listArtwork: { backgroundColor: '#2A3139', borderRadius: 8, height: 56, width: 56 },
   listCopy: { flex: 1, marginHorizontal: 13 },
   rowActions: { alignItems: 'flex-end', gap: 4 },
-  rowButton: { alignItems: 'center', backgroundColor: '#D9A56B', borderRadius: 7, justifyContent: 'center', minHeight: 44, minWidth: 64, paddingHorizontal: 8 },
+  rowButton: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 7, justifyContent: 'center', minHeight: 44, minWidth: 64, paddingHorizontal: 8 },
   rowButtonText: { color: '#101317', fontSize: 11, fontWeight: '800' },
   removeRowButton: { backgroundColor: 'transparent', borderColor: '#4A535C', borderWidth: 1 },
-  removeRowText: { color: '#D9A56B', fontSize: 11, fontWeight: '700' },
+  removeRowText: { color: '#2d6cdf', fontSize: 11, fontWeight: '700' },
   listTitle: { color: '#F2EEE7', fontSize: 14, fontWeight: '600', lineHeight: 19 },
-  listMeta: { color: '#D9A56B', fontSize: 11, marginTop: 5 },
+  listMeta: { color: '#2d6cdf', fontSize: 11, marginTop: 5 },
   chevron: { color: '#89909A', fontSize: 27, paddingHorizontal: 6 },
   changeShiur: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
-  changeShiurText: { color: '#D9A56B', fontSize: 14, fontWeight: '600' },
+  changeShiurText: { color: '#2d6cdf', fontSize: 14, fontWeight: '600' },
   selectedTitle: { color: '#F2EEE7', fontSize: 21, fontWeight: '700', marginTop: 12 },
   selectedMeta: { color: '#89909A', fontSize: 12, marginTop: 7 },
   preview: { alignSelf: 'center', backgroundColor: '#1B2026', borderColor: '#303740', borderRadius: 16, borderWidth: 1, height: 280, marginVertical: 24, width: 280 },
   loginPanel: { backgroundColor: '#1B2026', borderColor: '#2A3139', borderRadius: 14, borderWidth: 1, padding: 20 },
   input: { backgroundColor: '#101317', borderColor: '#303740', borderRadius: 9, borderWidth: 1, color: '#F2EEE7', fontSize: 15, height: 50, marginTop: 12, paddingHorizontal: 14 },
   defaultCover: { alignItems: 'center', backgroundColor: '#26343A', justifyContent: 'center' },
-  defaultCoverMark: { color: '#D9A56B', fontSize: 30, fontWeight: '800', letterSpacing: 2 },
+  defaultCoverMark: { color: '#2d6cdf', fontSize: 30, fontWeight: '800', letterSpacing: 2 },
   defaultCoverBrand: { color: '#F2EEE7', fontSize: 10, fontWeight: '700', marginTop: 8 },
   defaultCoverType: { color: '#9FB3AE', fontSize: 7, fontWeight: '800', letterSpacing: 2, marginTop: 5 },
-  primaryButton: { alignItems: 'center', backgroundColor: '#D9A56B', borderRadius: 10, minHeight: 48, justifyContent: 'center', paddingHorizontal: 20 },
+  primaryButton: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 10, minHeight: 48, justifyContent: 'center', paddingHorizontal: 20 },
   primaryText: { color: '#101317', fontSize: 14, fontWeight: '800' },
-  previewLabel: { color: '#D9A56B', fontSize: 12, marginTop: 12, textAlign: 'center' },
+  previewLabel: { color: '#2d6cdf', fontSize: 12, marginTop: 12, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   saveButton: { alignItems: 'center', backgroundColor: '#F2EEE7', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 48 },
   saveText: { color: '#101317', fontSize: 13, fontWeight: '800' },
   secondaryButton: { alignItems: 'center', borderColor: '#4A535C', borderRadius: 10, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 48 },
-  secondaryText: { color: '#D9A56B', fontSize: 13, fontWeight: '700' },
+  secondaryText: { color: '#2d6cdf', fontSize: 13, fontWeight: '700' },
   disabled: { opacity: 0.4 },
   state: { alignItems: 'center', backgroundColor: '#1B2026', borderRadius: 14, justifyContent: 'center', minHeight: 250, padding: 28 },
   stateTitle: { color: '#F2EEE7', fontSize: 18, fontWeight: '700' },
