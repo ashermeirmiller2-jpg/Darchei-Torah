@@ -1,6 +1,6 @@
 const AUDIO_DISPLAY_SUFFIX = /\.(?:3g2|3gp|3gpp|aac|ac3|aif|aiff|alac|amr|ape|caf|flac|m4a|m4b|mid|midi|mka|mp3|mp4|oga|ogg|ogx|opus|wav|wma|weba|webm)(?:\.ogx)?$/i;
 
-export function normalizeRecordingTitle(value: string | null | undefined): string {
+export function normalizeRecordingTitle(value: string | null | undefined, fallback = ''): string {
   const title = String(value ?? '').trim();
   if (!title) return '';
   const withoutExtension = title.replace(AUDIO_DISPLAY_SUFFIX, '').trim();
@@ -9,5 +9,5 @@ export function normalizeRecordingTitle(value: string | null | undefined): strin
     .replace(/[_]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  return cleaned.trim() || title;
+  return cleaned && !/^(?:\d{8}|\d{6})[ _-]?\d{4}$/.test(cleaned) ? cleaned : fallback;
 }

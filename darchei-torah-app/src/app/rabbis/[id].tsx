@@ -2,19 +2,19 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useListener, type ListenerRecording } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListener, type ListenerRecording } from '@/components/listener-provider';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 type Rabbi = { id: string; name: string; description: string; biography: string; photoUrl: string | null };
 type Folder = { id: string; name: string };
-type Recording = { id: string; title: string; name: string; category?: string; streamUrl: string; coverUrl?: string | null; rabbiName?: string | null; folderPath?: Folder[] };
+type Recording = { id: string; title: string; name: string; category?: string; streamUrl: string; coverUrl?: string | null; rabbiName?: string | null; recordedDateLabel?: string | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean; folderPath?: Folder[] };
 type FolderPayload = { folder?: Folder; recordings?: Recording[]; folders?: Folder[]; error?: string };
 
 export default function RabbiProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { status, activeRecording, play } = useListener();
+  const { status, player, activeRecording, play } = useListener();
   const [rabbi, setRabbi] = useState<Rabbi | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +61,8 @@ export default function RabbiProfile() {
     source: apiUrl(recording.streamUrl),
     coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : null,
     coverAsset: require('@/assets/shiur-covers/fallback.png'),
+    shiurStartSeconds: recording.shiurStartSeconds,
+    shiurSkipEnabled: recording.shiurSkipEnabled,
   });
 
   if (loading) return <View style={styles.loading}><ActivityIndicator color="#2d6cdf" /></View>;
@@ -101,9 +103,11 @@ export default function RabbiProfile() {
       {recordings.map((recording) => {
         const listenerRecording = toListenerRecording(recording);
         const active = activeRecording?.id === recording.id;
+        const skipSeconds = getShiurSkipSeconds(listenerRecording);
         return <View key={recording.id} style={styles.recording}>
-          <View style={styles.recordingCopy}><Text style={styles.recordingTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text><Text style={styles.recordingMeta}>{recording.category || 'Torah'}</Text></View>
-          <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`} onPress={() => play(listenerRecording, recordings.map(toListenerRecording))} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
+          <View style={styles.recordingCopy}><Text style={styles.recordingTitle}>{normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}</Text><Text style={styles.recordingMeta}>{recording.category || 'Torah'}</Text></View>
+          {skipSeconds !== null && <Pressable onPress={() => { if (active) { player.seekTo(skipSeconds); if (!status.playing) player.play(); } else play(listenerRecording, recordings.map(toListenerRecording), skipSeconds); }} style={styles.skip}><Text style={styles.skipText}>Skip to Shiur</Text></Pressable>}
+          <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}`} onPress={() => play(listenerRecording, recordings.map(toListenerRecording))} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
         </View>;
       })}
       {!recordings.length && <Text style={styles.body}>No recordings are available yet.</Text>}
@@ -125,5 +129,6 @@ const styles = StyleSheet.create({
   folderName: { color: '#142950', fontSize: 15, fontWeight: '700', marginTop: 10 },
   recording: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 12, borderWidth: 1, flexDirection: 'row', marginTop: 8, padding: 13 },
   recordingCopy: { flex: 1 }, recordingTitle: { color: '#142950', fontSize: 14, fontWeight: '700' }, recordingMeta: { color: '#5b6e8d', fontSize: 11, marginTop: 5 },
+  skip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginRight: 8, paddingHorizontal: 9, paddingVertical: 7 }, skipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
   play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 }, playText: { color: '#ffffff', fontWeight: '800' }, error: { color: '#b42318', textAlign: 'center' },
 });

@@ -3,7 +3,7 @@ import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
-import { useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson } from '@/lib/public-api-cache';
@@ -26,7 +26,7 @@ function triggerDownload(recordingId: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null };
+type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; description?: string };
@@ -125,9 +125,19 @@ function SectionTitle({ title, link }: { title: string; link?: string }) {
 }
 
 function RecordingCard({ recording }: { recording: Recording }) {
-  const { play, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
+  const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
   const active = activeRecording?.id === recording.id;
   const recordingListener = toListenerRecording(recording);
+  const skipSeconds = getShiurSkipSeconds(recordingListener);
+  const skipToShiur = () => {
+    if (skipSeconds === null) return;
+    if (active) {
+      player.seekTo(skipSeconds);
+      if (!status.playing) player.play();
+      return;
+    }
+    play(recordingListener, [recordingListener], skipSeconds);
+  };
 
   return (
     <View style={styles.recordingCard}>
@@ -139,18 +149,19 @@ function RecordingCard({ recording }: { recording: Recording }) {
 
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
-        <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text>
+        <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
         {recording.recordedDateLabel && <Text numberOfLines={1} style={styles.cardDate}>{recording.recordedDateLabel}</Text>}
 
         <View style={styles.cardActions}>
           <Pressable
-            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`}
+            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}`}
             onPress={() => play(recordingListener, [recordingListener])}
             style={styles.cardPlay}
           >
             <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
           </Pressable>
+          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={styles.cardSkip}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
 
           <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)}>
             <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
@@ -160,7 +171,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
             <Text style={styles.queue}>＋</Text>
           </Pressable>
 
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name))}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || ''))}>
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
@@ -608,6 +619,8 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
   cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
   cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
+  cardSkip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
+  cardSkipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
   cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 },
   cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 36, justifyContent: 'center', marginTop: 10, width: 36 },
   favorite: { color: '#2d6cdf', fontSize: 22, marginTop: 9 },

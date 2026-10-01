@@ -30,6 +30,8 @@ type Shiur = {
   source: AudioSource;
   coverUrl: string | null;
   coverAsset: number;
+  shiurStartSeconds?: number | null;
+  shiurSkipEnabled?: boolean;
 };
 
 type DriveShiur = {
@@ -48,6 +50,8 @@ type DriveShiur = {
   featured?: boolean;
   new?: boolean;
   playCount?: number;
+  shiurStartSeconds?: number | null;
+  shiurSkipEnabled?: boolean;
 };
 
 type HomePayload = {
@@ -78,7 +82,7 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
 
   return {
     id: recording.id,
-    title: normalizeRecordingTitle(recording.title || recording.name),
+    title: normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || ''),
     speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
     date: recording.recordedDateLabel || (recording.createdTime
@@ -87,6 +91,8 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
     source: apiUrl(recording.streamUrl),
     coverUrl: assignment?.coverUrl ?? null,
     coverAsset: fallbackCover,
+    shiurStartSeconds: recording.shiurStartSeconds ?? null,
+    shiurSkipEnabled: recording.shiurSkipEnabled ?? false,
   };
 }
 
@@ -217,6 +223,12 @@ export default function HomeScreen() {
       </Pressable>
     );
   };
+  const renderSkipButton = (shiur: Shiur) => {
+    const skipSeconds = shiur.shiurSkipEnabled === false || !Number.isFinite(Number(shiur.shiurStartSeconds)) || Number(shiur.shiurStartSeconds) <= 0 ? null : Number(shiur.shiurStartSeconds);
+    if (skipSeconds === null) return null;
+    const active = activeRecording?.id === shiur.id;
+    return <Pressable accessibilityLabel={`Skip to Shiur at ${formatTime(skipSeconds)}`} onPress={() => { if (active) { seekTo(skipSeconds); if (!status.playing) player.play(); } else play(shiur, filteredShiurim, skipSeconds); }} style={({ pressed }) => [styles.skipButton, pressed && styles.pressed]}><Text style={styles.skipText}>Skip to Shiur</Text></Pressable>;
+  };
 
   const renderShelf = (items: Shiur[]) => (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>
@@ -231,6 +243,7 @@ export default function HomeScreen() {
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
           <View style={styles.cardFooter}>
             <Text style={styles.cardDate}>{shiur.date}</Text>
+            {renderSkipButton(shiur)}
             {renderPlayButton(shiur)}
           </View>
         </View>
@@ -392,6 +405,8 @@ const styles = StyleSheet.create({
   cardSpeaker: { color: '#8D959F', fontSize: 11, marginTop: 5 },
   cardFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 11 },
   cardDate: { color: '#69717B', fontSize: 10 },
+  skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginLeft: 'auto', marginRight: 8, paddingHorizontal: 8, paddingVertical: 6 },
+  skipText: { color: '#1d4ea8', fontSize: 9, fontWeight: '800' },
   cardFooterPlay: { marginTop: 0 },
   allList: { marginTop: 14 },
   emptyShelf: { backgroundColor: '#171C21', borderColor: '#283039', borderRadius: 10, borderWidth: 1, marginTop: 14, paddingHorizontal: 18, paddingVertical: 20 },

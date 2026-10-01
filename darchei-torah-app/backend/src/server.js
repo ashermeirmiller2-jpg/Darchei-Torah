@@ -682,7 +682,7 @@ function recordingMetadata(content, file) {
   return {
     ...saved,
     id: file.id,
-    title: displayRecordingTitle(saved.title || file.name),
+    title: displayRecordingTitle(saved.title || file.name, recordingDate.recordedDateLabel),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
