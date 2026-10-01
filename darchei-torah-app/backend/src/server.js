@@ -7,6 +7,7 @@ const express = require('express');
 const multer = require('multer');
 const { google } = require('googleapis');
 const { recordingDateForFile } = require('./recording-date');
+const { displayRecordingTitle } = require('./recording-title');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -83,7 +84,6 @@ const audioMimeTypesByExtension = new Map([
   ['weba', 'audio/webm'],
   ['webm', 'audio/webm'],
 ]);
-const displayTitleExtensions = /\.(?:3g2|3gp|3gpp|aac|ac3|aif|aiff|alac|amr|ape|caf|flac|m4a|m4b|mid|midi|mka|mp3|mp4|oga|ogg|ogx|opus|wav|wma|weba|webm)(?:\.(?:ogx))?$/i;
 let driveClient;
 const discoveryCacheTtlMs = 90 * 1000;
 const durationHydrationRefreshMs = 2 * 60 * 1000;
@@ -319,11 +319,6 @@ function audioContentType(file) {
   if (file.mimeType?.startsWith('audio/')) return file.mimeType;
   if (file.mimeType?.startsWith('video/')) return `audio/${file.mimeType.slice('video/'.length)}`;
   return audioMimeTypesByExtension.get(fileExtension(file.name)) || 'application/octet-stream';
-}
-
-function displayRecordingTitle(value) {
-  const title = String(value || '').trim();
-  return title.replace(displayTitleExtensions, '') || title;
 }
 
 async function resolveShortcut(file) {
