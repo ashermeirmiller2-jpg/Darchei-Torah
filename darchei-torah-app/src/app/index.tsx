@@ -175,7 +175,7 @@ export default function HomeScreen() {
   }, [category, query, shiurim]);
 
   const byIds = (ids: string[]) => ids.map((id) => shiurim.find((shiur) => shiur.id === id)).filter((shiur): shiur is Shiur => Boolean(shiur));
-  const featured = byIds(featuredIds)[0] ?? filteredShiurim[0];
+  const featured = byIds(featuredIds)[0];
   const recent = byIds(newIds).slice(0, 4);
   const trending = byIds(trendingIds).slice(0, 8);
   const favorites = favoriteIds
@@ -276,14 +276,6 @@ export default function HomeScreen() {
             {query.length > 0 && <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>×</Text></Pressable>}
           </View>
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-            {categoryNames.map((item) => (
-              <Pressable key={item} onPress={() => setCategory(item)} style={[styles.category, category === item && styles.categoryActive]}>
-                <Text style={[styles.categoryText, category === item && styles.categoryTextActive]}>{item}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
           {isLoading ? (
             <View style={styles.statePanel}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateTitle}>Preparing your shiurim</Text><Text style={styles.stateText}>Your library is on its way.</Text></View>
           ) : errorMessage ? (
@@ -294,7 +286,7 @@ export default function HomeScreen() {
             <>
               {featured && (
                 <View style={styles.featureSection}>
-                  <Text style={styles.sectionKicker}>FEATURED SHIUR</Text>
+                  <Text style={styles.sectionKicker}>FEATURED SHIURIM</Text>
                   <View style={[styles.featureCard, isWide && styles.featureCardWide]}>
                     <Artwork large shiur={featured} source={coverSource(featured)} wide={isWide} onError={() => markCoverFailed(featured.id)} />
                     <View style={styles.featureInfo}>
@@ -311,6 +303,14 @@ export default function HomeScreen() {
               )}
 
               {featuredRabbis && featuredRabbis.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Featured Rabbis</Text><Text style={styles.sectionCount}>{featuredRabbis.length}</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>{featuredRabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => router.push(`/rabbis/${rabbi.id}` as never)} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text style={styles.rabbiName} numberOfLines={1}>{rabbi.name}</Text><Text style={styles.rabbiDescription} numberOfLines={2}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable>)}</ScrollView></>}
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+                {categoryNames.map((item) => (
+                  <Pressable key={item} onPress={() => setCategory(item)} style={[styles.category, category === item && styles.categoryActive]}>
+                    <Text style={[styles.categoryText, category === item && styles.categoryTextActive]}>{item}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
 
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Favorites</Text><Text style={styles.sectionCount}>{favorites.length}</Text></View>
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}

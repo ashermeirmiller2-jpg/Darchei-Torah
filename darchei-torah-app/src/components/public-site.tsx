@@ -258,9 +258,9 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   );
 }
 
-function Shelf({ title, recordings, link }: { title: string; recordings: Recording[]; link?: string }) {
+function Shelf({ title, recordings, link, prominent = false }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean }) {
   if (!recordings.length) return null;
-  return <View style={styles.section}><SectionTitle title={title} link={link} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
+  return <View style={[styles.section, prominent && styles.featuredSection]}><SectionTitle title={title} link={link} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
 }
 
 function useCountdownLabel(countdownAt?: string | null) {
@@ -399,6 +399,8 @@ export function PublicHome() {
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
+      <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
+
       {/* TOP: content carousel — live/upcoming when curated by Admin, otherwise recently added */}
       {Boolean(payload?.carousel?.length) && <View style={styles.section}><SectionTitle title="Live & Recent" /><ContentCarousel items={payload?.carousel || []} /></View>}
 
@@ -410,8 +412,6 @@ export function PublicHome() {
       <Shelf title="New This Week" recordings={payload?.newThisWeek || []} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
 
-      {/* BOTTOM: Featured Shiurim — admin-curated only, compact horizontal row */}
-      <Shelf title="Featured Shiurim" recordings={featuredShiurim} />
     </>}
   </View></ScrollView>;
 }
@@ -598,6 +598,7 @@ const styles = StyleSheet.create({
   heroDescription: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
   heroAction: { marginTop: 20 },
   section: { marginTop: 42 },
+  featuredSection: { backgroundColor: '#eaf3ff', borderColor: '#c9dcf6', borderRadius: 22, borderWidth: 1, marginTop: 28, padding: 18 },
   sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
   sectionTitle: { color: '#142950', fontSize: 25, fontWeight: '800' },
   viewAll: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
