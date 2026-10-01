@@ -125,7 +125,7 @@ export default function FullPlayer() {
 
         <View key={activeRecording.id} style={styles.queueItemActive}>
           <View style={styles.queueCopy}>
-            <Text style={styles.queueText}>{activeRecording.title}</Text>
+            <Text style={styles.queueText}>{normalizeRecordingTitle(activeRecording.title)}</Text>
             <Text style={styles.queueSpeaker}>{activeRecording.speaker}</Text>
           </View>
         </View>
