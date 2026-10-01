@@ -39,6 +39,10 @@ const dataDirectory = process.env.DARCHEI_TORAH_DATA_DIR || path.join('/tmp', 'd
 const coversDirectory = path.join(dataDirectory, 'covers');
 const mappingPath = path.join(dataDirectory, 'covers.json');
 const contentPath = path.join(dataDirectory, 'content.json');
+const githubContentsToken = process.env.GITHUB_CONTENTS_TOKEN?.trim() || null;
+const githubContentsRepository = process.env.GITHUB_CONTENTS_REPOSITORY?.trim() || 'DTorah/Darchei-Torah';
+const githubContentsBranch = process.env.GITHUB_CONTENTS_BRANCH?.trim() || 'shivti-content';
+const githubContentsEnabled = Boolean(githubContentsToken);
 const maxImageBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const sessionDurationSeconds = 8 * 60 * 60;
@@ -84,6 +88,10 @@ const durationHydrationRefreshMs = 2 * 60 * 1000;
 const durationProbeCooldownMs = 6 * 60 * 60 * 1000;
 let discoveryCache = null;
 let discoveryPromise = null;
+let githubBranchPromise = null;
+const persistentCache = new Map();
+const persistentCacheTtlMs = 30 * 1000;
+let contentMutationTail = Promise.resolve();
 
 app.use((req, res, next) => {
   const origin = req.get('origin');
@@ -115,6 +123,133 @@ function safeErrorCode(error) {
   if (error?.message?.toLowerCase().includes('credential')) return 'credential_error';
 
   return 'unknown_drive_error';
+}
+
+function storageError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  error.code = 'durable_storage_error';
+  return error;
+}
+
+function githubContentPath(relativePath) {
+  return relativePath.split('/').map(encodeURIComponent).join('/');
+}
+
+async function githubRequest(pathname, options = {}) {
+  const response = await fetch(`https://api.github.com${pathname}`, {
+    ...options,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${githubContentsToken}`,
+      'User-Agent': 'shivti-content-store',
+      ...options.headers,
+    },
+  });
+  if (response.status === 404) return { response, body: null };
+  if (!response.ok) throw storageError(`GitHub content storage request failed (${response.status})`, response.status);
+  return { response, body: await response.json() };
+}
+
+async function ensureGithubBranch() {
+  if (!githubContentsEnabled) return;
+  if (githubBranchPromise) return githubBranchPromise;
+  githubBranchPromise = (async () => {
+    const branch = await githubRequest(`/repos/${githubContentsRepository}/git/ref/heads/${encodeURIComponent(githubContentsBranch)}`);
+    if (branch.response.ok) return;
+    const main = await githubRequest(`/repos/${githubContentsRepository}/git/ref/heads/main`);
+    if (!main.response.ok || !main.body?.object?.sha) throw storageError('Unable to initialize GitHub content branch', main.response.status);
+    const created = await fetch(`https://api.github.com/repos/${githubContentsRepository}/git/refs`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${githubContentsToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'shivti-content-store',
+      },
+      body: JSON.stringify({ ref: `refs/heads/${githubContentsBranch}`, sha: main.body.object.sha }),
+    });
+    if (!created.ok && created.status !== 422) throw storageError(`Unable to create GitHub content branch (${created.status})`, created.status);
+  })();
+  try {
+    await githubBranchPromise;
+  } catch (error) {
+    githubBranchPromise = null;
+    throw error;
+  }
+}
+
+async function readStoredFile(relativePath) {
+  const cached = persistentCache.get(relativePath);
+  if (cached && Date.now() - cached.createdAt < persistentCacheTtlMs) return cached.value;
+  if (!githubContentsEnabled) {
+    try {
+      const value = await fsp.readFile(path.join(dataDirectory, relativePath));
+      persistentCache.set(relativePath, { createdAt: Date.now(), value });
+      return value;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+  await ensureGithubBranch();
+  const result = await githubRequest(`/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}?ref=${encodeURIComponent(githubContentsBranch)}`);
+  if (!result.response.ok) return null;
+  let content = result.body;
+  if (content.encoding !== 'base64') {
+    const blob = await githubRequest(`/repos/${githubContentsRepository}/git/blobs/${content.sha}`);
+    content = blob.body;
+  }
+  if (!content?.content) throw storageError('GitHub content storage returned an unreadable file', 502);
+  const value = Buffer.from(content.content.replace(/\n/g, ''), 'base64');
+  persistentCache.set(relativePath, { createdAt: Date.now(), value });
+  return value;
+}
+
+async function writeStoredFile(relativePath, bytes, message) {
+  const value = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  if (!githubContentsEnabled) {
+    const filePath = path.join(dataDirectory, relativePath);
+    await fsp.mkdir(path.dirname(filePath), { recursive: true });
+    await fsp.writeFile(filePath, value);
+  } else {
+    await ensureGithubBranch();
+    const existing = await githubRequest(`/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}?ref=${encodeURIComponent(githubContentsBranch)}`);
+    const response = await fetch(`https://api.github.com/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}`, {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${githubContentsToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'shivti-content-store',
+      },
+      body: JSON.stringify({ message, content: value.toString('base64'), branch: githubContentsBranch, ...(existing.body?.sha ? { sha: existing.body.sha } : {}) }),
+    });
+    if (!response.ok) throw storageError(`Unable to write GitHub content storage (${response.status})`, response.status);
+  }
+  persistentCache.set(relativePath, { createdAt: Date.now(), value });
+}
+
+async function deleteStoredFile(relativePath, message) {
+  if (!githubContentsEnabled) {
+    try { await fsp.unlink(path.join(dataDirectory, relativePath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  } else {
+    await ensureGithubBranch();
+    const existing = await githubRequest(`/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}?ref=${encodeURIComponent(githubContentsBranch)}`);
+    if (!existing.response.ok) return;
+    const response = await fetch(`https://api.github.com/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}`, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${githubContentsToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'shivti-content-store',
+      },
+      body: JSON.stringify({ message, sha: existing.body.sha, branch: githubContentsBranch }),
+    });
+    if (!response.ok) throw storageError(`Unable to delete GitHub content storage (${response.status})`, response.status);
+  }
+  persistentCache.delete(relativePath);
 }
 
 function driveErrorDetails(error) {
@@ -397,6 +532,14 @@ function mergeRabbis(content, folders = []) {
 
 function sign(value) { return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(value).digest('base64url'); }
 function makeSession(username) { const payload = Buffer.from(JSON.stringify({ username, expiresAt: Math.floor(Date.now() / 1000) + sessionDurationSeconds })).toString('base64url'); return `${payload}.${sign(payload)}`; }
+function constantTimeEqual(left, right) {
+  const leftBytes = Buffer.from(String(left));
+  const rightBytes = Buffer.from(String(right));
+  return leftBytes.length === rightBytes.length && crypto.timingSafeEqual(leftBytes, rightBytes);
+}
+function adminConfigurationValid() {
+  return Boolean(process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD && process.env.ADMIN_SESSION_SECRET && Buffer.byteLength(process.env.ADMIN_SESSION_SECRET) >= 32);
+}
 function isAdmin(req) {
   const auth = req.get('authorization');
   const cookie = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
@@ -410,8 +553,8 @@ function requireAdmin(req, res, next) { if (!isAdmin(req)) return res.status(401
 function validId(id) { return /^[A-Za-z0-9_-]{10,200}$/.test(id); }
 function extension(mime) { return mime === 'image/jpeg' ? 'jpg' : mime.slice(6); }
 function validSignature(buffer, mime) { return mime === 'image/png' ? buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : mime === 'image/jpeg' ? buffer.subarray(0, 3).equals(Buffer.from([255,216,255])) : buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP'; }
-async function readMapping() { try { return JSON.parse(await fsp.readFile(mappingPath, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return {}; throw error; } }
-async function writeMapping(mapping) { await fsp.mkdir(dataDirectory, { recursive: true }); const temp = `${mappingPath}.tmp`; await fsp.writeFile(temp, `${JSON.stringify(mapping, null, 2)}\n`); await fsp.rename(temp, mappingPath); }
+async function readMapping() { const bytes = await readStoredFile('covers.json'); return bytes ? JSON.parse(bytes.toString('utf8')) : {}; }
+async function writeMapping(mapping) { await writeStoredFile('covers.json', `${JSON.stringify(mapping, null, 2)}\n`, 'Update Shivti cover mappings'); }
 const defaultContent = {
   settings: { homepageSections: ['announcement', 'featuredRabbis', 'featuredShiurim', 'newThisWeek', 'trending', 'categories', 'playlists', 'radio', 'advertisements'] },
   categories: [],
@@ -425,8 +568,22 @@ const defaultContent = {
   collections: [],
   carousel: [],
 };
-async function readContent() { try { return { ...defaultContent, ...JSON.parse(await fsp.readFile(contentPath, 'utf8')) }; } catch (error) { if (error.code === 'ENOENT') return { ...defaultContent }; throw error; } }
-async function writeContent(content) { await fsp.mkdir(dataDirectory, { recursive: true }); const temp = `${contentPath}.tmp`; await fsp.writeFile(temp, `${JSON.stringify(content, null, 2)}\n`); await fsp.rename(temp, contentPath); }
+async function readContent() { const bytes = await readStoredFile('content.json'); return bytes ? { ...defaultContent, ...JSON.parse(bytes.toString('utf8')) } : { ...defaultContent }; }
+async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); }
+function enqueueContentMutation(operation) {
+  const result = contentMutationTail.then(operation, operation);
+  contentMutationTail = result.catch(() => {});
+  return result;
+}
+async function writeContent(content) { return enqueueContentMutation(() => writeContentRaw(content)); }
+async function mutateContent(mutator) {
+  return enqueueContentMutation(async () => {
+    const content = await readContent();
+    const result = await mutator(content);
+    await writeContentRaw(content);
+    return result;
+  });
+}
 function isActive(item, now = Date.now()) { return item?.enabled !== false && (!item.startDate || Date.parse(item.startDate) <= now) && (!item.endDate || Date.parse(item.endDate) >= now); }
 function asFiniteNumber(value, fallback = null) {
   if (value === null || value === undefined || value === '') return fallback;
@@ -509,12 +666,14 @@ async function hydrateRecordingAnalysis(content, file) {
       } : {}),
       updatedAt: new Date().toISOString(),
     };
-    content.recordings[file.id] = next;
-    await writeContent(content);
+    await mutateContent((latestContent) => {
+      latestContent.recordings[file.id] = { ...latestContent.recordings[file.id], ...next };
+    });
   } catch (error) {
     console.error('automatic shiur analysis skipped', safeErrorCode(error), error?.message || 'unknown');
-    content.recordings[file.id] = { ...existing, durationProbedAt: new Date().toISOString() };
-    await writeContent(content).catch(() => {});
+    await mutateContent((latestContent) => {
+      latestContent.recordings[file.id] = { ...latestContent.recordings[file.id], ...existing, durationProbedAt: new Date().toISOString() };
+    }).catch(() => {});
   } finally {
     await fsp.unlink(tempPath).catch(() => {});
   }
@@ -636,7 +795,7 @@ function ensureDiscoveredRabbi(content, folder) {
 
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
-app.get('/health', (_req, res) => res.json({ ok: true }));
+app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (_req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ ...home, folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
@@ -729,9 +888,9 @@ app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (r
 app.post('/api/admin/rabbis', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Rabbi name is required' }); try { const content = await readContent(); const rabbi = { id: newContentId('rabbi'), name: name.slice(0, 160), description: String(req.body.description || '').slice(0, 500), biography: String(req.body.biography || '').slice(0, 5000), featured: Boolean(req.body.featured), enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.rabbis.length), photoUrl: null, createdAt: new Date().toISOString() }; content.rabbis.push(rabbi); await writeContent(content); res.status(201).json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to create Rabbi' }); } });
 app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); Object.assign(rabbi, { ...req.body, name: req.body.name === undefined ? rabbi.name : String(req.body.name).trim().slice(0, 160), description: req.body.description === undefined ? rabbi.description : String(req.body.description).slice(0, 500), biography: req.body.biography === undefined ? rabbi.biography : String(req.body.biography).slice(0, 5000), sortOrder: req.body.sortOrder === undefined ? rabbi.sortOrder : Number(req.body.sortOrder), featured: req.body.featured === undefined ? rabbi.featured : Boolean(req.body.featured), enabled: req.body.enabled === undefined ? rabbi.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!rabbi.name) return res.status(400).json({ error: 'Rabbi name is required' }); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to update Rabbi' }); } });
 app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); if (folder) { rabbi.enabled = false; rabbi.updatedAt = new Date().toISOString(); } else content.rabbis = content.rabbis.filter((item) => item.id !== req.params.id); await writeContent(content); invalidateRecordingDiscovery(); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
-app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => { if (!req.file || !allowedMimeTypes.has(req.file.mimetype) || !validSignature(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); const photoDirectory = path.join(dataDirectory, 'rabbis'); await fsp.mkdir(photoDirectory, { recursive: true }); await Promise.all([...allowedMimeTypes].map((mimeType) => fsp.unlink(path.join(photoDirectory, `${rabbi.id}.${extension(mimeType)}`)).catch((error) => { if (error.code !== 'ENOENT') throw error; }))); const ext = extension(req.file.mimetype); const filePath = path.join(photoDirectory, `${rabbi.id}.${ext}`); await fsp.writeFile(`${filePath}.tmp`, req.file.buffer); await fsp.rename(`${filePath}.tmp`, filePath); rabbi.photoUrl = `/api/rabbis/${encodeURIComponent(rabbi.id)}/photo`; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to save Rabbi photo' }); } });
-app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); const photoDirectory = path.join(dataDirectory, 'rabbis'); await Promise.all([...allowedMimeTypes].map((mimeType) => fsp.unlink(path.join(photoDirectory, `${rabbi.id}.${extension(mimeType)}`)).catch((error) => { if (error.code !== 'ENOENT') throw error; }))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
-app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const filePath = path.join(dataDirectory, 'rabbis', `${rabbi.id}.${extension(mimeType)}`); if (fs.existsSync(filePath)) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(await fsp.readFile(filePath)); } return res.status(404).end(); } catch { return res.status(404).end(); } });
+app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => { if (!req.file || !allowedMimeTypes.has(req.file.mimetype) || !validSignature(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove replaced Shivti Rabbi cover'))); const ext = extension(req.file.mimetype); await writeStoredFile(`rabbis/${rabbi.id}.${ext}`, req.file.buffer, 'Update Shivti Rabbi cover'); rabbi.photoUrl = `/api/rabbis/${encodeURIComponent(rabbi.id)}/photo`; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Rabbi photo' }); } });
+app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove Shivti Rabbi cover'))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
+app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const bytes = await readStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`); if (bytes) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(bytes); } return res.status(404).end(); } catch (error) { console.error('rabbi photo load failed', error.code || error.message); return res.status(404).end(); } });
 app.get('/api/admin/carousel', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ carousel: [...(content.carousel || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load carousel' }); } });
 app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'recording', recordingId: req.body?.recordingId || null, coverUrl: req.body?.coverUrl || null, link: req.body?.link || null, countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });
 app.patch('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); Object.assign(item, { ...req.body, id: item.id, updatedAt: new Date().toISOString() }); await writeContent(content); res.json({ item }); } catch { res.status(500).json({ error: 'Unable to update carousel item' }); } });
@@ -810,10 +969,10 @@ app.get('/api/recordings/:id/download', async (req, res) => {
   }
 });
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
-app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await fsp.readFile(path.join(coversDirectory, `${req.params.id}.${extension(cover.mimeType)}`)); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch { res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
-app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); await fsp.mkdir(coversDirectory, { recursive: true }); const ext = extension(file.mimetype); const target = path.join(coversDirectory, `${req.params.id}.${ext}`); await fsp.writeFile(`${target}.tmp`, file.buffer); await fsp.rename(`${target}.tmp`, target); const mapping = await readMapping(); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); });
-app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await fsp.unlink(path.join(coversDirectory, `${req.params.id}.${extension(previous.mimeType)}`)).catch(() => {}); } res.json({ cover: null, fallback: true }); });
-app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD || !process.env.ADMIN_SESSION_SECRET) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (req.body.username !== process.env.ADMIN_USERNAME || req.body.password !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
+app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await readStoredFile(`covers/${req.params.id}.${extension(cover.mimeType)}`); if (!bytes) return res.status(404).end(); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch (error) { console.error('cover load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
+app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove replaced Shivti recording cover'); const ext = extension(file.mimetype); await writeStoredFile(`covers/${req.params.id}.${ext}`, file.buffer, 'Update Shivti recording cover'); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); } catch (error) { console.error('cover save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Shiur cover' }); } });
+app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove Shivti recording cover'); } res.json({ cover: null, fallback: true }); } catch (error) { console.error('cover removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Shiur cover' }); } });
+app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
 function startDurationHydrationWorker() {
   const refresh = () => {
