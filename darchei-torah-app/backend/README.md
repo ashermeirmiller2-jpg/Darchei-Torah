@@ -10,6 +10,7 @@ Standalone Node runtime for the Expo app API. It preserves `/api/recordings`, pr
 - `GITHUB_CONTENTS_TOKEN`: server-only fine-grained GitHub token with **Contents: Read and write** access to `GITHUB_CONTENTS_REPOSITORY`. When configured, it stores CMS content and uploaded covers on the `GITHUB_CONTENTS_BRANCH` branch.
 - `GITHUB_CONTENTS_REPOSITORY`: repository for durable CMS content. Defaults to `DTorah/Darchei-Torah`.
 - `GITHUB_CONTENTS_BRANCH`: dedicated data branch. Defaults to `shivti-content`; the backend creates it from `main` on first use.
+- `RECORDING_TIME_ZONE`: IANA timezone used for recording timestamps embedded in filenames. Defaults to `America/New_York`.
 - `DARCHEI_TORAH_DATA_DIR`: local-development scratch directory. It is not required for durable Render storage and is only used for temporary audio analysis and the filesystem fallback when GitHub content storage is deliberately not configured.
 - `PORT`: supplied by the hosting platform.
 

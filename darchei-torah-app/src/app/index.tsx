@@ -38,6 +38,7 @@ type DriveShiur = {
   mimeType: string;
   size: number | null;
   createdTime: string | null;
+  recordedDateLabel?: string | null;
   streamUrl: string;
   title?: string;
   rabbiName?: string;
@@ -80,9 +81,9 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
     title: normalizeRecordingTitle(recording.title || recording.name),
     speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
-    date: recording.createdTime
+    date: recording.recordedDateLabel || (recording.createdTime
       ? new Date(recording.createdTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-      : recording.mimeType.replace('audio/', '').toUpperCase(),
+      : recording.mimeType.replace('audio/', '').toUpperCase()),
     source: apiUrl(recording.streamUrl),
     coverUrl: assignment?.coverUrl ?? null,
     coverAsset: fallbackCover,

@@ -26,7 +26,7 @@ function triggerDownload(recordingId: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; durationSeconds?: number | null };
+type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; description?: string };
@@ -141,6 +141,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
+        {recording.recordedDateLabel && <Text numberOfLines={1} style={styles.cardDate}>{recording.recordedDateLabel}</Text>}
 
         <View style={styles.cardActions}>
           <Pressable
@@ -606,6 +607,7 @@ const styles = StyleSheet.create({
   cardCategory: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
   cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
+  cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
   cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 },
   cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 36, justifyContent: 'center', marginTop: 10, width: 36 },
   favorite: { color: '#2d6cdf', fontSize: 22, marginTop: 9 },
