@@ -9,7 +9,8 @@ export default function CarouselAdmin() {
   const session = useAdminSession();
   const [items, setItems] = useState<CarouselItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ title: '', subtitle: '', recordingId: '', link: '', countdownAt: '' });
+  const [draft, setDraft] = useState({ title: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' });
+  const [editingId, setEditingId] = useState<string | null>(null);
   const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
 
   const load = async () => {
@@ -21,14 +22,15 @@ export default function CarouselAdmin() {
   const sorted = useMemo(() => [...items].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [items]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
 
-  const create = async () => {
+  const save = async () => {
     if (!draft.title.trim()) { setMessage('A title is required'); return; }
-    const response = await fetch(adminApiUrl('/api/admin/carousel'), {
-      method: 'POST', headers,
-      body: JSON.stringify({ title: draft.title.trim(), subtitle: draft.subtitle.trim(), recordingId: draft.recordingId.trim() || null, link: draft.link.trim() || null, countdownAt: draft.countdownAt.trim() || null, kind: draft.countdownAt.trim() ? 'upcoming' : (draft.recordingId.trim() ? 'recording' : 'custom') }),
+    const payload = { title: draft.title.trim(), subtitle: draft.subtitle.trim(), recordingId: draft.recordingId.trim() || null, coverUrl: draft.coverUrl.trim() || null, link: draft.link.trim() || null, countdownAt: draft.countdownAt.trim() || null, kind: draft.countdownAt.trim() ? 'upcoming' : (draft.recordingId.trim() ? 'recording' : 'custom') };
+    const response = await fetch(adminApiUrl(editingId ? `/api/admin/carousel/${editingId}` : '/api/admin/carousel'), {
+      method: editingId ? 'PATCH' : 'POST', headers,
+      body: JSON.stringify(payload),
     });
-    setMessage(response.ok ? 'Carousel item added' : 'Unable to add carousel item');
-    if (response.ok) { setDraft({ title: '', subtitle: '', recordingId: '', link: '', countdownAt: '' }); void load(); }
+    setMessage(response.ok ? `Carousel item ${editingId ? 'updated' : 'added'}` : 'Unable to save carousel item');
+    if (response.ok) { setDraft({ title: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); setEditingId(null); void load(); }
   };
   const update = async (item: CarouselItem, patch: Partial<CarouselItem>) => {
     const response = await fetch(adminApiUrl(`/api/admin/carousel/${item.id}`), { method: 'PATCH', headers, body: JSON.stringify(patch) });
@@ -51,24 +53,27 @@ export default function CarouselAdmin() {
 
   return <AdminShell token={session.token} title="Content Carousel">
     <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Add carousel item</Text>
+      <Text style={styles.panelTitle}>{editingId ? 'Edit carousel item' : 'Add carousel item'}</Text>
       <Text style={styles.muted}>Curated items appear on the home page carousel in the order below. If no items are added, recently added recordings are shown automatically — this is not a fake live event, just a fallback.</Text>
       <TextInput placeholder="Title" placeholderTextColor="#59636E" style={styles.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} />
       <TextInput placeholder="Subtitle (e.g. Rabbi name)" placeholderTextColor="#59636E" style={styles.input} value={draft.subtitle} onChangeText={(subtitle) => setDraft({ ...draft, subtitle })} />
       <TextInput placeholder="Recording ID (optional)" placeholderTextColor="#59636E" style={styles.input} value={draft.recordingId} onChangeText={(recordingId) => setDraft({ ...draft, recordingId })} />
+      <TextInput autoCapitalize="none" placeholder="Image URL (optional; overrides recording artwork)" placeholderTextColor="#59636E" style={styles.input} value={draft.coverUrl} onChangeText={(coverUrl) => setDraft({ ...draft, coverUrl })} />
       <TextInput placeholder="Link (optional, e.g. /recordings/xyz)" placeholderTextColor="#59636E" style={styles.input} value={draft.link} onChangeText={(link) => setDraft({ ...draft, link })} />
       <TextInput placeholder="Countdown date/time ISO (optional, upcoming events)" placeholderTextColor="#59636E" style={styles.input} value={draft.countdownAt} onChangeText={(countdownAt) => setDraft({ ...draft, countdownAt })} />
-      <Pressable onPress={() => void create()} style={styles.button}><Text style={styles.buttonText}>Add item</Text></Pressable>
+      <Pressable onPress={() => void save()} style={styles.button}><Text style={styles.buttonText}>{editingId ? 'Save item' : 'Add item'}</Text></Pressable>
+      {editingId && <Pressable onPress={() => { setEditingId(null); setDraft({ title: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); }}><Text style={styles.action}>Cancel edit</Text></Pressable>}
     </View>
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>Current carousel ({sorted.length})</Text>
       {sorted.length ? sorted.map((item, index) => <View key={item.id} style={styles.row}>
         <View style={styles.copy}>
           <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
-          <Text style={styles.meta}>{item.kind || 'custom'}{item.subtitle ? ` · ${item.subtitle}` : ''}{item.enabled === false ? ' · hidden' : ''}</Text>
+          <Text style={styles.meta}>{item.kind || 'custom'}{item.subtitle ? ` · ${item.subtitle}` : ''}{item.coverUrl ? ' · custom image' : ' · recording/fallback image'}{item.enabled === false ? ' · hidden' : ''}</Text>
         </View>
         <Pressable disabled={!index} onPress={() => void move(index, -1)}><Text style={[styles.action, !index && styles.disabled]}>Up</Text></Pressable>
         <Pressable disabled={index === sorted.length - 1} onPress={() => void move(index, 1)}><Text style={[styles.action, index === sorted.length - 1 && styles.disabled]}>Down</Text></Pressable>
+        <Pressable onPress={() => { setEditingId(item.id); setDraft({ title: item.title, subtitle: item.subtitle || '', recordingId: item.recordingId || '', coverUrl: item.coverUrl || '', link: item.link || '', countdownAt: item.countdownAt || '' }); }}><Text style={styles.action}>Edit</Text></Pressable>
         <Pressable onPress={() => void update(item, { enabled: item.enabled === false })}><Text style={styles.action}>{item.enabled === false ? 'Show' : 'Hide'}</Text></Pressable>
         <Pressable onPress={() => void remove(item)}><Text style={styles.remove}>Remove</Text></Pressable>
       </View>) : <Text style={styles.empty}>No carousel items yet — the home page will show recently added recordings.</Text>}

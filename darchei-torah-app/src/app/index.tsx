@@ -183,7 +183,8 @@ export default function HomeScreen() {
 
   const coverSource = (shiur: Shiur): number | { uri: string } => {
     if (!shiur.coverUrl || failedCoverIds.includes(shiur.id)) return shiur.coverAsset;
-    return { uri: `${apiUrl(shiur.coverUrl)}&v=${encodeURIComponent(shiur.coverUrl)}` };
+    const coverUrl = apiUrl(shiur.coverUrl);
+    return { uri: `${coverUrl}${coverUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(shiur.coverUrl)}` };
   };
 
   const markCoverFailed = (shiurId: string) => setFailedCoverIds((current) => current.includes(shiurId) ? current : [...current, shiurId]);
@@ -242,6 +243,7 @@ export default function HomeScreen() {
         <View style={[styles.content, isWide && styles.contentWide]}>
           <View style={styles.header}>
             <View style={styles.brandLockup}>
+              <Image contentFit="contain" source={shivtiLogo} style={styles.headerLogo} />
               <View><Text style={styles.brand}>Shivti</Text><Text style={styles.brandSub}>A home for Torah listening</Text></View>
             </View>
             <Pressable accessibilityLabel="Open admin dashboard" onPress={() => router.push('/admin' as never)} style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}><Text style={styles.headerAction}>ADMIN</Text></Pressable>
@@ -332,7 +334,8 @@ const styles = StyleSheet.create({
   content: { maxWidth: 1120, paddingHorizontal: 20, paddingTop: 20, width: '100%', alignSelf: 'center' },
   contentWide: { paddingHorizontal: 40, paddingTop: 28 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  brandLockup: { alignItems: 'center', flexDirection: 'row' },
+  brandLockup: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  headerLogo: { height: 50, width: 50 },
   brandMark: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 8, height: 42, justifyContent: 'center', marginRight: 11, width: 42 },
   brandMarkText: { color: '#101317', fontSize: 13, fontWeight: '800', letterSpacing: 1 },
   brand: { color: '#F2EEE7', fontSize: 19, fontWeight: '700' },

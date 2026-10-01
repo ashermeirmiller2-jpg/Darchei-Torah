@@ -6,6 +6,7 @@ const destinations = [
   ['Categories', '/categories', 'Explore Torah by subject.'],
   ['Collections', '/collections', 'Curated listening paths.'],
   ['Library', '/favorites', 'Your saved recordings and playlists.'],
+  ['Privacy Policy', '/privacy', 'How Shivti handles listening and app data.'],
 ];
 export default function BrowsePage() {
   return <SafeAreaView style={styles.safe}><View style={styles.container}><Text style={styles.eyebrow}>Shivti</Text><Text style={styles.title}>Browse</Text><Text style={styles.description}>Find your next shiur by teacher, subject, collection, or your personal library.</Text><View style={styles.grid}>{destinations.map(([title, href, description]) => <Link key={href} href={href as never} asChild><Pressable style={styles.card}><Text style={styles.cardTitle}>{title}</Text><Text style={styles.cardDescription}>{description}</Text><Text style={styles.arrow}>→</Text></Pressable></Link>)}</View></View></SafeAreaView>;

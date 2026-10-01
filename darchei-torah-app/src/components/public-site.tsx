@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useListener } from '@/components/listener-provider';
@@ -59,6 +59,7 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/collections', label: 'Collections' },
+    { href: '/privacy', label: 'Privacy' },
   ] as const;
 
   return (
@@ -411,11 +412,82 @@ export function PublicDirectory({ title, description, items, kind }: { title: st
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>{kind === 'rabbi' ? <View style={styles.rabbiGrid}>{items.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{items.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}</View></ScrollView>;
 }
 
+export function PublicPrivacyPolicy() {
+  const [query, setQuery] = useState('');
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}>
+    <PublicHeader query={query} setQuery={setQuery} />
+    <View style={styles.privacyHero}>
+      <Text style={styles.pageEyebrow}>SHIVTI</Text>
+      <Text style={styles.pageTitle}>Privacy Policy</Text>
+      <Text style={styles.pageDescription}>Last updated: October 1, 2026</Text>
+    </View>
+    <View style={styles.privacyCard}>
+      <Text style={styles.privacyLead}>Shivti is a Torah listening service. This policy explains how the Shivti website and Android app handle information when you listen to recordings or use the optional Admin tools.</Text>
+
+      <PrivacySection title="Information Shivti uses">
+        <Text style={styles.privacyText}>Public listening does not require an account. Shivti does not ask public listeners for a name, email address, phone number, or payment information.</Text>
+        <Text style={styles.privacyText}>The app stores your favorites, playlists, recently played recording IDs, listening positions, and playback-rate preference locally on your device or browser. This information stays in your local app or browser storage and is not sent to Shivti as part of normal listening.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Audio recordings and playback">
+        <Text style={styles.privacyText}>Torah recordings and folder information are provided from the Shivti recordings library hosted in Google Drive. When you play or download a recording, Shivti's backend retrieves and streams the selected audio to your device. Audio streaming supports byte-range requests so playback can seek efficiently.</Text>
+        <Text style={styles.privacyText}>The backend may record an aggregate play count for a recording. This count is associated with the recording, not with a public listener account or profile.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Admin access">
+        <Text style={styles.privacyText}>Admin tools are limited to authorized content managers. An Admin username and password are used only to authenticate access to Admin functions. On the web, Shivti uses a signed, time-limited Admin session cookie and browser session storage to keep an authorized Admin signed in while navigating Admin pages.</Text>
+        <Text style={styles.privacyText}>Admin-created content settings, including recording metadata, categories, Featured selections, Carousel items, and uploaded Rabbi or recording covers, are retained by the backend so they can be shown in the service.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Cookies and local storage">
+        <Text style={styles.privacyText}>Public listening features use local device or browser storage for the preferences listed above. The public site does not use advertising cookies. Admin sessions use a necessary authentication cookie and browser session storage; signing out or closing the applicable session removes access, and the server-issued session expires automatically.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Analytics and advertising">
+        <Text style={styles.privacyText}>The current Shivti application code does not include advertising networks, behavioral advertising, or third-party analytics SDKs. Shivti does not sell personal information.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Third-party services">
+        <Text style={styles.privacyText}>Shivti uses Google Drive as the source for recordings and Render to host the backend that serves the application's API and audio streams. These providers may process technical connection information necessary to deliver their services under their own policies.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Data security, retention, and deletion">
+        <Text style={styles.privacyText}>Shivti keeps Google Drive service-account credentials on the server only; they are not included in the public website or Android app. Local listening preferences remain until you clear app data, browser site data, or uninstall the app. Admin session access expires automatically. Admin content and covers are retained until an authorized Admin changes or removes them, subject to the backend's configured storage lifecycle.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Children's privacy">
+        <Text style={styles.privacyText}>Shivti is not directed at collecting personal information from children. Because public listening does not require a public account or personal information, Shivti does not knowingly collect personal information from children through normal use of the service.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Changes to this policy">
+        <Text style={styles.privacyText}>Shivti may update this Privacy Policy when the service or applicable requirements change. The current version will be posted on this page with an updated effective date.</Text>
+      </PrivacySection>
+
+      <PrivacySection title="Contact">
+        <Text style={styles.privacyText}>For privacy questions or requests, use the Shivti project support channel on GitHub.</Text>
+        <Link href="https://github.com/DTorah/Darchei-Torah/issues" asChild><Pressable accessibilityLabel="Contact Shivti privacy support on GitHub" style={styles.privacyContact}><Text style={styles.privacyContactText}>Open Shivti support on GitHub</Text></Pressable></Link>
+      </PrivacySection>
+    </View>
+  </View></ScrollView>;
+}
+
+function PrivacySection({ title, children }: { title: string; children: ReactNode }) {
+  return <View style={styles.privacySection}><Text style={styles.privacyHeading}>{title}</Text>{children}</View>;
+}
+
 const styles = StyleSheet.create({
   page: { backgroundColor: '#f4f8ff', flex: 1 },
   pageContent: { paddingBottom: 100 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
   shellMobile: { paddingHorizontal: 18 },
+  privacyHero: { marginTop: 38, maxWidth: 800 },
+  privacyCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 20, borderWidth: 1, marginTop: 22, maxWidth: 920, padding: 26 },
+  privacyLead: { color: '#415678', fontSize: 16, lineHeight: 25 },
+  privacySection: { borderTopColor: '#e7f0fc', borderTopWidth: 1, marginTop: 24, paddingTop: 24 },
+  privacyHeading: { color: '#142950', fontSize: 18, fontWeight: '800', marginBottom: 9 },
+  privacyText: { color: '#415678', fontSize: 14, lineHeight: 23, marginTop: 8 },
+  privacyContact: { alignSelf: 'flex-start', backgroundColor: '#eaf3ff', borderRadius: 999, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
   sessionCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, padding: 18 },
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
@@ -459,7 +531,7 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
   },
   brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  brandLogo: { borderRadius: 12, height: 42, width: 42 },
+  brandLogo: { borderRadius: 14, height: 52, width: 52 },
   brandTextWrap: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap' },
   logo: { color: '#142950', fontSize: 22, fontWeight: '800', letterSpacing: 0.2 },
   tagline: { color: '#7d8ca3', fontSize: 11, marginTop: 2 },
