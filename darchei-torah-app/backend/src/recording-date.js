@@ -49,6 +49,31 @@ function formatRecordingDate(date, timeZone) {
   return `${gregorian} • ${time} • ${hebrew}`;
 }
 
+function formatParenthesizedRecordingDate(month, day, year, timeZone = defaultTimeZone) {
+  const normalizedYear = year < 100 ? 2000 + year : year;
+  if (normalizedYear < 2000 || normalizedYear > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(normalizedYear, month - 1, day, 16));
+  if (date.getUTCFullYear() !== normalizedYear || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  try {
+    const gregorian = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(date);
+    const hebrew = new Intl.DateTimeFormat('en-u-ca-hebrew', {
+      timeZone,
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(date);
+    return `${gregorian} — ${hebrew}`;
+  } catch {
+    return null;
+  }
+}
+
 function parseFilenameRecordingDate(name, timeZone = defaultTimeZone) {
   const match = /(?:^|[^\d])(\d{8}|\d{6})[ _-]?(\d{4})(?!\d)/.exec(String(name || ''));
   if (!match) return null;
@@ -80,4 +105,4 @@ function recordingDateForFile(file, timeZone = defaultTimeZone) {
   }
 }
 
-module.exports = { parseFilenameRecordingDate, recordingDateForFile };
+module.exports = { formatParenthesizedRecordingDate, parseFilenameRecordingDate, recordingDateForFile };
