@@ -7,6 +7,7 @@ const AUDIO_FALLBACK_EXTENSIONS = new Set(['aac', 'flac', 'm4a', 'mp3', 'mp4', '
 const AUDIO_ONLY_VIDEO_MIME_TYPES = new Set(['video/3gpp', 'video/3gpp2', 'video/mp4']);
 
 const SERVICE_ACCOUNT_PATH =
+  process.env.TORAT_TSION_SERVICE_ACCOUNT_PATH ||
   '/home/codespace/.config/torat-tsion/google-service-account.json';
 
 let driveClient: drive_v3.Drive | undefined;

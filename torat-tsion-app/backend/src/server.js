@@ -858,7 +858,15 @@ async function buildHomeSummary() {
 
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
-app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
+app.get('/health', (_req, res) => res.json({
+  ok: true,
+  contentStorage: githubContentsEnabled ? 'github' : 'filesystem',
+  driveConfigured: Boolean(folderId),
+  driveFolderFormatValid: validId(folderId),
+  serviceAccountConfigured: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim() || process.env.TORAT_TSION_SERVICE_ACCOUNT_PATH?.trim()),
+  adminConfigured: Boolean(process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD && process.env.ADMIN_SESSION_SECRET),
+  zmanimConfigured: Boolean(process.env.TORAT_TSION_LOCATION?.trim() && process.env.TORAT_TSION_ZMANIM_JSON?.trim()),
+}));
 app.get('/api/parsha', async (_req, res) => {
   try {
     await initializeRecordingCalendar();

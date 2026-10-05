@@ -4,7 +4,9 @@ Standalone Node runtime for the Expo app API. It preserves `/api/recordings`, pr
 
 ## Server environment
 
-- `GOOGLE_SERVICE_ACCOUNT_JSON`: server-only service-account JSON. Local development falls back to `/home/codespace/.config/torat-tsion/google-service-account.json`.
+Copy `backend/.env.example` to a server-side environment configuration. Do not copy it into the Expo project or commit a populated version. The Expo project itself should receive only `EXPO_PUBLIC_API_URL` from the root `.env` file.
+
+- `GOOGLE_SERVICE_ACCOUNT_JSON`: server-only service-account JSON. On Render, paste the JSON as a secret environment variable. For local development only, `TORAT_TSION_SERVICE_ACCOUNT_PATH` may point to a file outside the repository.
 - `TORAT_TSION_DRIVE_FOLDER_ID`: new Torat Tsion Google Drive recordings folder ID.
 - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`: server-only admin settings. Use a random session secret of at least 32 bytes.
 - `GITHUB_CONTENTS_TOKEN`: server-only fine-grained GitHub token with **Contents: Read and write** access to `GITHUB_CONTENTS_REPOSITORY`. When configured, it stores CMS content and uploaded covers on the `GITHUB_CONTENTS_BRANCH` branch.
