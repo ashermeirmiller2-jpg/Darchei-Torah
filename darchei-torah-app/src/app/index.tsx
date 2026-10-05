@@ -39,7 +39,6 @@ type DriveShiur = {
   name: string;
   mimeType: string;
   size: number | null;
-  createdTime: string | null;
   recordedDateLabel?: string | null;
   streamUrl: string;
   title?: string;
@@ -85,9 +84,7 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
     title: normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || ''),
     speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
-    date: recording.recordedDateLabel || (recording.createdTime
-      ? new Date(recording.createdTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-      : recording.mimeType.replace('audio/', '').toUpperCase()),
+    date: '',
     source: apiUrl(recording.streamUrl),
     coverUrl: assignment?.coverUrl ?? null,
     coverAsset: fallbackCover,
@@ -239,10 +236,10 @@ export default function HomeScreen() {
             <View style={styles.cardFavorite}>{renderFavoriteButton(shiur)}</View>
           </View>
           <Text style={styles.cardCategory}>{shiur.category}</Text>
-          <Text style={styles.cardTitle} numberOfLines={2}>{shiur.title}</Text>
+          <Text style={styles.cardTitle} numberOfLines={4}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
           <View style={styles.cardFooter}>
-            <Text style={styles.cardDate}>{shiur.date}</Text>
+            {shiur.date ? <Text style={styles.cardDate}>{shiur.date}</Text> : null}
             {renderSkipButton(shiur)}
             {renderPlayButton(shiur)}
           </View>
@@ -294,8 +291,8 @@ export default function HomeScreen() {
                         <Text style={styles.featureCategory}>{featured.category.toUpperCase()}</Text>
                         {renderFavoriteButton(featured)}
                       </View>
-                      <Text style={styles.featureTitle} numberOfLines={3}>{featured.title}</Text>
-                      <Text style={styles.featureMeta}>{featured.speaker}  ·  {featured.date}</Text>
+                      <Text style={styles.featureTitle} numberOfLines={5}>{featured.title}</Text>
+                      <Text style={styles.featureMeta}>{featured.speaker}</Text>
                       {renderPlayButton(featured, true)}
                     </View>
                   </View>
@@ -323,7 +320,7 @@ export default function HomeScreen() {
 
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All Shiurim</Text><View style={styles.sectionActions}><Text style={styles.sectionCount}>{filteredShiurim.length}</Text><Pressable onPress={() => playAll(filteredShiurim)} style={styles.playAll}><Text style={styles.playAllText}>Play All</Text></Pressable></View></View>
               <View style={styles.allList}>
-                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text style={styles.cardTitle} numberOfLines={1}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
+                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text style={styles.cardTitle} numberOfLines={2}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
                 {filteredShiurim.length === 0 && <Text style={styles.noResults}>No shiurim match your search.</Text>}
               </View>
             </>

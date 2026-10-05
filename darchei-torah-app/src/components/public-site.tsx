@@ -149,10 +149,8 @@ function RecordingCard({ recording }: { recording: Recording }) {
 
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
-        <Text numberOfLines={2} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}</Text>
+        <Text numberOfLines={4} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
-        {recording.recordedDateLabel && <Text numberOfLines={1} style={styles.cardDate}>{recording.recordedDateLabel}</Text>}
-
         <View style={styles.cardActions}>
           <Pressable
             accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}`}
@@ -382,21 +380,34 @@ export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [lazyError, setLazyError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { positions } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
+  const fullHomeRequested = useRef(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
-  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => setLoading(false)); }, [folderId]);
+  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home?summary=1').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => setLoading(false)); }, [folderId]);
   const router = useRouter();
+  const loadRemainingHome = () => {
+    if (fullHomeRequested.current) return;
+    fullHomeRequested.current = true;
+    fetchPublicJson<HomePayload>('/api/home').then(setPayload).catch((reason) => {
+      fullHomeRequested.current = false;
+      setLazyError(reason instanceof Error ? reason.message : 'Unable to load additional recordings');
+    });
+  };
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
   const featuredShiurim = payload?.featuredShiurim || [];
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} scrollEventThrottle={500} onScroll={({ nativeEvent }) => {
+    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 500) loadRemainingHome();
+  }}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
@@ -411,6 +422,7 @@ export function PublicHome() {
       <Shelf title="Continue Listening" recordings={continueListening} />
       <Shelf title="New This Week" recordings={payload?.newThisWeek || []} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
+      {lazyError && <View style={styles.state}><Text style={styles.stateText}>{lazyError}</Text><Pressable onPress={() => { fullHomeRequested.current = false; setLazyError(null); loadRemainingHome(); }}><Text style={{ color: '#1d4ea8', fontWeight: '700' }}>Load recordings</Text></Pressable></View>}
 
     </>}
   </View></ScrollView>;

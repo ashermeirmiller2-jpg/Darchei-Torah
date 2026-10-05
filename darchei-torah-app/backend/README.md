@@ -11,10 +11,13 @@ Standalone Node runtime for the Expo app API. It preserves `/api/recordings`, pr
 - `GITHUB_CONTENTS_REPOSITORY`: repository for durable CMS content. Defaults to `DTorah/Darchei-Torah`.
 - `GITHUB_CONTENTS_BRANCH`: dedicated data branch. Defaults to `shivti-content`; the backend creates it from `main` on first use.
 - `RECORDING_TIME_ZONE`: IANA timezone used for recording timestamps embedded in filenames. Defaults to `America/New_York`.
+- Recording dates, public titles, search, Time Frame filtering, and ordering come from recognized filename timestamps/date tokens; Drive upload and modification dates are not shown or used as recording dates.
 - `DARCHEI_TORAH_DATA_DIR`: local-development scratch directory. It is not required for durable Render storage and is only used for temporary audio analysis and the filesystem fallback when GitHub content storage is deliberately not configured.
 - `PORT`: supplied by the hosting platform.
 
 Never expose server variables through `EXPO_PUBLIC_*` variables. With GitHub content storage configured, Admin content, Featured selections, Carousel settings, category assignments, duration/Skip-to-Shiur metadata, Rabbi covers, and recording cover overrides survive Render redeploys without a paid persistent disk. The GitHub token is never returned by the API or included in the Expo client.
+
+The web Home page requests `/api/home?summary=1` first: this reads root folders and bounded Admin-curated recording IDs without waiting for recursive library discovery. The full metadata response is loaded only when the visitor scrolls to the lower Home shelves. Drive folder listings and recursive discovery results are cached in memory for five minutes, and the duration worker reuses that discovery cache between bounded hydration batches. Parsha labels use the Hebcal calendar's diaspora reading schedule and are omitted on holiday readings.
 
 ## Local run
 
