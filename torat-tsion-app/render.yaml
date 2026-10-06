@@ -1,0 +1,8 @@
+services:
+  - name: torat-tsion-api
+    type: web
+    runtime: node
+    rootDir: torat-tsion-app/backend
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
