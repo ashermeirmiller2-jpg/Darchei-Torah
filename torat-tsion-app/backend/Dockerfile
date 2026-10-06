@@ -1,7 +1,7 @@
 FROM node:22-slim
 WORKDIR /app
-COPY package*.json ./
+COPY backend/package*.json ./
 RUN npm install
-COPY src ./src
+COPY backend/src ./src
 EXPOSE 10000
 CMD ["npm", "start"]
