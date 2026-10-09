@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
+import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
 type Rabbi = { id: string; name: string; description: string; biography?: string; photoUrl: string | null; featured: boolean; enabled: boolean; sortOrder: number };
 type Recording = { id: string; title: string; rabbiId?: string | null; rabbiName?: string | null; sortOrder?: number; durationSeconds?: number | null };
@@ -15,8 +15,9 @@ export default function RabbisAdmin() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
-  const [photo, setPhoto] = useState<{ uri: string; type: string } | null>(null);
+  const [photo, setPhoto] = useState<{ uri: string; type: string; file?: Blob; name?: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
   const load = async () => {
@@ -38,21 +39,34 @@ export default function RabbisAdmin() {
   const set = (key: keyof typeof empty, value: string | boolean) => setForm((current) => ({ ...current, [key]: value }));
   const edit = (rabbi: Rabbi) => { setEditing(rabbi.id); setForm({ name: rabbi.name, description: rabbi.description, biography: rabbi.biography || '', featured: rabbi.featured, enabled: rabbi.enabled, sortOrder: String(rabbi.sortOrder) }); setPhoto(null); setMessage(null); };
   const save = async () => {
-    const body = { ...form, sortOrder: Number(form.sortOrder) };
-    const response = await fetch(adminApiUrl(editing ? `/api/admin/rabbis/${editing}` : '/api/admin/rabbis'), { method: editing ? 'PATCH' : 'POST', headers, body: JSON.stringify(body) });
-    const payload = await response.json() as { rabbi?: Rabbi; error?: string };
-    if (!response.ok || !payload.rabbi) return setMessage(payload.error || 'Unable to save Rabbi');
-    if (photo) {
-      const data = new FormData();
-      data.append('image', { uri: photo.uri, name: 'rabbi-cover.jpg', type: photo.type } as unknown as Blob);
-      const photoResponse = await fetch(adminApiUrl(`/api/admin/rabbis/${payload.rabbi.id}/photo`), { method: 'POST', headers: { Authorization: `Bearer ${session.token}` }, body: data });
-      if (!photoResponse.ok) return setMessage('Rabbi saved, but the cover could not be uploaded.');
+    if (saving) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const body = { ...form, sortOrder: Number(form.sortOrder) };
+      const response = await adminFetch(session.token!, editing ? `/api/admin/rabbis/${editing}` : '/api/admin/rabbis', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const payload = await response.json() as { rabbi?: Rabbi; error?: string };
+      if (!response.ok || !payload.rabbi) return setMessage(payload.error || 'Unable to save Rabbi');
+      if (photo) {
+        const data = new FormData();
+        data.append('image', photo.file || { uri: photo.uri, name: photo.name || 'rabbi-cover.jpg', type: photo.type } as unknown as Blob);
+        const photoResponse = await adminFetch(session.token!, `/api/admin/rabbis/${payload.rabbi.id}/photo`, { method: 'POST', body: data });
+        const photoPayload = await photoResponse.json() as { error?: string; code?: string };
+        if (!photoResponse.ok) return setMessage(`Rabbi saved, but the cover could not be uploaded: ${photoPayload.error || 'Upload failed'}${photoPayload.code ? ` (${photoPayload.code})` : ''}`);
+      }
+      setForm(empty); setEditing(null); setPhoto(null); setMessage('Rabbi saved'); void load();
+    } catch (error) {
+      setMessage(error instanceof Error && error.name === 'AbortError' ? 'Saving Rabbi timed out. Please try again.' : error instanceof Error ? error.message : 'Unable to save Rabbi');
+    } finally {
+      setSaving(false);
     }
-    setForm(empty); setEditing(null); setPhoto(null); setMessage('Rabbi saved'); void load();
   };
   const choosePhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.85 });
-    if (!result.canceled && result.assets[0]?.uri) setPhoto({ uri: result.assets[0].uri, type: result.assets[0].mimeType || 'image/jpeg' });
+    if (!result.canceled && result.assets[0]?.uri) {
+      const asset = result.assets[0];
+      setPhoto({ uri: asset.uri, type: asset.mimeType || 'image/jpeg', file: asset.file, name: asset.file?.name });
+    }
   };
   const updateRecording = async (recording: Recording, patch: Partial<Recording>) => {
     const response = await fetch(adminApiUrl(`/api/admin/recordings/${recording.id}`), { method: 'PATCH', headers, body: JSON.stringify(patch) });
@@ -76,7 +90,7 @@ export default function RabbisAdmin() {
     <View style={styles.toggle}><Text style={styles.label}>Featured</Text><Switch onValueChange={(value) => set('featured', value)} value={form.featured} trackColor={{ false: '#303740', true: '#2d6cdf' }} /></View>
     <Pressable onPress={() => void choosePhoto()} style={styles.secondary}><Text style={styles.secondaryText}>{photo ? 'New cover selected' : editingRabbi?.photoUrl ? 'Replace Rabbi cover' : 'Choose Rabbi cover'}</Text></Pressable>
     {editingRabbi?.photoUrl ? <Pressable onPress={async () => { await fetch(adminApiUrl(`/api/admin/rabbis/${editingRabbi.id}/photo`), { method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` } }); void load(); }}><Text style={styles.delete}>Remove Rabbi cover</Text></Pressable> : null}
-    <Pressable onPress={() => void save()} style={styles.primary}><Text style={styles.primaryText}>{editing ? 'Save changes' : 'Add Rabbi'}</Text></Pressable>
+    <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && { opacity: 0.5 }]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add Rabbi'}</Text></Pressable>
     {editing ? <Pressable onPress={() => { setEditing(null); setForm(empty); }}><Text style={styles.cancel}>Cancel edit</Text></Pressable> : null}
   </View>
   {editing ? <View style={styles.panel}><Text style={styles.panelTitle}>Rabbi’s shiurim</Text><Text style={styles.muted}>Choose recordings for this Rabbi and use Up/Down to set their public order. Assigning a recording already associated with another Rabbi reassigns it here.</Text>{assigned.map((recording, index) => <View key={recording.id} style={styles.row}><Text style={styles.rowTitle} numberOfLines={1}>{recording.title}</Text><Pressable disabled={index === 0} onPress={() => move(index, -1)}><Text style={[styles.action, index === 0 && styles.disabled]}>Up</Text></Pressable><Pressable disabled={index === assigned.length - 1} onPress={() => move(index, 1)}><Text style={[styles.action, index === assigned.length - 1 && styles.disabled]}>Down</Text></Pressable><Pressable onPress={() => void updateRecording(recording, { rabbiId: null, rabbiName: null })}><Text style={styles.delete}>Remove</Text></Pressable></View>)}{available.map((recording) => <View key={recording.id} style={styles.row}><Text style={styles.rowTitle} numberOfLines={1}>{recording.title}</Text><Pressable onPress={() => void updateRecording(recording, { rabbiId: editing, rabbiName: editingRabbi?.name, sortOrder: assigned.length })}><Text style={styles.action}>Assign</Text></Pressable></View>)}</View> : null}
