@@ -1,7 +1,7 @@
 import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { usePathname, useRouter } from 'expo-router';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { readStored, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
 export type ListenerRecording = {
@@ -141,6 +141,8 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const hydrated = useRef(false);
   const restorePending = useRef<string | null>(null);
   const startPending = useRef<{ id: string; seconds: number } | null>(null);
+  const lastRecentId = useRef<string | null>(null);
+  const wasPlaying = useRef(false);
 
   useEffect(() => {
     Promise.all([
@@ -185,9 +187,32 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   }, [activeRecording, status.currentTime]);
 
   useEffect(() => {
+    if (!status.playing) lastRecentId.current = null;
+    if (activeRecording && status.playing && lastRecentId.current !== activeRecording.id) {
+      lastRecentId.current = activeRecording.id;
+      setRecent((current) => [activeRecording.id, ...current.filter((id) => id !== activeRecording.id)].slice(0, 30));
+    }
+  }, [activeRecording, status.playing]);
+
+  useEffect(() => {
+    if (wasPlaying.current && !status.playing) savePosition();
+    wasPlaying.current = status.playing;
+  }, [status.playing]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') savePosition();
+    });
+    return () => {
+      savePosition();
+      subscription.remove();
+    };
+  }, [activeRecording, status.currentTime]);
+
+  useEffect(() => {
     if (activeRecording && restorePending.current === activeRecording.id && status.duration > 0) {
-      const position = positions[activeRecording.id] || 0;
-      if (position > 5 && position < status.duration - 5) player.seekTo(position);
+      const position = Number(positions[activeRecording.id]);
+      if (Number.isFinite(position) && position > 5 && position < status.duration - 5) player.seekTo(position);
       restorePending.current = null;
     }
   }, [activeRecording, positions, status.duration]);
@@ -208,7 +233,6 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     }
     savePosition();
     setActiveRecording(recording);
-    setRecent((current) => [recording.id, ...current.filter((id) => id !== recording.id)].slice(0, 30));
     setQueue(nextQueue.length ? nextQueue : [recording]);
     restorePending.current = startAtSeconds === undefined ? recording.id : null;
     startPending.current = typeof startAtSeconds === 'number' && startAtSeconds > 0 ? { id: recording.id, seconds: startAtSeconds } : null;
@@ -240,7 +264,12 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     const previousRecording = orderedQueue[index - 1];
     if (previousRecording) play(previousRecording, orderedQueue);
   };
-  const savePosition = () => { if (activeRecording && status.currentTime > 0) setPositions((current) => ({ ...current, [activeRecording.id]: status.currentTime })); };
+  const savePosition = () => {
+    const position = Number(status.currentTime);
+    const duration = Number(status.duration);
+    if (!activeRecording || !Number.isFinite(position) || position <= 0 || (Number.isFinite(duration) && duration > 0 && position >= duration)) return;
+    setPositions((current) => ({ ...current, [activeRecording.id]: position }));
+  };
   const toggleFavorite = (id: string) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const createPlaylist = (name: string) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); };
   const renamePlaylist = (id: string, name: string) => setPlaylists((current) => current.map((playlist) => playlist.id === id ? { ...playlist, name: name.trim() || playlist.name } : playlist));

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
+import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
 type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; folderIds?: string[] };
 type Recording = { id: string; title: string; categoryId: string | null };
@@ -16,6 +16,7 @@ export default function CategoriesAdmin() {
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const auth = { Authorization: `Bearer ${session.token}` };
   const headers = { ...auth, 'Content-Type': 'application/json' };
@@ -36,14 +37,23 @@ export default function CategoriesAdmin() {
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
 
   const save = async () => {
-    const response = await fetch(adminApiUrl(editing ? `/api/admin/categories/${editing}` : '/api/admin/categories'), {
-      method: editing ? 'PATCH' : 'POST',
-      headers,
-      body: JSON.stringify({ ...form, sortOrder: Number(form.sortOrder) }),
-    });
-    const payload = await response.json() as { error?: string };
-    setMessage(response.ok ? 'Category saved' : payload.error || 'Unable to save category');
-    if (response.ok) { setForm(empty); setEditing(null); void load(); }
+    if (saving || !session.token) return;
+    setSaving(true);
+    try {
+      const response = await adminFetch(session.token, editing ? `/api/admin/categories/${editing}` : '/api/admin/categories', {
+        method: editing ? 'PATCH' : 'POST',
+        headers,
+        body: JSON.stringify({ ...form, sortOrder: Number(form.sortOrder) }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to save category');
+      setMessage('Category saved');
+      setForm(empty); setEditing(null); void load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to save category');
+    } finally {
+      setSaving(false);
+    }
   };
   const edit = (category: Category) => {
     setEditing(category.id);
@@ -79,7 +89,7 @@ export default function CategoriesAdmin() {
       <TextInput multiline onChangeText={(description) => setForm((current) => ({ ...current, description }))} placeholder="Description" placeholderTextColor="#69717B" style={[styles.input, styles.textarea]} value={form.description} />
       <TextInput keyboardType="numeric" onChangeText={(sortOrder) => setForm((current) => ({ ...current, sortOrder }))} placeholder="Sort order" placeholderTextColor="#69717B" style={styles.input} value={form.sortOrder} />
       <View style={styles.toggle}><Text style={styles.label}>Active</Text><Switch onValueChange={(enabled) => setForm((current) => ({ ...current, enabled }))} value={form.enabled} trackColor={{ false: '#30486b', true: '#2d6cdf' }} /></View>
-      <Pressable onPress={() => void save()} style={styles.primary}><Text style={styles.primaryText}>{editing ? 'Save changes' : 'Add category'}</Text></Pressable>
+      <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && styles.disabled]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add category'}</Text></Pressable>
       {editing && <Pressable onPress={() => { setEditing(null); setForm(empty); }}><Text style={styles.cancel}>Cancel edit</Text></Pressable>}
       {message && <Text style={styles.message}>{message}</Text>}
     </View>
@@ -114,6 +124,7 @@ export default function CategoriesAdmin() {
 }
 
 const styles = StyleSheet.create({
+  disabled: { opacity: 0.5 },
   panel: { backgroundColor: '#162544', borderColor: '#30486b', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 16 }, panelTitle: { color: '#F2F7FF', fontSize: 17, fontWeight: '700' }, muted: { color: '#a9bad2', fontSize: 12, lineHeight: 18, marginTop: 7 },
   input: { backgroundColor: '#101a2e', borderColor: '#30486b', borderRadius: 8, borderWidth: 1, color: '#F2F7FF', marginTop: 10, minHeight: 46, paddingHorizontal: 12 }, textarea: { minHeight: 78, paddingTop: 12 },
   toggle: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }, label: { color: '#c5d6ee', fontSize: 12, fontWeight: '700' }, primary: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 14, padding: 12 }, primaryText: { color: '#ffffff', fontWeight: '800' }, cancel: { color: '#8bbcff', marginTop: 12, textAlign: 'center' }, message: { color: '#92C9A5', marginTop: 12, textAlign: 'center' },

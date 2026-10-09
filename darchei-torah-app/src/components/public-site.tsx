@@ -56,6 +56,7 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
     { href: '/explore', label: 'Browse' },
     { href: '/search', label: 'Search' },
     { href: '/favorites', label: 'Library' },
+    { href: '/recent', label: 'Recently Played' },
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/collections', label: 'Collections' },

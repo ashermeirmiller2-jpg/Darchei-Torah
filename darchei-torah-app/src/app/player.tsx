@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback } from 'react';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
@@ -50,7 +51,9 @@ export default function FullPlayer() {
     removeFromQueue,
     clearQueue,
     addToQueue,
+    savePosition,
   } = useListener();
+  useFocusEffect(useCallback(() => () => savePosition(), [savePosition]));
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);

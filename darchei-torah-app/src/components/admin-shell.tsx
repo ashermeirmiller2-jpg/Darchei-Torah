@@ -6,6 +6,20 @@ import { apiUrl } from '@/lib/api';
 export const adminApiUrl = apiUrl;
 export type AdminHeaders = { Authorization: string };
 
+export async function adminFetch(token: string, path: string, init: RequestInit = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    return await fetch(adminApiUrl(path), {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...init.headers },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 const navigation = [
   ['Dashboard', '/admin'], ['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'],
   ['Featured Content', '/admin/featured'], ['Carousel', '/admin/carousel'], ['Covers', '/admin/covers'],

@@ -30,6 +30,9 @@ export default function AppTabs() {
           <TabTrigger name="favorites" href={'/favorites' as never} asChild>
             <TabButton>Favorites</TabButton>
           </TabTrigger>
+          <TabTrigger name="recent" href={'/recent' as never} asChild>
+            <TabButton>Recent</TabButton>
+          </TabTrigger>
           <TabTrigger name="playlists" href={'/playlists' as never} asChild>
             <TabButton>Playlists</TabButton>
           </TabTrigger>

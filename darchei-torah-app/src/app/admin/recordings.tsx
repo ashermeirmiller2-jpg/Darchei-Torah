@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
+import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
 type Item = {
   id: string;
@@ -44,6 +44,7 @@ export default function RecordingsAdmin() {
   const [filters, setFilters] = useState({ rabbi: '', category: '', visibility: 'all', featured: 'all', new: 'all' });
   const [editing, setEditing] = useState<Item | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const load = async () => {
     const headers = { Authorization: `Bearer ${session.token}` };
@@ -80,19 +81,35 @@ export default function RecordingsAdmin() {
   };
 
   const saveEditing = async (item: Item) => {
+    if (saving || !session.token) return;
+    setSaving(true);
     const body = {
-      ...item,
+      title: item.title,
+      description: item.description || '',
+      rabbiId: item.rabbiId || null,
+      categoryId: item.categoryId || null,
+      visible: item.visible !== false,
+      featured: Boolean(item.featured),
+      trending: Boolean(item.trending),
+      new: Boolean(item.new),
+      sortOrder: Number(item.sortOrder || 0),
       shiurStartSeconds: item.shiurStartSeconds === null || item.shiurStartSeconds === undefined ? null : Number(item.shiurStartSeconds),
       shiurStartConfidence: item.shiurStartConfidence === null || item.shiurStartConfidence === undefined ? null : Number(item.shiurStartConfidence),
+      shiurStartSource: item.shiurStartSource || null,
+      shiurSkipEnabled: Boolean(item.shiurSkipEnabled),
     };
-    const response = await fetch(adminApiUrl(`/api/admin/recordings/${item.id}`), {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json() as { error?: string };
-    setMessage(response.ok ? 'Recording saved' : payload.error || 'Unable to save recording');
-    if (response.ok) { setEditing(null); void load(); }
+    try {
+      const response = await adminFetch(session.token, `/api/admin/recordings/${item.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to save recording');
+      setMessage('Recording saved');
+      setEditing(null);
+      void load();
+    } catch (error) {
+      setMessage(error instanceof DOMException && error.name === 'AbortError' ? 'Saving took too long. Please try again.' : error instanceof Error ? error.message : 'Unable to save recording');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const update = (key: keyof Item, value: string | boolean | number | null) => setEditing((current) => current ? { ...current, [key]: value } : current);
@@ -174,7 +191,7 @@ export default function RecordingsAdmin() {
           <Toggle label="Trending" value={Boolean(editing.trending)} onChange={(value) => update('trending', value)} />
           <Toggle label="New" value={Boolean(editing.new)} onChange={(value) => update('new', value)} />
 
-          <Pressable onPress={() => void save()} style={styles.primary}><Text style={styles.primaryText}>Save metadata</Text></Pressable>
+          <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && styles.disabled]}><Text style={styles.primaryText}>{saving ? 'Saving...' : 'Save metadata'}</Text></Pressable>
           <Pressable onPress={() => router.push('/admin/covers')} style={styles.coverLink}><Text style={styles.action}>Open Cover Manager</Text></Pressable>
           <Pressable onPress={() => setEditing(null)}><Text style={styles.cancel}>Cancel</Text></Pressable>
         </View>
@@ -246,4 +263,5 @@ const styles = StyleSheet.create({
   coverLink: { marginTop: 10 },
   cancel: { color: '#F3B5A5', marginTop: 10, textAlign: 'center' },
   message: { color: '#A8E1C5', fontSize: 12, marginTop: 12 },
+  disabled: { opacity: 0.5 },
 });
