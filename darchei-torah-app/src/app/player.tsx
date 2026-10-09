@@ -45,6 +45,7 @@ export default function FullPlayer() {
     repeatMode,
     setRepeatMode,
     playbackRate,
+    playbackRateError,
     setPlaybackRate,
     isFavorite,
     toggleFavorite,
@@ -72,7 +73,7 @@ export default function FullPlayer() {
         </View>
 
         <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-        <Text style={styles.speaker}>{activeRecording.speaker}</Text>
+        <Text style={styles.speaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''}</Text>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />
 
@@ -120,6 +121,7 @@ export default function FullPlayer() {
             valueStyle={styles.rateValue}
           />
         </View>
+        {playbackRateError ? <Text style={styles.rateError}>{playbackRateError}</Text> : null}
 
         <View style={styles.queueHeader}>
           <Text style={styles.queueTitle}>Now Playing</Text>
@@ -138,7 +140,7 @@ export default function FullPlayer() {
           <View key={recording.id} style={styles.queueItem}>
             <Pressable onPress={() => play(recording, queue)} style={styles.queueCopy}>
               <Text style={styles.queueText}>{normalizeRecordingTitle(recording.title)}</Text>
-              <Text style={styles.queueSpeaker}>{recording.speaker}</Text>
+              <Text style={styles.queueSpeaker}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${format(recording.durationSeconds)}` : ''}</Text>
             </Pressable>
             <Pressable accessibilityLabel={`Remove ${recording.title} from queue`} onPress={() => removeFromQueue(recording.id)}>
               <Text style={styles.action}>×</Text>
@@ -173,6 +175,7 @@ const styles = StyleSheet.create({
   skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 },
   skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
   rateRow: { alignSelf: 'stretch', marginTop: 25 },
+  rateError: { alignSelf: 'stretch', color: '#8f2d2d', fontSize: 12, marginTop: 8 },
   rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 18 },
   rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },

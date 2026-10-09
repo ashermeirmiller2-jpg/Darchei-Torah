@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
@@ -53,6 +54,7 @@ export function MiniPlayer() {
     play,
   } = useListener();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
@@ -74,7 +76,7 @@ export function MiniPlayer() {
 
   return (
     <>
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
         <Pressable onPress={openPanel} style={styles.identity}>
           <View style={styles.art}>
             {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
@@ -114,7 +116,7 @@ export function MiniPlayer() {
             </View>
 
             <Text style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-            <Text style={styles.panelSpeaker}>{activeRecording.speaker}</Text>
+            <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
 
@@ -234,8 +236,8 @@ const styles = StyleSheet.create({
     borderColor: '#dfeaf7',
     borderRadius: 24,
     borderWidth: 1,
-    width: 330,
-    padding: 14,
+    width: 290,
+    padding: 12,
     shadowColor: '#6d8fc0',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.14,
@@ -246,9 +248,9 @@ const styles = StyleSheet.create({
   closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
   closeText: { color: '#2d6cdf', fontWeight: '700' },
   panelArtWrap: { alignItems: 'center', marginBottom: 8 },
-  panelArt: { borderRadius: 14, height: 92, width: 92 },
+  panelArt: { borderRadius: 12, height: 72, width: 72 },
   panelLogo: { height: 52, resizeMode: 'contain', width: 52 },
-  panelRecordingTitle: { color: '#142950', fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  panelRecordingTitle: { color: '#142950', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   panelSpeaker: { color: '#5b6e8d', fontSize: 12, marginTop: 3, textAlign: 'center' },
   seekBar: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
   seekFill: { backgroundColor: '#2d6cdf', height: '100%' },

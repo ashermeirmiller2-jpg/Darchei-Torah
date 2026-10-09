@@ -1,6 +1,6 @@
 import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { usePathname, useRouter } from 'expo-router';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { readStored, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
@@ -44,6 +44,7 @@ type ListenerContextValue = {
   playlists: Playlist[];
   recent: string[];
   playbackRate: number;
+  playbackRateError: string | null;
   repeatMode: RepeatMode;
   toggleFavorite: (id: string) => void;
   isFavorite: (id: string) => boolean;
@@ -103,6 +104,7 @@ const bootstrapValue: ListenerContextValue = {
   playlists: [],
   recent: [],
   playbackRate: 1,
+  playbackRateError: null,
   repeatMode: 'off',
   toggleFavorite: () => {},
   isFavorite: () => false,
@@ -140,6 +142,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [playbackRate, setPlaybackRateState] = useState(1);
+  const [playbackRateError, setPlaybackRateError] = useState<string | null>(null);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
   const hydrated = useRef(false);
@@ -147,6 +150,21 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const startPending = useRef<{ id: string; seconds: number } | null>(null);
   const lastRecentId = useRef<string | null>(null);
   const wasPlaying = useRef(false);
+  const applyPlaybackRate = useCallback((rate: number) => {
+    const nextRate = normalizePlaybackRate(rate);
+    try {
+      player.setPlaybackRate(nextRate, 'high');
+      if (Number.isFinite(player.playbackRate) && Math.abs(player.playbackRate - nextRate) > 0.01) {
+        throw new Error('Audio engine rejected the selected playback speed');
+      }
+      setPlaybackRateError(null);
+      return true;
+    } catch {
+      setPlaybackRateError(`Playback speed ${nextRate.toFixed(1)}x is unavailable on this device.`);
+      setPlaybackRateState(1);
+      return false;
+    }
+  }, [player]);
 
   useEffect(() => {
     Promise.all([
@@ -170,13 +188,10 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playlists, playlists); }, [playlists]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.recent, recent); }, [recent]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playbackRate, playbackRate); }, [playbackRate]);
+  useEffect(() => { applyPlaybackRate(playbackRate); }, [applyPlaybackRate, playbackRate]);
   useEffect(() => {
-    try {
-      player.setPlaybackRate(normalizePlaybackRate(playbackRate), 'high');
-    } catch {
-      if (playbackRate !== 1) setPlaybackRateState(1);
-    }
-  }, [player, playbackRate]);
+    if (activeRecording) applyPlaybackRate(playbackRate);
+  }, [activeRecording, applyPlaybackRate, playbackRate, status.duration]);
 
   useEffect(() => {
     if (status.didJustFinish) {
@@ -246,12 +261,8 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     setQueue(nextQueue.length ? nextQueue : [recording]);
     restorePending.current = startAtSeconds === undefined ? recording.id : null;
     startPending.current = typeof startAtSeconds === 'number' && startAtSeconds > 0 ? { id: recording.id, seconds: startAtSeconds } : null;
-    try {
-      player.setPlaybackRate(normalizePlaybackRate(playbackRate), 'high');
-    } catch {
-      setPlaybackRateState(1);
-    }
     player.replace(recording.source);
+    applyPlaybackRate(playbackRate);
     if (!startPending.current) player.play();
   };
   const playAll = (recordings: ListenerRecording[], shouldShuffle = shuffle) => {
@@ -295,9 +306,13 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const addToQueue = (recording: ListenerRecording) => setQueue((current) => current.some((item) => item.id === recording.id) ? current : [...current, recording]);
   const removeFromQueue = (id: string) => setQueue((current) => current.filter((item) => item.id !== id));
   const clearQueue = () => setQueue(activeRecording ? [activeRecording] : []);
-  const setPlaybackRate = (rate: number) => setPlaybackRateState(normalizePlaybackRate(rate));
+  const setPlaybackRate = (rate: number) => {
+    const nextRate = normalizePlaybackRate(rate);
+    setPlaybackRateState(nextRate);
+    applyPlaybackRate(nextRate);
+  };
   const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
-  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
+  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
   return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;
 }
 

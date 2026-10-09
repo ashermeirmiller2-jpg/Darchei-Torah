@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 
 import { useListener, type ListenerRecording } from '@/components/listener-provider';
 import { loadListenerRecordings } from '@/lib/public-recordings';
@@ -36,7 +37,8 @@ export default function RecentlyPlayedScreen() {
           const active = activeRecording?.id === recording.id;
           const position = Number(positions[recording.id]);
           return <View key={recording.id} style={styles.row}>
-            <View style={styles.copy}><Text numberOfLines={2} style={styles.recordingTitle}>{recording.title}</Text><Text style={styles.meta}>{recording.speaker}{position > 0 ? ` · Resume at ${formatTime(position)}` : ''}</Text></View>
+            {recording.coverUrl ? <Image source={{ uri: recording.coverUrl }} style={styles.artwork} /> : <View style={[styles.artwork, styles.artworkFallback]} />}
+            <View style={styles.copy}><Text numberOfLines={2} style={styles.recordingTitle}>{recording.title}</Text><Text style={styles.meta}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatTime(recording.durationSeconds)}` : ''}{position > 0 ? ` · Resume at ${formatTime(position)}` : ''}</Text></View>
             <Pressable onPress={() => play(recording, items)} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
           </View>;
         })}
@@ -62,6 +64,7 @@ const styles = StyleSheet.create({
   retry: { alignSelf: 'flex-start', backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9 },
   retryText: { color: '#ffffff', fontWeight: '800' },
   row: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, flexDirection: 'row', gap: 12, marginTop: 12, padding: 14 },
+  artwork: { backgroundColor: '#edf5ff', borderRadius: 8, height: 52, width: 52 }, artworkFallback: { opacity: 0.65 },
   copy: { flex: 1 },
   recordingTitle: { color: '#142950', fontSize: 14, fontWeight: '700' },
   meta: { color: '#5b6e8d', fontSize: 11, marginTop: 5 },
