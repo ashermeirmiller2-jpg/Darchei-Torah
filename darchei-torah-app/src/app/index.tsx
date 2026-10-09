@@ -29,7 +29,9 @@ type Shiur = {
   date: string;
   source: AudioSource;
   coverUrl: string | null;
+  rabbiPhotoUrl?: string | null;
   coverAsset: number;
+  durationSeconds?: number | null;
   shiurStartSeconds?: number | null;
   shiurSkipEnabled?: boolean;
 };
@@ -43,12 +45,15 @@ type DriveShiur = {
   streamUrl: string;
   title?: string;
   rabbiName?: string;
+  coverUrl?: string | null;
+  rabbiPhotoUrl?: string | null;
   speaker?: string;
   description?: string;
   category?: string;
   featured?: boolean;
   new?: boolean;
   playCount?: number;
+  durationSeconds?: number | null;
   shiurStartSeconds?: number | null;
   shiurSkipEnabled?: boolean;
 };
@@ -86,8 +91,9 @@ function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>)
     category,
     date: '',
     source: apiUrl(recording.streamUrl),
-    coverUrl: assignment?.coverUrl ?? null,
+    coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : assignment?.coverUrl ?? (recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null),
     coverAsset: fallbackCover,
+    durationSeconds: recording.durationSeconds ?? null,
     shiurStartSeconds: recording.shiurStartSeconds ?? null,
     shiurSkipEnabled: recording.shiurSkipEnabled ?? false,
   };
@@ -115,7 +121,7 @@ function Artwork({ shiur, source, large = false, wide = false, onError }: { shiu
 export default function HomeScreen() {
   if (Platform.OS === 'web') return <PublicHome />;
   const router = useRouter();
-  const { player, status, activeRecording, favorites: favoriteIds, positions, isFavorite, toggleFavorite, play, playAll, seekTo } = useListener();
+  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
@@ -173,15 +179,18 @@ export default function HomeScreen() {
 
   const byIds = (ids: string[]) => ids.map((id) => shiurim.find((shiur) => shiur.id === id)).filter((shiur): shiur is Shiur => Boolean(shiur));
   const featured = byIds(featuredIds)[0];
-  const recent = byIds(newIds).slice(0, 4);
+  const newThisWeek = byIds(newIds).slice(0, 4);
   const trending = byIds(trendingIds).slice(0, 8);
   const favorites = favoriteIds
     .map((id) => shiurim.find((shiur) => shiur.id === id))
     .filter((shiur): shiur is Shiur => Boolean(shiur));
-  const recentlyPlayed = Object.keys(positions)
-    .sort((a, b) => positions[b] - positions[a])
+  const recentlyPlayed = recent
     .map((id) => shiurim.find((shiur) => shiur.id === id))
     .filter((shiur): shiur is Shiur => Boolean(shiur));
+  const continueListening = recentlyPlayed.filter((shiur) => {
+    const position = Number(positions[shiur.id]);
+    return Number.isFinite(position) && position > 5 && (!shiur.durationSeconds || position < shiur.durationSeconds - 5);
+  });
   const activeShiur = shiurim.find((shiur) => shiur.id === activeRecording?.id) ?? null;
   const isWide = width >= 760;
 
@@ -238,6 +247,7 @@ export default function HomeScreen() {
           <Text style={styles.cardCategory}>{shiur.category}</Text>
           <Text style={styles.cardTitle} numberOfLines={4}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
+          {positions[shiur.id] > 5 && shiur.durationSeconds && shiur.durationSeconds > 0 ? <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, (positions[shiur.id] / shiur.durationSeconds) * 100)}%` }]} /></View> : null}
           <View style={styles.cardFooter}>
             {shiur.date ? <Text style={styles.cardDate}>{shiur.date}</Text> : null}
             {renderSkipButton(shiur)}
@@ -312,9 +322,9 @@ export default function HomeScreen() {
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Favorites</Text><Text style={styles.sectionCount}>{favorites.length}</Text></View>
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}
 
-              {recentlyPlayed.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Listening</Text><Text style={styles.sectionCount}>{recentlyPlayed.length}</Text></View>{renderShelf(recentlyPlayed)}</>}
+              {continueListening.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Listening</Text><Text style={styles.sectionCount}>{continueListening.length}</Text></View>{renderShelf(continueListening)}</>}
 
-              {recent.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>New This Week</Text><Text style={styles.sectionCount}>{recent.length}</Text></View>{renderShelf(recent)}</>}
+              {newThisWeek.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>New This Week</Text><Text style={styles.sectionCount}>{newThisWeek.length}</Text></View>{renderShelf(newThisWeek)}</>}
 
               {trending.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Trending</Text><Text style={styles.sectionCount}>{trending.length}</Text></View>{renderShelf(trending)}</>}
 

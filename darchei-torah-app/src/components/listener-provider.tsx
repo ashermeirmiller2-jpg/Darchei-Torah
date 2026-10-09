@@ -21,6 +21,10 @@ export type ListenerRecording = {
   shiurSkipEnabled?: boolean;
 };
 export const PLAYBACK_RATES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
+export function normalizePlaybackRate(rate: unknown) {
+  const numericRate = Number(rate);
+  return PLAYBACK_RATES.includes(numericRate) ? numericRate : 1;
+}
 export function getShiurSkipSeconds(recording: Partial<ListenerRecording> | null | undefined) {
   if (!recording || recording.shiurSkipEnabled === false) return null;
   const seconds = Number(recording.shiurStartSeconds);
@@ -156,7 +160,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
       setPositions(storedPositions);
       setPlaylists(storedPlaylists);
       setRecent(storedRecent);
-      setPlaybackRateState(Number(storedRate) || 1);
+      setPlaybackRateState(normalizePlaybackRate(storedRate));
       hydrated.current = true;
     });
   }, []);
@@ -166,7 +170,13 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playlists, playlists); }, [playlists]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.recent, recent); }, [recent]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playbackRate, playbackRate); }, [playbackRate]);
-  useEffect(() => { player.setPlaybackRate(playbackRate, 'high'); }, [player, playbackRate]);
+  useEffect(() => {
+    try {
+      player.setPlaybackRate(normalizePlaybackRate(playbackRate), 'high');
+    } catch {
+      if (playbackRate !== 1) setPlaybackRateState(1);
+    }
+  }, [player, playbackRate]);
 
   useEffect(() => {
     if (status.didJustFinish) {
@@ -236,6 +246,11 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     setQueue(nextQueue.length ? nextQueue : [recording]);
     restorePending.current = startAtSeconds === undefined ? recording.id : null;
     startPending.current = typeof startAtSeconds === 'number' && startAtSeconds > 0 ? { id: recording.id, seconds: startAtSeconds } : null;
+    try {
+      player.setPlaybackRate(normalizePlaybackRate(playbackRate), 'high');
+    } catch {
+      setPlaybackRateState(1);
+    }
     player.replace(recording.source);
     if (!startPending.current) player.play();
   };
@@ -280,7 +295,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const addToQueue = (recording: ListenerRecording) => setQueue((current) => current.some((item) => item.id === recording.id) ? current : [...current, recording]);
   const removeFromQueue = (id: string) => setQueue((current) => current.filter((item) => item.id !== id));
   const clearQueue = () => setQueue(activeRecording ? [activeRecording] : []);
-  const setPlaybackRate = (rate: number) => setPlaybackRateState(PLAYBACK_RATES.includes(rate) ? rate : 1);
+  const setPlaybackRate = (rate: number) => setPlaybackRateState(normalizePlaybackRate(rate));
   const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
   const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
   return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;
