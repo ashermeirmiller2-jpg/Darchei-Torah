@@ -5,6 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
+const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
 const { displayRecordingTitle } = require('./recording-title');
@@ -46,8 +47,6 @@ const githubContentsRepository = process.env.GITHUB_CONTENTS_REPOSITORY?.trim() 
 const githubContentsBranch = process.env.GITHUB_CONTENTS_BRANCH?.trim() || 'shivti-content';
 const githubContentsEnabled = Boolean(githubContentsToken);
 const recordingTimeZone = process.env.RECORDING_TIME_ZONE || 'America/New_York';
-const maxImageBytes = 5 * 1024 * 1024;
-const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const sessionDurationSeconds = 8 * 60 * 60;
 const cookieName = 'darchei_torah_admin';
 const driveFolderMimeType = 'application/vnd.google-apps.folder';
@@ -574,7 +573,6 @@ function isAdmin(req) {
 function requireAdmin(req, res, next) { if (!isAdmin(req)) return res.status(401).json({ error: 'Admin authentication required' }); next(); }
 function validId(id) { return /^[A-Za-z0-9_-]{10,200}$/.test(id); }
 function extension(mime) { return mime === 'image/jpeg' ? 'jpg' : mime.slice(6); }
-function validSignature(buffer, mime) { return mime === 'image/png' ? buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : mime === 'image/jpeg' ? buffer.subarray(0, 3).equals(Buffer.from([255,216,255])) : buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP'; }
 async function readMapping() { const bytes = await readStoredFile('covers.json'); return bytes ? JSON.parse(bytes.toString('utf8')) : {}; }
 async function writeMapping(mapping) { await writeStoredFile('covers.json', `${JSON.stringify(mapping, null, 2)}\n`, 'Update Shivti cover mappings'); }
 const defaultContent = {
@@ -944,7 +942,7 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Rabbi ID', code: 'invalid_rabbi_id' });
   if (!req.file) return res.status(400).json({ error: 'An image file is required', code: 'missing_image' });
   if (!allowedMimeTypes.has(req.file.mimetype)) return res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are supported', code: 'unsupported_image_type' });
-  if (!validSignature(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image', code: 'invalid_image' });
+  if (!isValidImage(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image', code: 'invalid_image' });
   try {
     const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]);
     const folder = rootContents.folders.find((item) => item.id === req.params.id);
@@ -1046,7 +1044,7 @@ app.get('/api/recordings/:id/download', async (req, res) => {
 });
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await readStoredFile(`covers/${req.params.id}.${extension(cover.mimeType)}`); if (!bytes) return res.status(404).end(); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch (error) { console.error('cover load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
-app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!validSignature(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove replaced Shivti recording cover'); const ext = extension(file.mimetype); await writeStoredFile(`covers/${req.params.id}.${ext}`, file.buffer, 'Update Shivti recording cover'); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); } catch (error) { console.error('cover save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Shiur cover' }); } });
+app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!isValidImage(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove replaced Shivti recording cover'); const ext = extension(file.mimetype); await writeStoredFile(`covers/${req.params.id}.${ext}`, file.buffer, 'Update Shivti recording cover'); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); } catch (error) { console.error('cover save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Shiur cover' }); } });
 app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove Shivti recording cover'); } res.json({ cover: null, fallback: true }); } catch (error) { console.error('cover removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Shiur cover' }); } });
 app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });

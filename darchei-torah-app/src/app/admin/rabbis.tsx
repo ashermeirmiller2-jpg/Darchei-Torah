@@ -9,6 +9,16 @@ type Rabbi = { id: string; name: string; description: string; biography?: string
 type Recording = { id: string; title: string; rabbiId?: string | null; rabbiName?: string | null; sortOrder?: number; durationSeconds?: number | null };
 const empty = { name: '', description: '', biography: '', featured: false, enabled: true, sortOrder: '0' };
 
+async function readAdminJson<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  if (!text.trim()) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Server returned an invalid response (${response.status})`);
+  }
+}
+
 export default function RabbisAdmin() {
   const session = useAdminSession();
   const [rabbis, setRabbis] = useState<Rabbi[]>([]);
@@ -21,21 +31,27 @@ export default function RabbisAdmin() {
 
   const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
   const load = async () => {
-    const [rabbiResponse, recordingResponse] = await Promise.all([
-      fetch(adminApiUrl('/api/admin/rabbis'), { headers: { Authorization: `Bearer ${session.token}` } }),
-      fetch(adminApiUrl('/api/admin/recordings'), { headers: { Authorization: `Bearer ${session.token}` } }),
-    ]);
-    const rabbiPayload = await rabbiResponse.json() as { rabbis?: Rabbi[] };
-    const recordingPayload = await recordingResponse.json() as { recordings?: Recording[] };
-    setRabbis(rabbiPayload.rabbis || []);
-    setRecordings(recordingPayload.recordings || []);
+    try {
+      const [rabbiResponse, recordingResponse] = await Promise.all([
+        adminFetch(session.token!, '/api/admin/rabbis'),
+        adminFetch(session.token!, '/api/admin/recordings'),
+      ]);
+      const rabbiPayload = await readAdminJson<{ rabbis?: Rabbi[]; error?: string }>(rabbiResponse);
+      const recordingPayload = await readAdminJson<{ recordings?: Recording[]; error?: string }>(recordingResponse);
+      if (!rabbiResponse.ok) throw new Error(rabbiPayload.error || 'Unable to load Rabbis');
+      if (!recordingResponse.ok) throw new Error(recordingPayload.error || 'Unable to load recordings');
+      setRabbis(rabbiPayload.rabbis || []);
+      setRecordings(recordingPayload.recordings || []);
+    } catch (error) {
+      setMessage(error instanceof Error && error.name === 'AbortError' ? 'Loading Rabbis timed out. Please try again.' : error instanceof Error ? error.message : 'Unable to load Rabbis');
+    }
   };
   useEffect(() => { if (session.token) void load(); }, [session.token]);
-  if (!session.token) return <AdminLogin onLogin={session.setToken} />;
 
   const editingRabbi = rabbis.find((rabbi) => rabbi.id === editing);
   const assigned = useMemo(() => recordings.filter((recording) => recording.rabbiId === editing).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.title.localeCompare(b.title)), [editing, recordings]);
   const available = useMemo(() => recordings.filter((recording) => recording.rabbiId !== editing), [editing, recordings]);
+  if (!session.token) return <AdminLogin onLogin={session.setToken} />;
   const set = (key: keyof typeof empty, value: string | boolean) => setForm((current) => ({ ...current, [key]: value }));
   const edit = (rabbi: Rabbi) => { setEditing(rabbi.id); setForm({ name: rabbi.name, description: rabbi.description, biography: rabbi.biography || '', featured: rabbi.featured, enabled: rabbi.enabled, sortOrder: String(rabbi.sortOrder) }); setPhoto(null); setMessage(null); };
   const save = async () => {
@@ -45,14 +61,26 @@ export default function RabbisAdmin() {
     try {
       const body = { ...form, sortOrder: Number(form.sortOrder) };
       const response = await adminFetch(session.token!, editing ? `/api/admin/rabbis/${editing}` : '/api/admin/rabbis', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const payload = await response.json() as { rabbi?: Rabbi; error?: string };
+      const payload = await readAdminJson<{ rabbi?: Rabbi; error?: string }>(response);
       if (!response.ok || !payload.rabbi) return setMessage(payload.error || 'Unable to save Rabbi');
+      const savedRabbi = payload.rabbi;
+      setRabbis((current) => current.some((rabbi) => rabbi.id === savedRabbi.id)
+        ? current.map((rabbi) => rabbi.id === savedRabbi.id ? savedRabbi : rabbi)
+        : [...current, savedRabbi]);
       if (photo) {
+        setEditing(savedRabbi.id);
         const data = new FormData();
         data.append('image', photo.file || { uri: photo.uri, name: photo.name || 'rabbi-cover.jpg', type: photo.type } as unknown as Blob);
-        const photoResponse = await adminFetch(session.token!, `/api/admin/rabbis/${payload.rabbi.id}/photo`, { method: 'POST', body: data });
-        const photoPayload = await photoResponse.json() as { error?: string; code?: string };
-        if (!photoResponse.ok) return setMessage(`Rabbi saved, but the cover could not be uploaded: ${photoPayload.error || 'Upload failed'}${photoPayload.code ? ` (${photoPayload.code})` : ''}`);
+        let photoResponse: Response;
+        let photoPayload: { error?: string; code?: string };
+        try {
+          photoResponse = await adminFetch(session.token!, `/api/admin/rabbis/${savedRabbi.id}/photo`, { method: 'POST', body: data });
+          photoPayload = await readAdminJson<{ error?: string; code?: string }>(photoResponse);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : 'Upload request failed';
+          return setMessage(`Rabbi details saved, but the cover upload failed: ${detail}. Retry Save changes to upload the cover.`);
+        }
+        if (!photoResponse.ok) return setMessage(`Rabbi details saved, but the cover upload failed: ${photoPayload.error || 'Upload failed'}${photoPayload.code ? ` (${photoPayload.code})` : ''}. Retry Save changes to upload the cover.`);
       }
       setForm(empty); setEditing(null); setPhoto(null); setMessage('Rabbi saved'); void load();
     } catch (error) {
