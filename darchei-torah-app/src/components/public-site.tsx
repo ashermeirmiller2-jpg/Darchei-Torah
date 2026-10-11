@@ -37,8 +37,28 @@ type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?:
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
   const coverStyle = StyleSheet.flatten([styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile]);
-  const artworkUrl = recording.coverUrl || recording.rabbiPhotoUrl;
-  return artworkUrl ? <Image contentFit="cover" source={{ uri: apiUrl(artworkUrl) }} style={coverStyle} /> : <View style={StyleSheet.flatten([coverStyle, styles.coverFallback])}><Image source={neutralCover} style={styles.coverLogo} /><Text style={styles.coverCaption}>Audio recording</Text></View>;
+  const artworkUrls = [recording.coverUrl, recording.rabbiPhotoUrl].filter((url, index, values): url is string => Boolean(url) && values.indexOf(url) === index);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const artworkUrl = artworkUrls.find((url) => url !== failedUrl);
+  const imageSource = artworkUrl ? { uri: artworkUrl.startsWith('http://') || artworkUrl.startsWith('https://') ? artworkUrl : apiUrl(artworkUrl) } : null;
+  if (!imageSource) return <BrandedCover style={coverStyle} />;
+  return (
+    <View style={coverStyle}>
+      <View style={styles.coverLoading} />
+      <Image
+        cachePolicy="memory-disk"
+        contentFit="cover"
+        onError={() => setFailedUrl(artworkUrl || null)}
+        source={imageSource}
+        style={styles.coverImage}
+        transition={150}
+      />
+    </View>
+  );
+}
+
+function BrandedCover({ style }: { style: object }) {
+  return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={neutralCover} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
 function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
@@ -601,9 +621,11 @@ const styles = StyleSheet.create({
   featuredPlay: { alignSelf: 'flex-start', backgroundColor: '#142950', borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   featuredPlayText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: '#dfeaf7', height: 154, width: 154 },
+  cover: { backgroundColor: '#dfeaf7', borderRadius: 14, height: 154, overflow: 'hidden', width: 154 },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
+  coverImage: { ...StyleSheet.absoluteFill },
+  coverLoading: { ...StyleSheet.absoluteFill, backgroundColor: '#dfeaf7' },
   coverFallback: { alignItems: 'center', backgroundColor: '#edf5ff', justifyContent: 'center' },
   coverLogo: { height: 52, width: 52 },
   coverMark: { color: '#2d6cdf', fontFamily: 'serif', fontSize: 44, fontWeight: '700' },
