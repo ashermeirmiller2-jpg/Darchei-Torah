@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
+import { notifyOpeningReady } from '@/components/shivti-opening';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
@@ -395,7 +396,7 @@ export function PublicHome() {
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
-  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home?summary=1').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => setLoading(false)); }, [folderId]);
+  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home?summary=1').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => { setLoading(false); notifyOpeningReady(); }); }, [folderId]);
   const router = useRouter();
   const loadRemainingHome = () => {
     if (fullHomeRequested.current) return;
