@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const {
   categoryPathLabel,
   deleteCategoryAndPromoteChildren,
+  findCategoryForFolderPath,
   getDescendantCategoryIds,
   normalizeCategoryCalendarSettings,
   updateCategory,
@@ -16,6 +17,13 @@ const categories = [
 ];
 
 assert.equal(categoryPathLabel(categories, 'bishul'), 'Halacha / Shabbos / Hilchos Bishul');
+assert.equal(findCategoryForFolderPath([
+  { id: 'parent-category', name: 'Parent', folderIds: ['parent-folder'] },
+  { id: 'nested-category', name: 'Nested', folderIds: ['nested-folder'] },
+], [{ id: 'parent-folder' }, { id: 'nested-folder' }]).id, 'nested-category');
+assert.equal(findCategoryForFolderPath([
+  { id: 'parent-category', name: 'Parent', folderIds: ['parent-folder'] },
+], [{ id: 'sibling-folder' }]), null);
 assert.deepEqual([...getDescendantCategoryIds(categories, 'shabbos')].sort(), ['bishul', 'shabbos']);
 assert.throws(() => validateCategoryParent(categories, 'halacha', 'bishul'), /descendants/);
 assert.throws(() => validateCategoryParent(categories, 'parsha', 'missing'), /not found/);

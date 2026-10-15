@@ -3,9 +3,11 @@ const {
   getDateAwareFeaturedRecordings,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
+  getWeeklyParshaSourceCategoryId,
   hasParshaTitleMatch,
   initializeHomeCalendar,
   isRecordingNearCalendarDate,
+  titleDateParts,
 } = require('./home-calendar');
 
 async function run() {
@@ -22,6 +24,13 @@ async function run() {
     assert.equal(isRecordingNearCalendarDate({ recordingDate: date }, now, timeZone), false, `${date} is outside window`);
   }
   assert.equal(isRecordingNearCalendarDate({ name: 'No date or structured date.mp3' }, now, timeZone), false);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 15' }, now, timeZone, 5, true), true);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur 10/10' }, now, timeZone, 5, true), true);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 9' }, now, timeZone, 5, true), false);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 16' }, now, timeZone, 5, true), false);
+  assert.equal(titleDateParts({ title: 'Shiur 2026-10-15' }, now, timeZone).date, '2026-10-15');
+  const newYear = new Date('2027-01-02T16:00:00.000Z');
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Dec 31' }, newYear, timeZone, 5, true), true);
   assert.equal(isRecordingNearCalendarDate({ hebrewDate: { day: 4, month: 8, year: 5780 } }, now, timeZone), true);
   assert.equal(isRecordingNearCalendarDate({ hebrewDate: '4 Cheshvan 5780' }, now, timeZone), true);
   assert.equal(isRecordingNearCalendarDate({ hebrewDate: { day: 15, month: 8, year: 5780 } }, now, timeZone), false);
@@ -55,6 +64,9 @@ async function run() {
   ], ['Noach']);
   assert.deepEqual(parshaRecordings.map((recording) => recording.id), ['title-match', 'structured-match', 'duplicate']);
   assert.equal(new Set(parshaRecordings.map((recording) => recording.id)).size, parshaRecordings.length);
+  assert.equal(getWeeklyParshaSourceCategoryId([{ id: 'shmuzin', name: 'Shmuzin' }], {}).toString(), 'shmuzin');
+  assert.equal(getWeeklyParshaSourceCategoryId([{ id: 'other', name: 'Other' }], {}), null);
+  assert.equal(getWeeklyParshaSourceCategoryId([{ id: 'configured', name: 'Other' }], { weeklyParshaCategoryId: 'configured' }), 'configured');
   console.log('featured calendar and weekly Parsha tests passed');
 }
 

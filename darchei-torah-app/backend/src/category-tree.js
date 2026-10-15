@@ -59,6 +59,18 @@ function categoryPathLabel(categories, categoryId) {
   return getCategoryPath(categories, categoryId).map((category) => category.name).join(' / ');
 }
 
+function findCategoryForFolderPath(categories, folderPath = [], explicitCategoryId = null) {
+  if (explicitCategoryId) return categories.find((category) => category.id === explicitCategoryId) || null;
+  const categoryByFolderId = new Map(
+    categories.flatMap((category) => (Array.isArray(category.folderIds) ? category.folderIds : []).map((folderId) => [folderId, category])),
+  );
+  for (const folder of [...folderPath].reverse()) {
+    const category = categoryByFolderId.get(folder?.id);
+    if (category) return category;
+  }
+  return null;
+}
+
 function normalizeCategoryCalendarSettings(input, current = {}, defaultTimeZone = 'America/New_York') {
   const date = Object.prototype.hasOwnProperty.call(input, 'calendarDate') ? input.calendarDate : current.calendarDate;
   const time = Object.prototype.hasOwnProperty.call(input, 'calendarTime') ? input.calendarTime : current.calendarTime;
@@ -109,6 +121,7 @@ function deleteCategoryAndPromoteChildren(content, categoryId) {
 
 module.exports = {
   categoryPathLabel,
+  findCategoryForFolderPath,
   categoryValidationError,
   compareCategories,
   deleteCategoryAndPromoteChildren,

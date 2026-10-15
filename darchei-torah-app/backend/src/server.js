@@ -6,8 +6,8 @@ const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
-const { categoryValidationError, compareCategories, deleteCategoryAndPromoteChildren, getCategoryPath, getDescendantCategoryIds, normalizeCategoryCalendarSettings, updateCategory, validateCategoryParent } = require('./category-tree');
-const { getDateAwareFeaturedRecordings, getRecordingsForThisWeekParsha, getThisWeekParsha, initializeHomeCalendar } = require('./home-calendar');
+const { categoryValidationError, compareCategories, deleteCategoryAndPromoteChildren, findCategoryForFolderPath, getCategoryPath, getDescendantCategoryIds, normalizeCategoryCalendarSettings, updateCategory, validateCategoryParent } = require('./category-tree');
+const { getDateAwareFeaturedRecordings, getRecordingsForThisWeekParsha, getThisWeekParsha, getWeeklyParshaSourceCategoryId, initializeHomeCalendar } = require('./home-calendar');
 const { matchesRecordingSearch } = require('./library-rules');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
@@ -417,7 +417,7 @@ async function listDriveContents(parentId, diagnostics = null) {
 
 async function listRecordings() {
   const discovery = await getRecordingDiscovery();
-  return discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder }));
+  return discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
 }
 
 async function listRecordingEntries(parentId, ownerFolder = null, visited = new Set(), initialContents = null, folderPath = [], diagnostics = null) {
@@ -725,7 +725,6 @@ function recordingMetadata(content, file) {
 function buildHome(content, files, covers, folders = []) {
   const rabbis = mergeRabbis(content, folders).filter((rabbi) => rabbi.enabled !== false);
   const rabbiById = new Map(rabbis.map((rabbi) => [rabbi.id, rabbi]));
-  const categoryByFolderId = new Map(content.categories.flatMap((category) => (Array.isArray(category.folderIds) ? category.folderIds : []).map((folderId) => [folderId, category])));
   const recordings = files.map((file) => {
     const saved = content.recordings[file.id] || {};
     const folderContext = file._folderContext || null;
@@ -737,11 +736,10 @@ function buildHome(content, files, covers, folders = []) {
       || (inferredRabbi ? rabbiById.get(inferredRabbi.id) : null)
       || (folders.length === 1 ? folders[0] : null)
       || folderContext;
-    const matchedCategory = saved.categoryId
-      ? content.categories.find((category) => category.id === saved.categoryId)
-      : [folderContext?.id, ...(Array.isArray(file._folderPath) ? file._folderPath.map((folder) => folder.id) : [])]
-        .map((folderId) => categoryByFolderId.get(folderId))
-        .find(Boolean);
+    const matchedCategory = findCategoryForFolderPath(content.categories, [
+      ...(Array.isArray(file._folderPath) ? file._folderPath : []),
+      ...(folderContext ? [folderContext] : []),
+    ], saved.categoryId);
     return {
       ...recording,
       rabbiName: recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null,
@@ -763,10 +761,12 @@ function buildHome(content, files, covers, folders = []) {
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
-  const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone);
-  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone);
+  const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone, true);
+  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone, true);
   const thisWeekParsha = getThisWeekParsha(new Date(), recordingTimeZone, hebcalIsrael);
-  const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings, thisWeekParsha);
+  const weeklyCategoryId = getWeeklyParshaSourceCategoryId(content.categories, content.settings);
+  const weeklyCategoryIds = weeklyCategoryId ? getDescendantCategoryIds(content.categories, weeklyCategoryId) : new Set();
+  const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId)), thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
   return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
@@ -900,6 +900,18 @@ app.get('/api/home/calendar', async (_req, res) => {
 });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false && !category.parentId).sort(compareCategories).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/categories/:id', async (req, res) => { try { const [content, covers, files] = await Promise.all([readContent(), readMapping(), listRecordings()]); const category = content.categories.find((item) => item.id === req.params.id && item.enabled !== false); if (!category) return res.status(404).json({ error: 'Category not found' }); const home = buildHome(content, files, covers); const descendantIds = getDescendantCategoryIds(content.categories, category.id); const subcategories = content.categories.filter((item) => item.enabled !== false && item.parentId === category.id).sort(compareCategories).map(publicCategory); const recordings = home.recordings.filter((recording) => descendantIds.has(recording.categoryId)); res.json({ category: publicCategory(category), subcategories, recordings }); } catch (error) { console.error('category load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load category' }); } });
+app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
+  if (req.query.parentId && !validId(String(req.query.parentId))) return res.status(400).json({ error: 'Invalid folder ID' });
+  try {
+    const parentId = String(req.query.parentId || folderId);
+    const parent = await assertFolderUnderRoot(parentId);
+    const contents = await listDriveContents(parentId);
+    res.json({ folder: parent, folders: contents.folders.map((child) => publicFolder(child, parentId)) });
+  } catch (error) {
+    console.error('admin drive folders failed', safeErrorCode(error));
+    res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to browse Drive folders', code: safeErrorCode(error) });
+  }
+});
 app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
 app.get('/api/rabbis/:id', async (req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const rabbis = mergeRabbis(content, discovery.rootContents.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const files = discovery.entries.filter((entry) => entry.folder?.id === rabbi.id).map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)).sort(newestRecordingFirst)}); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
 app.get('/api/time-frame', async (req, res) => { const targetMinutes = Number(req.query.minutes); const requestedDate = String(req.query.date || '').trim(); if (!Number.isInteger(targetMinutes) || targetMinutes < 5 || targetMinutes > 120) return res.status(400).json({ error: 'Minutes must be an integer between 5 and 120' }); if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) return res.status(400).json({ error: 'Date must use YYYY-MM-DD' }); try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const allRecordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings; const dateRecordings = requestedDate ? allRecordings.filter((recording) => recording.recordingDate === requestedDate) : allRecordings; const durationPendingCount = dateRecordings.filter((recording) => !Number.isFinite(Number(recording.durationSeconds)) || Number(recording.durationSeconds) <= 0).length; const recordings = findTimeFrameRecordings(dateRecordings, targetMinutes); res.json({ targetMinutes, requestedDate: requestedDate || null, toleranceMinutes: timeFrameToleranceMinutes(targetMinutes), recordings, scannedRecordingCount: dateRecordings.length, durationPendingCount, complete: durationPendingCount === 0 }); } catch (error) { console.error('time frame failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to find recordings for this time frame' }); } });

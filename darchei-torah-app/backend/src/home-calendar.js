@@ -88,6 +88,57 @@ function recordingEnglishDate(recording, timeZone) {
   return null;
 }
 
+function titleDateParts(recording, now, timeZone) {
+  const source = [recording.title, recording.name, recording.recordedDateLabel]
+    .filter((value) => typeof value === 'string')
+    .join(' ');
+  const localToday = localDateParts(now, timeZone);
+  const currentYear = localToday.year;
+  const todayTime = Date.UTC(localToday.year, localToday.month - 1, localToday.day, 12);
+  const monthNames = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+    may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11,
+    dec: 12, december: 12,
+  };
+  const candidates = [];
+  const add = (year, month, day) => {
+    const value = new Date(Date.UTC(year, month - 1, day, 12));
+    if (value.getUTCFullYear() === year && value.getUTCMonth() + 1 === month && value.getUTCDate() === day) {
+      candidates.push({ date: dateString({ year, month, day }), time: value.getTime() });
+    }
+  };
+  const addYearless = (month, day) => {
+    const valid = [currentYear - 1, currentYear, currentYear + 1]
+      .map((year) => {
+        const date = new Date(Date.UTC(year, month - 1, day, 12));
+        return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day
+          ? { date: dateString({ year, month, day }), time: date.getTime() }
+          : null;
+      })
+      .filter(Boolean)
+      .sort((left, right) => Math.abs(left.time - todayTime) - Math.abs(right.time - todayTime));
+    if (valid.length) candidates.push(valid[0]);
+  };
+  for (const match of source.matchAll(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/g)) {
+    add(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+  for (const match of source.matchAll(/\b(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2}|\d{4}))?\b/g)) {
+    if (match[3]) add(match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]), Number(match[1]), Number(match[2]));
+    else addYearless(Number(match[1]), Number(match[2]));
+  }
+  const monthPattern = Object.keys(monthNames).join('|');
+  for (const match of source.matchAll(new RegExp(`\\b(${monthPattern})\\s+(\\d{1,2})(?:,?\\s+(\\d{2}|\\d{4}))?\\b`, 'gi'))) {
+    if (match[3]) add(match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]), monthNames[match[1].toLowerCase()], Number(match[2]));
+    else addYearless(monthNames[match[1].toLowerCase()], Number(match[2]));
+  }
+  for (const match of source.matchAll(new RegExp(`\\b(\\d{1,2})\\s+(${monthPattern})(?:,?\\s+(\\d{2}|\\d{4}))?\\b`, 'gi'))) {
+    if (match[3]) add(match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]), monthNames[match[2].toLowerCase()], Number(match[1]));
+    else addYearless(monthNames[match[2].toLowerCase()], Number(match[1]));
+  }
+  return candidates.length ? candidates[0] : null;
+}
+
 function hebrewDateWithinWindow(recording, currentHebrewDate, days, timeZone) {
   const sourceDate = toHebrewDate(recording.hebrewDate, timeZone, currentHebrewDate.getFullYear())
     || (recording.recordingDate && dateOnlyToUtc(recording.recordingDate)
@@ -107,10 +158,16 @@ function hebrewDateWithinWindow(recording, currentHebrewDate, days, timeZone) {
   return false;
 }
 
-function isRecordingNearCalendarDate(recording, now = new Date(), timeZone = defaultTimeZone, days = 5) {
+function isRecordingNearCalendarDate(recording, now = new Date(), timeZone = defaultTimeZone, days = 5, titleOnly = false) {
   if (!hebcal) throw new Error('Hebrew calendar is not initialized');
   const today = dateString(localDateParts(now, timeZone));
   const todayUtc = dateOnlyToUtc(today);
+  const titleDate = titleDateParts(recording, now, timeZone);
+  if (titleDate) {
+    const diff = Math.round((titleDate.time - todayUtc.getTime()) / 86_400_000);
+    return diff <= 0 && diff >= -days;
+  }
+  if (titleOnly) return false;
   const recordingDate = recordingEnglishDate(recording, timeZone);
   if (recordingDate) {
     const diff = Math.round((dateOnlyToUtc(recordingDate).getTime() - todayUtc.getTime()) / 86_400_000);
@@ -219,13 +276,17 @@ function hasParshaTitleMatch(recording, expectedParshiot) {
   });
 }
 
-function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
+function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone, titleOnly = false) {
   const adminFeatured = new Set(adminFeaturedIds || []);
   const result = new Map();
   for (const recording of recordings) {
-    if (adminFeatured.has(recording.id) || isRecordingNearCalendarDate(recording, now, timeZone, 5)) result.set(recording.id, recording);
+    if (adminFeatured.has(recording.id) || isRecordingNearCalendarDate(recording, now, timeZone, 5, titleOnly)) result.set(recording.id, recording);
   }
-  return [...result.values()].sort((left, right) => Date.parse(right.recordedAt || '') - Date.parse(left.recordedAt || '') || String(left.title || '').localeCompare(String(right.title || '')));
+  return [...result.values()].sort((left, right) => {
+    const rightDate = titleDateParts(right, now, timeZone)?.time || Date.parse(right.recordedAt || '') || 0;
+    const leftDate = titleDateParts(left, now, timeZone)?.time || Date.parse(left.recordedAt || '') || 0;
+    return rightDate - leftDate || String(left.title || '').localeCompare(String(right.title || ''));
+  });
 }
 
 function getRecordingsForThisWeekParsha(recordings, parshiot) {
@@ -237,6 +298,12 @@ function getRecordingsForThisWeekParsha(recordings, parshiot) {
   return [...unique.values()];
 }
 
+function getWeeklyParshaSourceCategoryId(categories, settings = {}) {
+  const configured = String(settings.weeklyParshaCategoryId || '').trim();
+  if (configured && categories.some((category) => category.id === configured)) return configured;
+  return categories.find((category) => String(category.name || '').trim().toLowerCase() === 'shmuzin')?.id || null;
+}
+
 module.exports = {
   getDateAwareFeaturedRecordings,
   getRecordingsForThisWeekParsha,
@@ -244,4 +311,6 @@ module.exports = {
   hasParshaTitleMatch,
   initializeHomeCalendar,
   isRecordingNearCalendarDate,
+  getWeeklyParshaSourceCategoryId,
+  titleDateParts,
 };

@@ -6,6 +6,7 @@ import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from
 type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; parentId?: string | null; folderIds?: string[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type Recording = { id: string; title: string; categoryId: string | null };
 type Rabbi = { id: string; name: string };
+type DriveFolder = { id: string; name: string; parentId: string | null };
 const empty = { name: '', description: '', enabled: true, sortOrder: '0', parentId: '', calendarDate: '', calendarTime: '', timeZone: '' };
 
 export default function CategoriesAdmin() {
@@ -18,14 +19,21 @@ export default function CategoriesAdmin() {
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [defaultTimeZone, setDefaultTimeZone] = useState('America/New_York');
+  const [driveFolders, setDriveFolders] = useState<DriveFolder[]>([]);
+  const [driveFolder, setDriveFolder] = useState<DriveFolder | null>(null);
+  const [drivePath, setDrivePath] = useState<DriveFolder[]>([]);
+  const [selectedFolderCategory, setSelectedFolderCategory] = useState<string | null>(null);
+  const [weeklyParshaCategoryId, setWeeklyParshaCategoryId] = useState<string | null>(null);
 
   const auth = { Authorization: `Bearer ${session.token}` };
   const headers = { ...auth, 'Content-Type': 'application/json' };
   const load = async () => {
-    const [categoryResponse, recordingResponse, rabbisResponse] = await Promise.all([
+    const [categoryResponse, recordingResponse, rabbisResponse, driveResponse, contentResponse] = await Promise.all([
       fetch(adminApiUrl('/api/admin/categories'), { headers: auth }),
       fetch(adminApiUrl('/api/admin/recordings'), { headers: auth }),
       fetch(adminApiUrl('/api/admin/rabbis'), { headers: auth }),
+      fetch(adminApiUrl('/api/admin/drive/folders'), { headers: auth }),
+      fetch(adminApiUrl('/api/admin/content'), { headers: auth }),
     ]);
     const categoryPayload = await categoryResponse.json() as { categories?: Category[]; defaultTimeZone?: string };
     const recordingPayload = await recordingResponse.json() as { recordings?: Recording[] };
@@ -34,6 +42,13 @@ export default function CategoriesAdmin() {
     setDefaultTimeZone(categoryPayload.defaultTimeZone || 'America/New_York');
     setRecordings(recordingPayload.recordings || []);
     setRabbis(rabbisPayload.rabbis || []);
+    const drivePayload = await driveResponse.json() as { folder?: DriveFolder; folders?: DriveFolder[] };
+    setDriveFolder(drivePayload.folder || null);
+    setDriveFolders(drivePayload.folders || []);
+    setDrivePath(drivePayload.folder ? [drivePayload.folder] : []);
+    setSelectedFolderCategory((current) => current || categoryPayload.categories?.[0]?.id || null);
+    const contentPayload = await contentResponse.json() as { content?: { settings?: { weeklyParshaCategoryId?: string | null } } };
+    setWeeklyParshaCategoryId(contentPayload.content?.settings?.weeklyParshaCategoryId || categoryPayload.categories?.find((category) => category.name.toLowerCase() === 'shmuzin')?.id || null);
   };
   useEffect(() => { if (session.token) void load(); }, [session.token]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
@@ -83,6 +98,42 @@ export default function CategoriesAdmin() {
     setMessage(response.ok ? 'Rabbi folder assignment saved' : 'Unable to assign Rabbi folder');
     if (response.ok) void load();
   };
+  const openDriveFolder = async (folder: DriveFolder) => {
+    try {
+      const response = await fetch(adminApiUrl(`/api/admin/drive/folders?parentId=${encodeURIComponent(folder.id)}`), { headers: auth });
+      const payload = await response.json() as { folder?: DriveFolder; folders?: DriveFolder[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to browse Drive folder');
+      setDriveFolder(payload.folder || folder);
+      setDriveFolders(payload.folders || []);
+      setDrivePath((current) => [...current, payload.folder || folder]);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to browse Drive folder');
+    }
+  };
+  const openDrivePath = async (index: number) => {
+    const target = drivePath[index];
+    if (!target) return;
+    try {
+      const response = await fetch(adminApiUrl(`/api/admin/drive/folders?parentId=${encodeURIComponent(target.id)}`), { headers: auth });
+      const payload = await response.json() as { folder?: DriveFolder; folders?: DriveFolder[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to browse Drive folder');
+      setDriveFolder(payload.folder || target);
+      setDriveFolders(payload.folders || []);
+      setDrivePath(drivePath.slice(0, index + 1));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to browse Drive folder');
+    }
+  };
+  const saveWeeklyParshaSource = async (categoryId: string | null) => {
+    if (!session.token) return;
+    const response = await adminFetch(session.token, '/api/admin/content', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ settings: { weeklyParshaCategoryId: categoryId } }),
+    });
+    setMessage(response.ok ? 'Weekly Parsha source saved' : 'Unable to save Weekly Parsha source');
+    if (response.ok) setWeeklyParshaCategoryId(categoryId);
+  };
   const categoryPath = (category: Category) => {
     const names = [category.name];
     const visited = new Set([category.id]);
@@ -109,6 +160,36 @@ export default function CategoriesAdmin() {
   };
 
   return <AdminShell token={session.token} title="Category Management">
+    <View style={styles.panel}>
+      <Text style={styles.panelTitle}>Weekly Parsha source</Text>
+      <Text style={styles.muted}>Only recordings assigned to this category and its nested descendants are eligible for Explore This Week’s Parsha.</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
+        <Pressable onPress={() => void saveWeeklyParshaSource(null)} style={[styles.button, !weeklyParshaCategoryId && styles.selected]}><Text style={styles.buttonText}>No source</Text></Pressable>
+        {categories.map((category) => <Pressable key={category.id} onPress={() => void saveWeeklyParshaSource(category.id)} style={[styles.button, weeklyParshaCategoryId === category.id && styles.selected]}><Text style={styles.buttonText}>{categoryPath(category)}</Text></Pressable>)}
+      </ScrollView>
+    </View>
+    <View style={styles.panel}>
+      <Text style={styles.panelTitle}>Assign nested Google Drive folders</Text>
+      <Text style={styles.muted}>Browse the real Recordings hierarchy lazily, select any category, and assign folders without moving Drive files.</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
+        {categories.map((category) => <Pressable key={category.id} onPress={() => setSelectedFolderCategory(category.id)} style={[styles.button, selectedFolderCategory === category.id && styles.selected]}><Text style={styles.buttonText}>{categoryPath(category)}</Text></Pressable>)}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
+        {drivePath.map((folder, index) => <Pressable key={folder.id} onPress={() => void openDrivePath(index)}><Text style={styles.action}>{folder.name}{index < drivePath.length - 1 ? ' /' : ''}</Text></Pressable>)}
+      </ScrollView>
+      {driveFolder && <Text style={styles.label}>Inside {driveFolder.name}</Text>}
+      {!driveFolders.length && <Text style={styles.muted}>No child folders found here.</Text>}
+      {driveFolders.map((folder) => {
+        const category = categories.find((item) => item.id === selectedFolderCategory);
+        const assigned = Boolean(category?.folderIds?.includes(folder.id));
+        return <View key={folder.id} style={styles.row}>
+          <View style={styles.copy}><Text style={styles.rowTitle}>{folder.name}</Text><Text style={styles.rowMeta}>{assigned ? 'Assigned to selected category' : 'Not assigned'}</Text></View>
+          <Pressable disabled={!category} onPress={() => category && void toggleFolder(category, folder.id)}><Text style={assigned ? styles.clear : styles.action}>{assigned ? 'Remove' : 'Assign'}</Text></Pressable>
+          <Pressable onPress={() => void openDriveFolder(folder)}><Text style={styles.action}>Open</Text></Pressable>
+        </View>;
+      })}
+      {message && <Text style={styles.message}>{message}</Text>}
+    </View>
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{editing ? 'Edit category' : 'Add category'}</Text>
       <TextInput onChangeText={(name) => setForm((current) => ({ ...current, name }))} placeholder="Category name" placeholderTextColor="#69717B" style={styles.input} value={form.name} />

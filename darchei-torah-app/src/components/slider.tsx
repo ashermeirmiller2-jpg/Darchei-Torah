@@ -16,6 +16,7 @@ type SliderProps = {
   thumbStyle?: object;
   labelStyle?: object;
   valueStyle?: object;
+  accessibilityLabel?: string;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -38,6 +39,7 @@ export function RangeSlider({
   thumbStyle,
   labelStyle,
   valueStyle,
+  accessibilityLabel,
 }: SliderProps) {
   const [trackWidth, setTrackWidth] = useState(0);
   const trackRef = useRef<View | null>(null);
@@ -79,6 +81,9 @@ export function RangeSlider({
       )}
 
       <View
+        accessible
+        accessibilityLabel={accessibilityLabel || label}
+        accessibilityRole="adjustable"
         ref={trackRef}
         onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
         onMoveShouldSetResponder={() => !disabled}
