@@ -3,10 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 
 import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
-type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; folderIds?: string[] };
+type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; parentId?: string | null; folderIds?: string[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type Recording = { id: string; title: string; categoryId: string | null };
 type Rabbi = { id: string; name: string };
-const empty = { name: '', description: '', enabled: true, sortOrder: '0' };
+const empty = { name: '', description: '', enabled: true, sortOrder: '0', parentId: '', calendarDate: '', calendarTime: '', timeZone: '' };
 
 export default function CategoriesAdmin() {
   const session = useAdminSession();
@@ -17,6 +17,7 @@ export default function CategoriesAdmin() {
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [defaultTimeZone, setDefaultTimeZone] = useState('America/New_York');
 
   const auth = { Authorization: `Bearer ${session.token}` };
   const headers = { ...auth, 'Content-Type': 'application/json' };
@@ -26,10 +27,11 @@ export default function CategoriesAdmin() {
       fetch(adminApiUrl('/api/admin/recordings'), { headers: auth }),
       fetch(adminApiUrl('/api/admin/rabbis'), { headers: auth }),
     ]);
-    const categoryPayload = await categoryResponse.json() as { categories?: Category[] };
+    const categoryPayload = await categoryResponse.json() as { categories?: Category[]; defaultTimeZone?: string };
     const recordingPayload = await recordingResponse.json() as { recordings?: Recording[] };
     const rabbisPayload = await rabbisResponse.json() as { rabbis?: Rabbi[] };
     setCategories(categoryPayload.categories || []);
+    setDefaultTimeZone(categoryPayload.defaultTimeZone || 'America/New_York');
     setRecordings(recordingPayload.recordings || []);
     setRabbis(rabbisPayload.rabbis || []);
   };
@@ -43,7 +45,7 @@ export default function CategoriesAdmin() {
       const response = await adminFetch(session.token, editing ? `/api/admin/categories/${editing}` : '/api/admin/categories', {
         method: editing ? 'PATCH' : 'POST',
         headers,
-        body: JSON.stringify({ ...form, sortOrder: Number(form.sortOrder) }),
+        body: JSON.stringify({ ...form, parentId: form.parentId || null, calendarDate: form.calendarDate || null, calendarTime: form.calendarTime || null, timeZone: form.timeZone || defaultTimeZone, sortOrder: Number(form.sortOrder) }),
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error || 'Unable to save category');
@@ -57,7 +59,7 @@ export default function CategoriesAdmin() {
   };
   const edit = (category: Category) => {
     setEditing(category.id);
-    setForm({ name: category.name, description: category.description, enabled: category.enabled, sortOrder: String(category.sortOrder) });
+    setForm({ name: category.name, description: category.description, enabled: category.enabled, sortOrder: String(category.sortOrder), parentId: category.parentId || '', calendarDate: category.calendarDate || '', calendarTime: category.calendarTime || '', timeZone: category.timeZone || defaultTimeZone });
   };
   const remove = async (id: string) => {
     const response = await fetch(adminApiUrl(`/api/admin/categories/${id}`), { method: 'DELETE', headers });
@@ -81,6 +83,30 @@ export default function CategoriesAdmin() {
     setMessage(response.ok ? 'Rabbi folder assignment saved' : 'Unable to assign Rabbi folder');
     if (response.ok) void load();
   };
+  const categoryPath = (category: Category) => {
+    const names = [category.name];
+    const visited = new Set([category.id]);
+    let parentId = category.parentId;
+    while (parentId && !visited.has(parentId)) {
+      visited.add(parentId);
+      const parent = categories.find((item) => item.id === parentId);
+      if (!parent) break;
+      names.unshift(parent.name);
+      parentId = parent.parentId || null;
+    }
+    return names.join(' / ');
+  };
+  const categoryDepth = (category: Category) => categoryPath(category).split(' / ').length - 1;
+  const isDescendantOf = (candidateId: string, ancestorId: string) => {
+    let candidate = categories.find((item) => item.id === candidateId);
+    const visited = new Set<string>();
+    while (candidate?.parentId && !visited.has(candidate.parentId)) {
+      if (candidate.parentId === ancestorId) return true;
+      visited.add(candidate.parentId);
+      candidate = categories.find((item) => item.id === candidate?.parentId);
+    }
+    return false;
+  };
 
   return <AdminShell token={session.token} title="Category Management">
     <View style={styles.panel}>
@@ -88,6 +114,15 @@ export default function CategoriesAdmin() {
       <TextInput onChangeText={(name) => setForm((current) => ({ ...current, name }))} placeholder="Category name" placeholderTextColor="#69717B" style={styles.input} value={form.name} />
       <TextInput multiline onChangeText={(description) => setForm((current) => ({ ...current, description }))} placeholder="Description" placeholderTextColor="#69717B" style={[styles.input, styles.textarea]} value={form.description} />
       <TextInput keyboardType="numeric" onChangeText={(sortOrder) => setForm((current) => ({ ...current, sortOrder }))} placeholder="Sort order" placeholderTextColor="#69717B" style={styles.input} value={form.sortOrder} />
+      <Text style={styles.label}>Parent category</Text>
+      <View style={styles.parentChoices}>
+        <Pressable onPress={() => setForm((current) => ({ ...current, parentId: '' }))} style={[styles.button, !form.parentId && styles.selected]}><Text style={styles.buttonText}>Top level</Text></Pressable>
+        {categories.filter((category) => category.id !== editing && !(editing && isDescendantOf(category.id, editing))).map((category) => <Pressable key={category.id} onPress={() => setForm((current) => ({ ...current, parentId: category.id }))} style={[styles.button, form.parentId === category.id && styles.selected]}><Text style={styles.buttonText}>{categoryPath(category)}</Text></Pressable>)}
+      </View>
+      <Text style={styles.label}>Category date and time</Text>
+      <TextInput onChangeText={(calendarDate) => setForm((current) => ({ ...current, calendarDate }))} placeholder="YYYY-MM-DD (optional)" placeholderTextColor="#69717B" style={styles.input} value={form.calendarDate} />
+      <TextInput onChangeText={(calendarTime) => setForm((current) => ({ ...current, calendarTime }))} placeholder="HH:MM, 24-hour time (optional)" placeholderTextColor="#69717B" style={styles.input} value={form.calendarTime} />
+      <TextInput autoCapitalize="none" onChangeText={(timeZone) => setForm((current) => ({ ...current, timeZone }))} placeholder={`IANA time zone (default: ${defaultTimeZone})`} placeholderTextColor="#69717B" style={styles.input} value={form.timeZone} />
       <View style={styles.toggle}><Text style={styles.label}>Active</Text><Switch onValueChange={(enabled) => setForm((current) => ({ ...current, enabled }))} value={form.enabled} trackColor={{ false: '#30486b', true: '#2d6cdf' }} /></View>
       <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && styles.disabled]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add category'}</Text></Pressable>
       {editing && <Pressable onPress={() => { setEditing(null); setForm(empty); }}><Text style={styles.cancel}>Cancel edit</Text></Pressable>}
@@ -96,15 +131,15 @@ export default function CategoriesAdmin() {
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>Categories ({categories.length})</Text>
       <Text style={styles.muted}>Assign individual shiurim below, or assign a Rabbi folder to apply the category to every recording in that Drive tree unless a recording has its own category override.</Text>
-      {categories.map((category) => <View key={category.id} style={styles.row}>
-        <View style={styles.copy}><Text style={styles.rowTitle}>{category.name}</Text><Text style={styles.rowMeta}>{category.enabled ? 'Active' : 'Inactive'} · order {category.sortOrder} · {(category.folderIds || []).length} Rabbi folders</Text></View>
+      {categories.map((category) => <View key={category.id} style={[styles.row, { marginLeft: categoryDepth(category) * 12 }]}>
+        <View style={styles.copy}><Text style={styles.rowTitle}>{category.name}</Text><Text style={styles.rowMeta}>{category.enabled ? 'Active' : 'Inactive'} · order {category.sortOrder} · {(category.folderIds || []).length} Rabbi folders · {category.timeZone || defaultTimeZone}{category.calendarDate ? ` · ${category.calendarDate}${category.calendarTime ? ` ${category.calendarTime}` : ''}` : ''}</Text></View>
         <Pressable onPress={() => edit(category)}><Text style={styles.action}>Edit</Text></Pressable><Pressable onPress={() => void remove(category.id)}><Text style={styles.delete}>Delete</Text></Pressable>
       </View>)}
     </View>
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>Assign Rabbi folders</Text>
       {categories.map((category) => <View key={category.id} style={styles.assignment}>
-        <Text style={styles.rowTitle}>{category.name}</Text>
+        <Text style={styles.rowTitle}>{categoryPath(category)}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
           {rabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => void toggleFolder(category, rabbi.id)} style={[styles.button, (category.folderIds || []).includes(rabbi.id) && styles.selected]}><Text style={styles.buttonText}>{rabbi.name}</Text></Pressable>)}
         </ScrollView>
@@ -115,7 +150,7 @@ export default function CategoriesAdmin() {
       {recordings.map((recording) => <View key={recording.id} style={styles.assignment}>
         <Text numberOfLines={1} style={styles.rowTitle}>{recording.title}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
-          {categories.map((category) => <Pressable key={category.id} onPress={() => void assignRecording(recording.id, category.id)} style={[styles.button, recording.categoryId === category.id && styles.selected]}><Text style={styles.buttonText}>{category.name}</Text></Pressable>)}
+          {categories.map((category) => <Pressable key={category.id} onPress={() => void assignRecording(recording.id, category.id)} style={[styles.button, recording.categoryId === category.id && styles.selected]}><Text style={styles.buttonText}>{categoryPath(category)}</Text></Pressable>)}
           {recording.categoryId && <Pressable onPress={() => void assignRecording(recording.id, null)}><Text style={styles.clear}>Clear</Text></Pressable>}
         </ScrollView>
       </View>)}
@@ -129,5 +164,5 @@ const styles = StyleSheet.create({
   input: { backgroundColor: '#101a2e', borderColor: '#30486b', borderRadius: 8, borderWidth: 1, color: '#F2F7FF', marginTop: 10, minHeight: 46, paddingHorizontal: 12 }, textarea: { minHeight: 78, paddingTop: 12 },
   toggle: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 }, label: { color: '#c5d6ee', fontSize: 12, fontWeight: '700' }, primary: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 14, padding: 12 }, primaryText: { color: '#ffffff', fontWeight: '800' }, cancel: { color: '#8bbcff', marginTop: 12, textAlign: 'center' }, message: { color: '#92C9A5', marginTop: 12, textAlign: 'center' },
   row: { alignItems: 'center', borderBottomColor: '#30486b', borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingVertical: 14 }, copy: { flex: 1 }, rowTitle: { color: '#F2F7FF', fontSize: 14, fontWeight: '700' }, rowMeta: { color: '#a9bad2', fontSize: 11, marginTop: 5 }, action: { color: '#8bbcff', fontSize: 12, fontWeight: '700' }, delete: { color: '#ff9f9f', fontSize: 12, fontWeight: '700' },
-  assignment: { borderBottomColor: '#30486b', borderBottomWidth: 1, paddingVertical: 14 }, buttons: { gap: 8, marginTop: 10 }, button: { borderColor: '#49678f', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 7 }, selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' }, buttonText: { color: '#F2F7FF', fontSize: 11, fontWeight: '700' }, clear: { color: '#ff9f9f', fontSize: 11, fontWeight: '700', padding: 8 },
+  assignment: { borderBottomColor: '#30486b', borderBottomWidth: 1, paddingVertical: 14 }, buttons: { gap: 8, marginTop: 10 }, parentChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }, button: { borderColor: '#49678f', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 7 }, selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' }, buttonText: { color: '#F2F7FF', fontSize: 11, fontWeight: '700' }, clear: { color: '#ff9f9f', fontSize: 11, fontWeight: '700', padding: 8 },
 });

@@ -62,12 +62,12 @@ function ashkenaziParshaName(name) {
   return names[name] || name;
 }
 
-function getParshaForDate(date, timeZone = defaultTimeZone) {
+function getParshaForDate(date, timeZone = defaultTimeZone, israel = false) {
   if (!hebcal || !Number.isFinite(date?.getTime?.())) return null;
   try {
     const { year, month, day } = zonedParts(date, timeZone);
     const hebrewDate = new hebcal.HDate(new Date(Date.UTC(year, month - 1, day, 12)));
-    const reading = hebcal.getSedra(hebrewDate.getFullYear(), false).lookup(hebrewDate);
+    const reading = hebcal.getSedra(hebrewDate.getFullYear(), israel).lookup(hebrewDate);
     if (!reading || reading.chag || !Array.isArray(reading.parsha) || !reading.parsha.length) return null;
     if (reading.parsha.some((name) => !hebcal.parshiot.includes(name))) return null;
     const names = reading.parsha.map(ashkenaziParshaName);
@@ -78,7 +78,7 @@ function getParshaForDate(date, timeZone = defaultTimeZone) {
   }
 }
 
-function formatRecordingDate(date, timeZone, includeTime = true) {
+function formatRecordingDate(date, timeZone, includeTime = true, israel = false) {
   const gregorian = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'long',
@@ -92,7 +92,7 @@ function formatRecordingDate(date, timeZone, includeTime = true) {
     month: 'long',
     year: 'numeric',
   }).format(date);
-  const parsha = getParshaForDate(date, timeZone);
+  const parsha = getParshaForDate(date, timeZone, israel);
   const parts = [gregorian];
   if (includeTime) {
     parts.push(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(date));
@@ -102,7 +102,7 @@ function formatRecordingDate(date, timeZone, includeTime = true) {
   return parts.join(' — ');
 }
 
-function formatParenthesizedRecordingDate(month, day, year, timeZone = defaultTimeZone) {
+function formatParenthesizedRecordingDate(month, day, year, timeZone = defaultTimeZone, israel = false) {
   const normalizedYear = year < 100 ? 2000 + year : year;
   if (normalizedYear < 2000 || normalizedYear > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return null;
   const calendarDate = new Date(Date.UTC(normalizedYear, month - 1, day));
@@ -118,14 +118,14 @@ function formatParenthesizedRecordingDate(month, day, year, timeZone = defaultTi
       year: 'numeric',
     }).format(date);
     const hebrew = new Intl.DateTimeFormat('en-u-ca-hebrew', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
-    const parsha = getParshaForDate(date, timeZone);
+    const parsha = getParshaForDate(date, timeZone, israel);
     return [gregorian, parsha, hebrew].filter(Boolean).join(' — ');
   } catch {
     return null;
   }
 }
 
-function parseFilenameRecordingDate(name, timeZone = defaultTimeZone) {
+function parseFilenameRecordingDate(name, timeZone = defaultTimeZone, israel = false) {
   const source = String(name || '');
   const timestamp = /(?:^|[^\d])(\d{8}|\d{6})[ _-]?(\d{4})(?!\d)/.exec(source);
   const dateOnly = timestamp ? null : /(?:^|[^\d])(\d{1,2})-(\d{1,2})-(\d{2}|\d{4})(?!\d)/.exec(source);
@@ -147,7 +147,7 @@ function parseFilenameRecordingDate(name, timeZone = defaultTimeZone) {
     return {
       recordedAt: recordedAt.toISOString(),
       recordingDate: `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-      recordedDateLabel: formatRecordingDate(recordedAt, timeZone, Boolean(timestamp)),
+      recordedDateLabel: formatRecordingDate(recordedAt, timeZone, Boolean(timestamp), israel),
       recordedAtSource: 'filename',
     };
   } catch {
@@ -155,8 +155,8 @@ function parseFilenameRecordingDate(name, timeZone = defaultTimeZone) {
   }
 }
 
-function recordingDateForFile(file, timeZone = defaultTimeZone) {
-  const parsed = parseFilenameRecordingDate(file.name, timeZone);
+function recordingDateForFile(file, timeZone = defaultTimeZone, israel = false) {
+  const parsed = parseFilenameRecordingDate(file.name, timeZone, israel);
   if (parsed) return parsed;
   return { recordedAt: null, recordingDate: null, recordedDateLabel: null, recordedAtSource: null };
 }

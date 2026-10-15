@@ -30,9 +30,9 @@ function triggerDownload(recordingId: string, title: string) {
 type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
-type Category = { id: string; name: string; description?: string };
+type Category = { id: string; name: string; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type CarouselItem = { id: string; kind: string; title: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
-type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
+type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
@@ -283,9 +283,9 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   );
 }
 
-function Shelf({ title, recordings, link, prominent = false }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean }) {
+function Shelf({ title, recordings, link, prominent = false, subtitle }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean; subtitle?: string }) {
   if (!recordings.length) return null;
-  return <View style={[styles.section, prominent && styles.featuredSection]}><SectionTitle title={title} link={link} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
+  return <View style={[styles.section, prominent && styles.featuredSection]}><SectionTitle title={title} link={link} />{subtitle && <Text style={styles.sessionHint}>{subtitle}</Text>}<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
 }
 
 function useCountdownLabel(countdownAt?: string | null) {
@@ -405,6 +405,8 @@ const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText
 
 export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
+  const [calendarPayload, setCalendarPayload] = useState<HomePayload | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [lazyError, setLazyError] = useState<string | null>(null);
@@ -417,6 +419,16 @@ export function PublicHome() {
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
   useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home?summary=1').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => { setLoading(false); notifyOpeningReady(); }); }, [folderId]);
+  useEffect(() => {
+    if (folderId) return;
+    let active = true;
+    const refresh = () => fetchPublicJson<HomePayload>('/api/home/calendar', 30_000)
+      .then((value) => { if (active) { setCalendarPayload(value); setCalendarError(null); } })
+      .catch((reason) => { if (active) setCalendarError(reason instanceof Error ? reason.message : 'Unable to load calendar recordings'); });
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [folderId]);
   const router = useRouter();
   const loadRemainingHome = () => {
     if (fullHomeRequested.current) return;
@@ -428,7 +440,9 @@ export function PublicHome() {
   };
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
-  const featuredShiurim = payload?.featuredShiurim || [];
+  const featuredShiurim = calendarPayload?.featuredShiurim || payload?.featuredShiurim || [];
+  const parshaRecordings = calendarPayload?.thisWeekParshaRecordings || payload?.thisWeekParshaRecordings || [];
+  const parshaTitle = calendarPayload?.thisWeekParshaName || payload?.thisWeekParshaName;
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} scrollEventThrottle={500} onScroll={({ nativeEvent }) => {
@@ -438,16 +452,14 @@ export function PublicHome() {
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
-
-      {/* TOP: content carousel — live/upcoming when curated by Admin, otherwise recently added */}
-      {Boolean(payload?.carousel?.length) && <View style={styles.section}><SectionTitle title="Live & Recent" /><ContentCarousel items={payload?.carousel || []} /></View>}
+      {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
+      {calendarError && <Text style={styles.sessionHint}>Calendar shelves are temporarily unavailable: {calendarError}</Text>}
 
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
       <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View>
       <Shelf title="Continue Listening" recordings={continueListening} />
-      <Shelf title="New This Week" recordings={payload?.newThisWeek || []} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
       {lazyError && <View style={styles.state}><Text style={styles.stateText}>{lazyError}</Text><Pressable onPress={() => { fullHomeRequested.current = false; setLazyError(null); loadRemainingHome(); }}><Text style={{ color: '#1d4ea8', fontWeight: '700' }}>Load recordings</Text></Pressable></View>}
 
@@ -455,8 +467,9 @@ export function PublicHome() {
   </View></ScrollView>;
 }
 
-export function PublicRecordingList({ title, description, recordings }: { title: string; description?: string; recordings: Recording[] }) {
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;
+export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone }: { title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
+  const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.recordingGrid}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!recordings.length && !subcategories.length && <Text style={styles.stateText}>No recordings found.</Text>}</View></ScrollView>;
 }
 
 export function PublicDirectory({ title, description, items, kind }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection' }) {

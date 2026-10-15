@@ -6,6 +6,8 @@ const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
+const { categoryValidationError, compareCategories, deleteCategoryAndPromoteChildren, getCategoryPath, getDescendantCategoryIds, normalizeCategoryCalendarSettings, updateCategory, validateCategoryParent } = require('./category-tree');
+const { getDateAwareFeaturedRecordings, getRecordingsForThisWeekParsha, getThisWeekParsha, initializeHomeCalendar } = require('./home-calendar');
 const { matchesRecordingSearch } = require('./library-rules');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
@@ -48,6 +50,9 @@ const githubContentsRepository = process.env.GITHUB_CONTENTS_REPOSITORY?.trim() 
 const githubContentsBranch = process.env.GITHUB_CONTENTS_BRANCH?.trim() || 'shivti-content';
 const githubContentsEnabled = Boolean(githubContentsToken);
 const recordingTimeZone = process.env.RECORDING_TIME_ZONE || 'America/New_York';
+const hebcalLocation = (process.env.HEBCAL_LOCATION || 'diaspora').trim().toLowerCase();
+if (!['diaspora', 'israel'].includes(hebcalLocation)) throw new Error('HEBCAL_LOCATION must be diaspora or israel');
+const hebcalIsrael = hebcalLocation === 'israel';
 const sessionDurationSeconds = 8 * 60 * 60;
 const cookieName = 'darchei_torah_admin';
 const driveFolderMimeType = 'application/vnd.google-apps.folder';
@@ -703,11 +708,11 @@ function recordingMetadata(content, file) {
   const saved = content.recordings[file.id] || {};
   const publicSaved = Object.fromEntries(Object.entries(saved).filter(([key]) => key !== 'createdTime' && key !== 'modifiedTime'));
   const metadata = normalizeShiurStartMetadata(saved);
-  const recordingDate = recordingDateForFile(file, recordingTimeZone);
+  const recordingDate = recordingDateForFile(file, recordingTimeZone, hebcalIsrael);
   return {
     ...publicSaved,
     id: file.id,
-    title: displayRecordingTitle(saved.title || file.name, recordingDate.recordedDateLabel, recordingTimeZone, file.name),
+    title: displayRecordingTitle(saved.title || file.name, recordingDate.recordedDateLabel, recordingTimeZone, file.name, hebcalIsrael),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
@@ -742,7 +747,13 @@ function buildHome(content, files, covers, folders = []) {
       rabbiName: recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null,
       rabbiId: recording.rabbiId || saved.rabbiId || resolvedRabbi?.id || null,
       categoryId: recording.categoryId || saved.categoryId || matchedCategory?.id || null,
-      category: recording.category || saved.category || matchedCategory?.name || null,
+      category: (recording.categoryId || saved.categoryId) && content.categories.some((category) => category.id === (recording.categoryId || saved.categoryId))
+        ? content.categories.find((category) => category.id === (recording.categoryId || saved.categoryId))?.name || null
+        : recording.category || saved.category || matchedCategory?.name || null,
+      categoryPath: (() => {
+        const id = recording.categoryId || saved.categoryId || matchedCategory?.id;
+        return id ? getCategoryPath(content.categories, id).map((category) => ({ id: category.id, name: category.name })) : [];
+      })(),
       // Keep recording artwork distinct so a Rabbi photo is only used as a fallback.
       coverUrl: content.recordings[recording.id]?.coverUrl || covers[recording.id]?.coverUrl || null,
       rabbiPhotoUrl: resolvedRabbi?.photoUrl || null,
@@ -751,10 +762,14 @@ function buildHome(content, files, covers, folders = []) {
   }).filter((recording) => recording.visible !== false).sort(newestRecordingFirst);
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
-  const featuredIds = new Set(recordings.filter((recording) => recording.featured).map((recording) => recording.id));
+  const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
+  const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone);
+  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone);
+  const thisWeekParsha = getThisWeekParsha(new Date(), recordingTimeZone, hebcalIsrael);
+  const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings, thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), recordings, featuredShiurim: recordings.filter((recording) => featuredIds.has(recording.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
 
 function buildCarousel(content, recordings) {
@@ -801,7 +816,8 @@ function collectionCatalog(content, recordings) {
 function normalizeRecordingTitleForCarousel(recording) { return recording.title || recording.name || 'Shivti'; }
 
 function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbi.photoUrl || null, featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
-function publicCategory(category) { return { id: category.id, name: category.name, description: category.description || '', imageUrl: category.imageUrl || null, enabled: category.enabled !== false, sortOrder: Number(category.sortOrder || 0), folderIds: Array.isArray(category.folderIds) ? category.folderIds : [] }; }
+function publicCategory(category) { return { id: category.id, name: category.name, description: category.description || '', imageUrl: category.imageUrl || null, parentId: category.parentId || null, enabled: category.enabled !== false, sortOrder: Number(category.sortOrder || 0), folderIds: Array.isArray(category.folderIds) ? category.folderIds : [], calendarDate: category.calendarDate || null, calendarTime: category.calendarTime || null, timeZone: category.timeZone || recordingTimeZone }; }
+function currentDateInTimeZone(timeZone) { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day}`; }
 function newContentId(prefix) { return `${prefix}_${crypto.randomUUID()}`; }
 function findEntity(items, id) { return items.find((item) => item.id === id); }
 function timeFrameToleranceMinutes() { return 1; }
@@ -863,7 +879,27 @@ app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubCon
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (req, res) => { try { if (req.query.summary === '1') return res.json(await buildHomeSummary()); const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ ...home, folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
-app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+app.get('/api/home/calendar', async (_req, res) => {
+  try {
+    const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]);
+    const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
+    const home = buildHome(content, files, covers, discovery.rootContents.folders);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      calendarDate: currentDateInTimeZone(recordingTimeZone),
+      featuredShiurim: home.featuredShiurim,
+      dateFeaturedShiurim: home.dateFeaturedShiurim,
+      thisWeekParsha: home.thisWeekParsha,
+      thisWeekParshaName: home.thisWeekParshaName,
+      thisWeekParshaRecordings: home.thisWeekParshaRecordings,
+    });
+  } catch (error) {
+    console.error('home calendar failed', safeErrorCode(error));
+    res.status(500).json({ error: 'Unable to load calendar recordings' });
+  }
+});
+app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false && !category.parentId).sort(compareCategories).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+app.get('/api/categories/:id', async (req, res) => { try { const [content, covers, files] = await Promise.all([readContent(), readMapping(), listRecordings()]); const category = content.categories.find((item) => item.id === req.params.id && item.enabled !== false); if (!category) return res.status(404).json({ error: 'Category not found' }); const home = buildHome(content, files, covers); const descendantIds = getDescendantCategoryIds(content.categories, category.id); const subcategories = content.categories.filter((item) => item.enabled !== false && item.parentId === category.id).sort(compareCategories).map(publicCategory); const recordings = home.recordings.filter((recording) => descendantIds.has(recording.categoryId)); res.json({ category: publicCategory(category), subcategories, recordings }); } catch (error) { console.error('category load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load category' }); } });
 app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
 app.get('/api/rabbis/:id', async (req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const rabbis = mergeRabbis(content, discovery.rootContents.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const files = discovery.entries.filter((entry) => entry.folder?.id === rabbi.id).map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)).sort(newestRecordingFirst)}); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
 app.get('/api/time-frame', async (req, res) => { const targetMinutes = Number(req.query.minutes); const requestedDate = String(req.query.date || '').trim(); if (!Number.isInteger(targetMinutes) || targetMinutes < 5 || targetMinutes > 120) return res.status(400).json({ error: 'Minutes must be an integer between 5 and 120' }); if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) return res.status(400).json({ error: 'Date must use YYYY-MM-DD' }); try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const allRecordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings; const dateRecordings = requestedDate ? allRecordings.filter((recording) => recording.recordingDate === requestedDate) : allRecordings; const durationPendingCount = dateRecordings.filter((recording) => !Number.isFinite(Number(recording.durationSeconds)) || Number(recording.durationSeconds) <= 0).length; const recordings = findTimeFrameRecordings(dateRecordings, targetMinutes); res.json({ targetMinutes, requestedDate: requestedDate || null, toleranceMinutes: timeFrameToleranceMinutes(targetMinutes), recordings, scannedRecordingCount: dateRecordings.length, durationPendingCount, complete: durationPendingCount === 0 }); } catch (error) { console.error('time frame failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to find recordings for this time frame' }); } });
@@ -875,7 +911,7 @@ app.post('/api/recordings/:id/play', async (req, res) => { if (!validId(req.para
 app.put('/api/admin/content', requireAdmin, async (req, res) => { if (!req.body || typeof req.body !== 'object') return res.status(400).json({ error: 'Content object is required' }); try { const current = await readContent(); const next = { ...current, ...req.body, settings: { ...current.settings, ...(req.body.settings || {}) } }; await writeContent(next); res.json({ content: next }); } catch { res.status(500).json({ error: 'Unable to save content' }); } });
 app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.json({ content: await readContent() }); } catch { res.status(500).json({ error: 'Unable to load content' }); } });
 app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
-app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: [...content.categories].sort(compareCategories).map(publicCategory), defaultTimeZone: recordingTimeZone }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
   try {
@@ -983,10 +1019,74 @@ app.get('/api/admin/carousel', requireAdmin, async (_req, res) => { try { const 
 app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'recording', recordingId: req.body?.recordingId || null, coverUrl: req.body?.coverUrl || null, link: req.body?.link || null, countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });
 app.patch('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); Object.assign(item, { ...req.body, id: item.id, updatedAt: new Date().toISOString() }); await writeContent(content); res.json({ item }); } catch { res.status(500).json({ error: 'Unable to update carousel item' }); } });
 app.delete('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = (content.carousel || []).filter((item) => item.id !== req.params.id); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete carousel item' }); } });
-app.post('/api/admin/categories', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Category name is required' }); try { const content = await readContent(); const category = { id: newContentId('category'), name: name.slice(0, 100), description: String(req.body.description || '').slice(0, 500), folderIds: [], enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.categories.length), createdAt: new Date().toISOString() }; content.categories.push(category); await writeContent(content); res.status(201).json({ category: publicCategory(category) }); } catch { res.status(500).json({ error: 'Unable to create category' }); } });
-app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { if (req.body.name !== undefined && !String(req.body.name).trim()) return res.status(400).json({ error: 'Category name is required' }); const category = await mutateContent((content) => { const current = findEntity(content.categories, req.params.id); if (!current) return null; const requestedFolderIds = req.body.folderIds === undefined ? current.folderIds : (Array.isArray(req.body.folderIds) ? [...new Set(req.body.folderIds.filter(validId))] : []); Object.assign(current, { name: req.body.name === undefined ? current.name : String(req.body.name).trim().slice(0, 100), description: req.body.description === undefined ? current.description : String(req.body.description).slice(0, 500), folderIds: requestedFolderIds, sortOrder: req.body.sortOrder === undefined ? current.sortOrder : Number(req.body.sortOrder), enabled: req.body.enabled === undefined ? current.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); return current; }); if (!category) return res.status(404).json({ error: 'Category not found' }); res.json({ category: publicCategory(category) }); } catch (error) { console.error('category save failed', error.code || error.message); res.status(500).json({ error: 'Unable to update category' }); } });
-app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const previousLength = content.categories.length; content.categories = content.categories.filter((category) => category.id !== req.params.id); if (content.categories.length === previousLength) return res.status(404).json({ error: 'Category not found' }); Object.values(content.recordings).forEach((recording) => { if (recording.categoryId === req.params.id) delete recording.categoryId; }); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete category' }); } });
-app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, '', recordingTimeZone), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
+app.post('/api/admin/categories', requireAdmin, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Category name is required' });
+  try {
+    const category = await mutateContent((content) => {
+      const id = newContentId('category');
+      const parentId = validateCategoryParent(content.categories, id, req.body.parentId);
+      const calendar = normalizeCategoryCalendarSettings(req.body, {}, recordingTimeZone);
+      const sortOrder = Number(req.body.sortOrder ?? content.categories.filter((item) => item.parentId === parentId).length);
+      if (!Number.isFinite(sortOrder)) throw categoryValidationError('Sort order must be a number');
+      const created = {
+        id,
+        name: name.slice(0, 100),
+        description: String(req.body.description || '').slice(0, 500),
+        parentId,
+        ...calendar,
+        folderIds: [],
+        enabled: req.body.enabled !== false,
+        sortOrder,
+        createdAt: new Date().toISOString(),
+      };
+      content.categories.push(created);
+      return created;
+    });
+    res.status(201).json({ category: publicCategory(category) });
+  } catch (error) {
+    const status = error.code === 'invalid_category' ? 400 : 500;
+    res.status(status).json({ error: status === 400 ? error.message : 'Unable to create category' });
+  }
+});
+app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => {
+  try {
+    if (req.body.name !== undefined && !String(req.body.name).trim()) return res.status(400).json({ error: 'Category name is required' });
+    const category = await mutateContent((content) => {
+      const current = findEntity(content.categories, req.params.id);
+      if (!current) return null;
+      const patch = {
+        ...(req.body.name === undefined ? {} : { name: String(req.body.name).trim().slice(0, 100) }),
+        ...(req.body.description === undefined ? {} : { description: String(req.body.description).slice(0, 500) }),
+        ...(req.body.sortOrder === undefined ? {} : { sortOrder: Number(req.body.sortOrder) }),
+        ...(req.body.enabled === undefined ? {} : { enabled: Boolean(req.body.enabled) }),
+        ...(req.body.parentId === undefined ? {} : { parentId: req.body.parentId }),
+        ...(req.body.folderIds === undefined ? {} : { folderIds: Array.isArray(req.body.folderIds) ? [...new Set(req.body.folderIds.filter(validId))] : [] }),
+        ...Object.fromEntries(['calendarDate', 'calendarTime', 'timeZone'].filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])),
+      };
+      if (patch.sortOrder !== undefined && !Number.isFinite(patch.sortOrder)) throw categoryValidationError('Sort order must be a number');
+      const updated = updateCategory(content.categories, req.params.id, patch, recordingTimeZone);
+      updated.updatedAt = new Date().toISOString();
+      return updated;
+    });
+    if (!category) return res.status(404).json({ error: 'Category not found' });
+    res.json({ category: publicCategory(category) });
+  } catch (error) {
+    const status = error.code === 'invalid_category' ? 400 : 500;
+    res.status(status).json({ error: status === 400 ? error.message : 'Unable to update category' });
+  }
+});
+app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
+  try {
+    const deleted = await mutateContent((content) => deleteCategoryAndPromoteChildren(content, req.params.id));
+    if (!deleted) return res.status(404).json({ error: 'Category not found' });
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error('category delete failed', error.code || error.message);
+    res.status(500).json({ error: 'Unable to delete category' });
+  }
+});
+app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, '', recordingTimeZone, undefined, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
 async function getRecordingMetadata(drive, recordingId) {
   const response = await drive.files.get({
     fileId: recordingId,
@@ -1070,7 +1170,7 @@ function startDurationHydrationWorker() {
   setInterval(refresh, durationHydrationRefreshMs).unref();
 }
 
-initializeRecordingCalendar().then(() => {
+Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).then(() => {
   app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
     startDurationHydrationWorker();

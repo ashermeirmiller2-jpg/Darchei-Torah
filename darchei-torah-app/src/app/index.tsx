@@ -2,7 +2,7 @@ import { type AudioSource } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
 import { PublicHome } from '@/components/public-site';
@@ -63,6 +63,8 @@ type HomePayload = {
   rabbis?: Array<{ id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean }>;
   categories?: Array<{ name: string }>;
   featuredShiurim?: DriveShiur[];
+  thisWeekParshaName?: string | null;
+  thisWeekParshaRecordings?: DriveShiur[];
   newThisWeek?: DriveShiur[];
   trending?: DriveShiur[];
 };
@@ -127,8 +129,9 @@ export default function HomeScreen() {
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
   const [categoryNames, setCategoryNames] = useState(defaultCategories);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
-  const [newIds, setNewIds] = useState<string[]>([]);
   const [trendingIds, setTrendingIds] = useState<string[]>([]);
+  const [thisWeekParshaIds, setThisWeekParshaIds] = useState<string[]>([]);
+  const [thisWeekParshaName, setThisWeekParshaName] = useState<string | null>(null);
   const [featuredRabbis, setFeaturedRabbis] = useState<HomePayload['rabbis']>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
@@ -153,8 +156,9 @@ export default function HomeScreen() {
       setShiurim((payload.recordings ?? []).map((recording) => toShiur(recording, coversResponse.ok ? coverPayload : {})));
       setCategoryNames(['All', ...(payload.categories ?? []).map((item) => item.name).filter(Boolean)]);
       setFeaturedIds((payload.featuredShiurim ?? []).map((recording) => recording.id));
-      setNewIds((payload.newThisWeek ?? []).map((recording) => recording.id));
       setTrendingIds((payload.trending ?? []).map((recording) => recording.id));
+      setThisWeekParshaIds((payload.thisWeekParshaRecordings ?? []).map((recording) => recording.id));
+      setThisWeekParshaName(payload.thisWeekParshaName || null);
       setFeaturedRabbis((payload.rabbis ?? []).filter((rabbi) => rabbi.featured));
       setFailedCoverIds([]);
     } catch {
@@ -167,6 +171,25 @@ export default function HomeScreen() {
   useFocusEffect(useCallback(() => {
     loadShiurim();
   }, []));
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    const refreshCalendar = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/home/calendar'), { cache: 'no-store' });
+        const payload = await response.json() as { featuredShiurim?: DriveShiur[]; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: DriveShiur[] };
+        if (response.ok && active) {
+          setFeaturedIds((payload.featuredShiurim || []).map((recording) => recording.id));
+          setThisWeekParshaIds((payload.thisWeekParshaRecordings || []).map((recording) => recording.id));
+          setThisWeekParshaName(payload.thisWeekParshaName || null);
+        }
+      } catch {
+        // Keep the last successful calendar response while offline.
+      }
+    };
+    const timer = setInterval(() => { void refreshCalendar(); }, 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   const filteredShiurim = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -178,8 +201,10 @@ export default function HomeScreen() {
   }, [category, query, shiurim]);
 
   const byIds = (ids: string[]) => ids.map((id) => shiurim.find((shiur) => shiur.id === id)).filter((shiur): shiur is Shiur => Boolean(shiur));
-  const featured = byIds(featuredIds)[0];
-  const newThisWeek = byIds(newIds).slice(0, 4);
+  const featuredShiurim = byIds(featuredIds);
+  const featured = featuredShiurim[0];
+  const otherFeaturedShiurim = featuredShiurim.slice(1);
+  const thisWeekParshaShiurim = byIds(thisWeekParshaIds);
   const trending = byIds(trendingIds).slice(0, 8);
   const favorites = favoriteIds
     .map((id) => shiurim.find((shiur) => shiur.id === id))
@@ -308,6 +333,8 @@ export default function HomeScreen() {
                   </View>
                 </View>
               )}
+              {otherFeaturedShiurim.length > 0 && renderShelf(otherFeaturedShiurim)}
+              {thisWeekParshaName && thisWeekParshaShiurim.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Explore This Week’s Parsha</Text><Text style={styles.sectionCount}>{thisWeekParshaShiurim.length}</Text></View><Text style={styles.cardSpeaker}>{thisWeekParshaName}</Text>{renderShelf(thisWeekParshaShiurim)}</>}
 
               {featuredRabbis && featuredRabbis.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Featured Rabbis</Text><Text style={styles.sectionCount}>{featuredRabbis.length}</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>{featuredRabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => router.push(`/rabbis/${rabbi.id}` as never)} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text style={styles.rabbiName} numberOfLines={1}>{rabbi.name}</Text><Text style={styles.rabbiDescription} numberOfLines={2}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable>)}</ScrollView></>}
 
@@ -323,8 +350,6 @@ export default function HomeScreen() {
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}
 
               {continueListening.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Listening</Text><Text style={styles.sectionCount}>{continueListening.length}</Text></View>{renderShelf(continueListening)}</>}
-
-              {newThisWeek.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>New This Week</Text><Text style={styles.sectionCount}>{newThisWeek.length}</Text></View>{renderShelf(newThisWeek)}</>}
 
               {trending.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Trending</Text><Text style={styles.sectionCount}>{trending.length}</Text></View>{renderShelf(trending)}</>}
 
