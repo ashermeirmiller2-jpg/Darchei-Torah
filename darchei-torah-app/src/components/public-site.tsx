@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
@@ -13,6 +14,26 @@ import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 const Link: any = RouterLink;
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
 const shivtiLogo = require('@/assets/images/shivti-logo.png');
+const analyticsVisitorKey = 'shivti.analytics.visitor';
+
+async function trackPublicPage(pathname: string) {
+  if (!pathname || pathname.startsWith('/admin')) return;
+  try {
+    let visitorId = await AsyncStorage.getItem(analyticsVisitorKey);
+    if (!visitorId) {
+      visitorId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 32);
+      await AsyncStorage.setItem(analyticsVisitorKey, visitorId);
+    }
+    const eventId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`.slice(0, 24);
+    await fetch(apiUrl('/api/analytics/pageview'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitorId, eventId, pagePath: pathname }),
+    });
+  } catch {
+    // Analytics must never block public navigation.
+  }
+}
 
 function triggerDownload(recordingId: string, title: string) {
   if (typeof document === 'undefined') return;
@@ -68,6 +89,7 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
+  useEffect(() => { void trackPublicPage(pathname); }, [pathname]);
   const isMobile = hydrated && width < 760;
   const submitSearch = () => {
     const normalizedQuery = query.trim();
@@ -476,6 +498,9 @@ export function PublicHome() {
   const featuredShiurim = calendarPayload?.featuredShiurim || payload?.featuredShiurim || [];
   const parshaRecordings = calendarPayload?.thisWeekParshaRecordings || payload?.thisWeekParshaRecordings || [];
   const parshaTitle = calendarPayload?.thisWeekParshaName || payload?.thisWeekParshaName;
+  const homeCategories = payload?.categories || [];
+  const topLevelCategories = homeCategories.filter((category) => !category.parentId);
+  const childCategories = (parentId: string) => homeCategories.filter((category) => category.parentId === parentId);
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} scrollEventThrottle={500} onScroll={({ nativeEvent }) => {
@@ -492,7 +517,11 @@ export function PublicHome() {
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
-      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Top-level categories</Text>{(payload?.categories || []).filter((category) => !category.parentId).map((category) => <HomeCategorySection key={category.id} category={category} recordings={recordings} />)}</View>
+      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Browse by category and subcategory</Text>{topLevelCategories.map((category) => {
+        const children = childCategories(category.id);
+        if (!children.length) return <HomeCategorySection key={category.id} category={category} recordings={recordings} />;
+        return <View key={category.id} style={styles.categoryGroup}><Link href={`/categories/${category.id}` as never}><Text style={styles.categoryGroupTitle}>{category.name}</Text></Link>{children.map((child) => <HomeCategorySection key={child.id} category={child} recordings={recordings} />)}</View>;
+      })}</View>
       <Shelf title="Continue Listening" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
       {lazyError && <View style={styles.state}><Text style={styles.stateText}>{lazyError}</Text><Pressable onPress={() => { fullHomeRequested.current = false; setLazyError(null); loadRemainingHome(); }}><Text style={{ color: '#1d4ea8', fontWeight: '700' }}>Load recordings</Text></Pressable></View>}
@@ -597,7 +626,9 @@ const styles = StyleSheet.create({
   privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
   sessionCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, padding: 18 },
   categoryTimeCard: { backgroundColor: '#eef6ff', borderColor: '#cfe0ff', borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
-  homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 12, borderWidth: 1, marginBottom: 12, marginTop: 10, padding: 12 },
+  homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, marginBottom: 10, marginTop: 8, paddingHorizontal: 9, paddingVertical: 5 },
+  categoryGroup: { borderTopColor: '#dfeaf7', borderTopWidth: 1, marginTop: 14, paddingTop: 4 },
+  categoryGroupTitle: { color: '#142950', fontSize: 18, fontWeight: '800', marginTop: 8 },
   categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
@@ -620,7 +651,7 @@ const styles = StyleSheet.create({
   sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
   sessionSliderValue: { color: '#2d6cdf', fontSize: 13, fontWeight: '800' },
   timeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16, marginTop: 12 },
-  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 12, marginTop: 8 },
+  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 4 },
   timeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   timeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   header: {

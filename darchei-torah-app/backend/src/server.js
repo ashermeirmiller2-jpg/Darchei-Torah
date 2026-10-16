@@ -45,6 +45,7 @@ const dataDirectory = process.env.DARCHEI_TORAH_DATA_DIR || path.join('/tmp', 'd
 const coversDirectory = path.join(dataDirectory, 'covers');
 const mappingPath = path.join(dataDirectory, 'covers.json');
 const contentPath = path.join(dataDirectory, 'content.json');
+const analyticsPath = 'analytics.json';
 const githubContentsToken = process.env.GITHUB_CONTENTS_TOKEN?.trim() || null;
 const githubContentsRepository = process.env.GITHUB_CONTENTS_REPOSITORY?.trim() || 'DTorah/Darchei-Torah';
 const githubContentsBranch = process.env.GITHUB_CONTENTS_BRANCH?.trim() || 'shivti-content';
@@ -101,6 +102,7 @@ let githubBranchPromise = null;
 const persistentCache = new Map();
 const persistentCacheTtlMs = 30 * 1000;
 let contentMutationTail = Promise.resolve();
+let analyticsMutationTail = Promise.resolve();
 
 app.use((req, res, next) => {
   const origin = req.get('origin');
@@ -621,6 +623,56 @@ async function mutateContent(mutator) {
     return result;
   });
 }
+function analyticsDate() { return currentDateInTimeZone(recordingTimeZone); }
+function visitorDigest(visitorId) {
+  return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || 'shivti-analytics').update(visitorId).digest('hex');
+}
+async function readAnalytics() {
+  const bytes = await readStoredFile(analyticsPath);
+  if (!bytes) return { days: {} };
+  try {
+    const parsed = JSON.parse(bytes.toString('utf8'));
+    return parsed && typeof parsed === 'object' && parsed.days && typeof parsed.days === 'object' ? parsed : { days: {} };
+  } catch (error) {
+    console.error('analytics storage parse failed', error.message);
+    return { days: {} };
+  }
+}
+async function recordPageView(visitorId, pagePath, eventId) {
+  const result = analyticsMutationTail.then(async () => {
+    const analytics = await readAnalytics();
+    const date = analyticsDate();
+    const day = analytics.days[date] || { pageViews: 0, visitors: {}, events: {} };
+    day.visitors = day.visitors && typeof day.visitors === 'object' ? day.visitors : {};
+    day.events = day.events && typeof day.events === 'object' ? day.events : {};
+    const digest = visitorDigest(visitorId);
+    const eventKey = `${digest}:${eventId}`;
+    if (!day.events[eventKey]) {
+      day.events[eventKey] = String(pagePath || '/').slice(0, 200);
+      day.pageViews = Number(day.pageViews || 0) + 1;
+    }
+    day.visitors[digest] = Date.now();
+    analytics.days[date] = day;
+    const cutoff = Date.now() - 180 * 24 * 60 * 60 * 1000;
+    for (const [dayDate, value] of Object.entries(analytics.days)) {
+      if (Date.parse(`${dayDate}T00:00:00Z`) < cutoff) delete analytics.days[dayDate];
+      else if (value.events && Object.keys(value.events).length > 2000) {
+        value.events = Object.fromEntries(Object.entries(value.events).slice(-2000));
+      }
+    }
+    await writeStoredFile(analyticsPath, `${JSON.stringify(analytics)}\n`, 'Record Shivti anonymous page analytics');
+    return { date, pageViews: day.pageViews, uniqueVisitors: Object.keys(day.visitors).length };
+  }, () => recordPageView(visitorId, pagePath, eventId));
+  analyticsMutationTail = result.catch(() => {});
+  return result;
+}
+function summarizeAnalytics(analytics) {
+  return Object.entries(analytics.days || {}).sort(([left], [right]) => right.localeCompare(left)).map(([date, day]) => ({
+    date,
+    uniqueVisitors: Object.keys(day.visitors || {}).length,
+    pageViews: Number(day.pageViews || 0),
+  }));
+}
 function isActive(item, now = Date.now()) { return item?.enabled !== false && (!item.startDate || Date.parse(item.startDate) <= now) && (!item.endDate || Date.parse(item.endDate) >= now); }
 function asFiniteNumber(value, fallback = null) {
   if (value === null || value === undefined || value === '') return fallback;
@@ -780,7 +832,7 @@ function buildHome(content, files, covers, folders = []) {
   const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId)), thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false && !item.parentId).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
 
 function buildCarousel(content, recordings) {
@@ -876,6 +928,41 @@ async function buildHomeSummary() {
 app.use(express.json({ limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
+app.post('/api/analytics/pageview', async (req, res) => {
+  const visitorId = String(req.body?.visitorId || '').trim();
+  const eventId = String(req.body?.eventId || '').trim();
+  const pagePath = String(req.body?.pagePath || '/').trim();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(visitorId) || !/^[A-Za-z0-9_-]{16,128}$/.test(eventId) || !pagePath.startsWith('/') || pagePath.startsWith('//')) {
+    return res.status(400).json({ error: 'Invalid analytics event' });
+  }
+  try {
+    const result = await recordPageView(visitorId, pagePath, eventId);
+    res.set('Cache-Control', 'no-store').json({ ok: true, ...result });
+  } catch (error) {
+    console.error('analytics event failed', error.code || error.message);
+    res.status(503).json({ error: 'Analytics temporarily unavailable' });
+  }
+});
+app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
+  try {
+    const analytics = await readAnalytics();
+    const history = summarizeAnalytics(analytics);
+    const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+    const selected = history.slice(0, days);
+    res.json({
+      timeZone: recordingTimeZone,
+      today: selected[0] || { date: analyticsDate(), uniqueVisitors: 0, pageViews: 0 },
+      history: selected,
+      totals: {
+        uniqueVisitors: selected.reduce((sum, day) => sum + day.uniqueVisitors, 0),
+        pageViews: selected.reduce((sum, day) => sum + day.pageViews, 0),
+      },
+    });
+  } catch (error) {
+    console.error('analytics load failed', error.code || error.message);
+    res.status(500).json({ error: 'Unable to load analytics' });
+  }
+});
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ recordings: contents.recordings.map((file) => recordingMetadata(content, file)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (req, res) => { try { if (req.query.summary === '1') return res.json(await buildHomeSummary()); const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders); res.json({ ...home, folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });

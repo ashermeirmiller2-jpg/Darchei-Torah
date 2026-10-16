@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AdminLogin, AdminShell, useAdminSession } from '@/components/admin-shell';
 
-const stageTwo = [['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'], ['Featured', '/admin/featured'], ['Covers', '/admin/covers'], ['Carousel', '/admin/carousel']] as const;
+const stageTwo = [['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'], ['Featured', '/admin/featured'], ['Covers', '/admin/covers'], ['Carousel', '/admin/carousel'], ['Analytics', '/admin/analytics']] as const;
 export default function AdminDashboard() {
   const router = useRouter();
   const session = useAdminSession();
