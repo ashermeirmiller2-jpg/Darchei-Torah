@@ -579,6 +579,17 @@ function isAdmin(req) {
 function requireAdmin(req, res, next) { if (!isAdmin(req)) return res.status(401).json({ error: 'Admin authentication required' }); next(); }
 function validId(id) { return /^[A-Za-z0-9_-]{10,200}$/.test(id); }
 function extension(mime) { return mime === 'image/jpeg' ? 'jpg' : mime.slice(6); }
+function safeCarouselLink(value) {
+  const link = String(value || '').trim();
+  if (!link) return null;
+  if (link.startsWith('/') && !link.startsWith('//')) return link.slice(0, 500);
+  try {
+    const parsed = new URL(link);
+    return ['https:', 'http:'].includes(parsed.protocol) ? parsed.toString().slice(0, 500) : null;
+  } catch {
+    return null;
+  }
+}
 async function readMapping() { const bytes = await readStoredFile('covers.json'); return bytes ? JSON.parse(bytes.toString('utf8')) : {}; }
 async function writeMapping(mapping) { await writeStoredFile('covers.json', `${JSON.stringify(mapping, null, 2)}\n`, 'Update Shivti cover mappings'); }
 const defaultContent = {
@@ -769,7 +780,7 @@ function buildHome(content, files, covers, folders = []) {
   const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId)), thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false && !item.parentId).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
 
 function buildCarousel(content, recordings) {
@@ -782,25 +793,14 @@ function buildCarousel(content, recordings) {
       kind: item.kind || (recording ? 'recording' : 'custom'),
       title: item.title || (recording ? normalizeRecordingTitleForCarousel(recording) : 'Shivti'),
       subtitle: item.subtitle || recording?.rabbiName || '',
-      coverUrl: item.coverUrl || recording?.coverUrl || recording?.rabbiPhotoUrl || null,
+      coverUrl: item.coverUrl || (item.imageFile ? `/api/carousel/${encodeURIComponent(item.id)}/image` : null) || recording?.coverUrl || recording?.rabbiPhotoUrl || null,
+      altText: item.altText || item.title || 'Shivti',
       recordingId: item.recordingId || null,
       countdownAt: item.countdownAt || null,
       link: item.link || (recording ? `/recordings/${recording.id}` : null),
     };
   });
-  if (fromManual.length) return fromManual;
-  // No curated carousel yet: surface recently added recordings instead of a fake "live" placeholder.
-  return recordings.slice(0, 8)
-    .map((recording) => ({
-      id: recording.id,
-      kind: 'recording',
-      title: normalizeRecordingTitleForCarousel(recording),
-      subtitle: recording.rabbiName || '',
-      coverUrl: recording.coverUrl || recording.rabbiPhotoUrl || null,
-      recordingId: recording.id,
-      countdownAt: null,
-      link: `/recordings/${recording.id}`,
-    }));
+  return fromManual.filter((item) => item.coverUrl);
 }
 function collectionCatalog(content, recordings) {
   const explicit = (content.collections || []).filter((item) => isActive(item));
@@ -1028,9 +1028,11 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
 app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove Shivti Rabbi cover'))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
 app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const bytes = await readStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`); if (bytes) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(bytes); } return res.status(404).end(); } catch (error) { console.error('rabbi photo load failed', error.code || error.message); return res.status(404).end(); } });
 app.get('/api/admin/carousel', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ carousel: [...(content.carousel || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load carousel' }); } });
-app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'recording', recordingId: req.body?.recordingId || null, coverUrl: req.body?.coverUrl || null, link: req.body?.link || null, countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });
-app.patch('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); Object.assign(item, { ...req.body, id: item.id, updatedAt: new Date().toISOString() }); await writeContent(content); res.json({ item }); } catch { res.status(500).json({ error: 'Unable to update carousel item' }); } });
-app.delete('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = (content.carousel || []).filter((item) => item.id !== req.params.id); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete carousel item' }); } });
+app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), altText: String(req.body?.altText || req.body?.title || 'Shivti').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'custom', recordingId: req.body?.recordingId || null, coverUrl: safeCarouselLink(req.body?.coverUrl), link: safeCarouselLink(req.body?.link), countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });
+app.patch('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); const patch = { ...req.body, id: item.id, updatedAt: new Date().toISOString() }; if (patch.link !== undefined) patch.link = safeCarouselLink(patch.link); if (patch.coverUrl !== undefined) patch.coverUrl = safeCarouselLink(patch.coverUrl); if (patch.altText !== undefined) patch.altText = String(patch.altText).slice(0, 160); Object.assign(item, patch); await writeContent(content); res.json({ item }); } catch { res.status(500).json({ error: 'Unable to update carousel item' }); } });
+app.post('/api/admin/carousel/:id/image', requireAdmin, upload.single('image'), async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item) return res.status(404).json({ error: 'Carousel item not found' }); if (!req.file || !allowedMimeTypes.has(req.file.mimetype)) return res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are supported' }); if (!isValidImage(req.file.buffer, req.file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); const fileName = `carousel/${item.id}.${extension(req.file.mimetype)}`; await writeStoredFile(fileName, req.file.buffer, 'Update Shivti carousel image'); item.imageFile = fileName; item.coverUrl = null; item.updatedAt = new Date().toISOString(); await writeContent(content); res.json({ item }); } catch (error) { console.error('carousel image save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save carousel image' }); } });
+app.get('/api/carousel/:id/image', async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (!item?.imageFile) return res.status(404).end(); const bytes = await readStoredFile(item.imageFile); if (!bytes) return res.status(404).end(); return res.type(path.extname(item.imageFile)).set('Cache-Control', 'public, max-age=300').send(bytes); } catch { return res.status(404).end(); } });
+app.delete('/api/admin/carousel/:id', requireAdmin, async (req, res) => { try { const content = await readContent(); const item = findEntity(content.carousel || [], req.params.id); if (item?.imageFile) await deleteStoredFile(item.imageFile, 'Remove Shivti carousel image'); content.carousel = (content.carousel || []).filter((entry) => entry.id !== req.params.id); await writeContent(content); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete carousel item' }); } });
 app.post('/api/admin/categories', requireAdmin, async (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Category name is required' });

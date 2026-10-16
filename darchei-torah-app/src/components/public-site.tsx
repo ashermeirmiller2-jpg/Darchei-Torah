@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
@@ -27,11 +27,11 @@ function triggerDownload(recordingId: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
+type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
-type CarouselItem = { id: string; kind: string; title: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
+type CarouselItem = { id: string; kind: string; title: string; altText?: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
 type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
@@ -309,10 +309,10 @@ function useCountdownLabel(countdownAt?: string | null) {
   return label;
 }
 
-function CarouselCard({ item }: { item: CarouselItem }) {
+function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   const countdown = useCountdownLabel(item.countdownAt);
-  const card = <Pressable style={carouselStyles.card}>
-    {item.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : <View style={[carouselStyles.cardCover, carouselStyles.cardCoverFallback]}><Image source={neutralCover} style={carouselStyles.cardCoverLogo} /></View>}
+  const card = <Pressable accessibilityLabel={item.altText || item.title} style={[carouselStyles.card, { width }]}>
+    {item.coverUrl ? <Image accessibilityLabel={item.altText || item.title} contentFit="cover" source={{ uri: item.coverUrl.startsWith('http://') || item.coverUrl.startsWith('https://') ? item.coverUrl : apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : null}
     {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
     <View style={carouselStyles.cardBody}>
       <Text numberOfLines={2} style={carouselStyles.cardTitle}>{item.title}</Text>
@@ -322,52 +322,62 @@ function CarouselCard({ item }: { item: CarouselItem }) {
   return item.link ? <Link href={item.link as never} asChild>{card}</Link> : card;
 }
 
-const CAROUSEL_CARD_WIDTH = 224;
-
 function ContentCarousel({ items }: { items: CarouselItem[] }) {
   const scrollRef = useRef<ScrollView>(null);
   const indexRef = useRef(0);
   const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const { width: viewportWidth } = useWindowDimensions();
+  const cardWidth = Math.max(240, Math.min(760, viewportWidth - 72));
   useEffect(() => {
-    if (!items.length || paused) return;
+    AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => {
+    if (!items.length || paused || reducedMotion || items.length < 2) return;
     const interval = setInterval(() => {
       indexRef.current = (indexRef.current + 1) % items.length;
-      scrollRef.current?.scrollTo({ x: indexRef.current * CAROUSEL_CARD_WIDTH, animated: true });
-    }, 5000);
+      scrollRef.current?.scrollTo({ x: indexRef.current * cardWidth, animated: true });
+    }, 7000);
     return () => clearInterval(interval);
-  }, [items.length, paused]);
+  }, [items.length, paused, reducedMotion, cardWidth]);
   if (!items.length) return null;
   const scrollBy = (direction: 1 | -1) => {
-    indexRef.current = Math.max(0, Math.min(items.length - 1, indexRef.current + direction));
-    scrollRef.current?.scrollTo({ x: indexRef.current * CAROUSEL_CARD_WIDTH, animated: true });
+    setPaused(true);
+    indexRef.current = (indexRef.current + direction + items.length) % items.length;
+    scrollRef.current?.scrollTo({ x: indexRef.current * cardWidth, animated: true });
   };
-  return <View style={carouselStyles.section} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
+  return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
+    <View style={carouselStyles.section}>
     <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><Text style={carouselStyles.arrowText}>‹</Text></Pressable>
     <ScrollView
       ref={scrollRef}
       horizontal
+      pagingEnabled
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={carouselStyles.track}
+      snapToInterval={cardWidth}
       onTouchStart={() => setPaused(true)}
       onScrollBeginDrag={() => setPaused(true)}
       onMomentumScrollEnd={(event) => {
-        indexRef.current = Math.round(event.nativeEvent.contentOffset.x / CAROUSEL_CARD_WIDTH);
-        setPaused(false);
+        indexRef.current = Math.max(0, Math.min(items.length - 1, Math.round(event.nativeEvent.contentOffset.x / cardWidth)));
       }}
     >
-      {items.map((item) => <CarouselCard item={item} key={item.id} />)}
+      {items.map((item) => <CarouselCard item={item} key={item.id} width={cardWidth} />)}
     </ScrollView>
     <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><Text style={carouselStyles.arrowText}>›</Text></Pressable>
+    </View>
+    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { setPaused(true); indexRef.current = index; scrollRef.current?.scrollTo({ x: index * cardWidth, animated: true }); }} style={[carouselStyles.indicator, index === indexRef.current && carouselStyles.indicatorActive]} />)}</View>
   </View>;
 }
 
 const carouselStyles = StyleSheet.create({
+  wrapper: { marginTop: 4 },
   section: { alignItems: 'center', flexDirection: 'row', marginTop: 4, position: 'relative' },
-  track: { gap: 12, paddingHorizontal: 4, paddingVertical: 4 },
-  card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden', width: 212 },
-  cardCover: { backgroundColor: '#dfeaf7', height: 118, width: '100%' },
-  cardCoverFallback: { alignItems: 'center', justifyContent: 'center' },
-  cardCoverLogo: { height: 40, opacity: 0.5, width: 40 },
+  track: { paddingHorizontal: 4, paddingVertical: 4 },
+  card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  cardCover: { aspectRatio: 2.35, backgroundColor: '#dfeaf7', width: '100%' },
   cardBody: { padding: 10 },
   cardTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
   cardSubtitle: { color: '#5b6e8d', fontSize: 11, marginTop: 4 },
@@ -377,8 +387,10 @@ const carouselStyles = StyleSheet.create({
   arrowLeft: { marginRight: -18 },
   arrowRight: { marginLeft: -18 },
   arrowText: { color: '#2d6cdf', fontSize: 18, fontWeight: '800' },
+  indicators: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 8 },
+  indicator: { backgroundColor: '#c9dcf6', borderRadius: 4, height: 8, width: 8 },
+  indicatorActive: { backgroundColor: '#2d6cdf', width: 20 },
 });
-
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
   return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
 }
@@ -390,6 +402,27 @@ function FolderCard({ folder, onPress }: { folder: DriveFolder; onPress: () => v
 function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (folder: DriveFolder) => void }) {
   if (!folders.length) return null;
   return <View style={styles.section}><SectionTitle title="Recordings" /><View style={folderStyles.folderGrid}>{folders.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => onOpen(folder)} />)}</View></View>;
+}
+
+function HomeCategorySection({ category, recordings }: { category: Category; recordings: Recording[] }) {
+  const [minutes, setMinutes] = useState(35);
+  const [filterEnabled, setFilterEnabled] = useState(false);
+  const categoryRecordings = recordings.filter((recording) => recording.categoryPath?.some((entry) => entry.id === category.id) || recording.categoryId === category.id);
+  const filteredRecordings = !filterEnabled ? categoryRecordings : categoryRecordings.filter((recording) => {
+    const durationMinutes = Number(recording.durationSeconds) / 60;
+    return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - minutes) <= 1;
+  });
+  return <View style={styles.section}>
+    <View style={styles.sectionTitleRow}>
+      <Link href={`/categories/${category.id}` as never}><Text style={styles.sectionTitle}>{category.name}</Text></Link>
+      <Link href={`/categories/${category.id}` as never}><Text style={styles.viewAll}>Open category</Text></Link>
+    </View>
+    <View style={styles.homeCategoryFilter}>
+      <RangeSlider accessibilityLabel={`Filter ${category.name} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="How much time do you have?" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrackCompact} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} />
+      <View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching` : `${categoryRecordings.length} recordings`}</Text>{filterEnabled && <Pressable accessibilityLabel={`Reset ${category.name} duration filter`} onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View>
+    </View>
+    {filteredRecordings.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{filteredRecordings.slice(0, 12).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView> : <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings available yet.'}</Text>}
+  </View>;
 }
 
 function PublicFolderView({ folderId }: { folderId: string }) {
@@ -451,6 +484,7 @@ export function PublicHome() {
   }}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
+      <ContentCarousel items={payload?.carousel || []} />
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
       {calendarError && <Text style={styles.sessionHint}>Calendar shelves are temporarily unavailable: {calendarError}</Text>}
@@ -458,7 +492,7 @@ export function PublicHome() {
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
-      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><View style={styles.categoryGrid}>{(payload?.categories || []).map((category) => <Link key={category.id} href={`/categories/${category.id}`} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse shiurim'}</Text></Pressable></Link>)}</View></View>
+      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Top-level categories</Text>{(payload?.categories || []).filter((category) => !category.parentId).map((category) => <HomeCategorySection key={category.id} category={category} recordings={recordings} />)}</View>
       <Shelf title="Continue Listening" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
       {lazyError && <View style={styles.state}><Text style={styles.stateText}>{lazyError}</Text><Pressable onPress={() => { fullHomeRequested.current = false; setLazyError(null); loadRemainingHome(); }}><Text style={{ color: '#1d4ea8', fontWeight: '700' }}>Load recordings</Text></Pressable></View>}
@@ -563,6 +597,7 @@ const styles = StyleSheet.create({
   privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
   sessionCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, padding: 18 },
   categoryTimeCard: { backgroundColor: '#eef6ff', borderColor: '#cfe0ff', borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
+  homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 12, borderWidth: 1, marginBottom: 12, marginTop: 10, padding: 12 },
   categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
@@ -585,6 +620,7 @@ const styles = StyleSheet.create({
   sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
   sessionSliderValue: { color: '#2d6cdf', fontSize: 13, fontWeight: '800' },
   timeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16, marginTop: 12 },
+  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 12, marginTop: 8 },
   timeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   timeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   header: {

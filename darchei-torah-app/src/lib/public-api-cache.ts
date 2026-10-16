@@ -13,14 +13,19 @@ export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<
   const pending = pendingRequests.get(url);
   if (pending) return pending as Promise<T>;
 
-  const request = fetch(url)
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const request = fetch(url, { signal: controller.signal })
     .then(async (response) => {
       const value = await response.json() as T & { error?: string };
       if (!response.ok) throw new Error(value.error || 'Unable to load public data');
       responseCache.set(url, { value, expiresAt: Date.now() + ttlMs });
       return value;
     })
-    .finally(() => pendingRequests.delete(url));
+    .finally(() => {
+      clearTimeout(timeout);
+      pendingRequests.delete(url);
+    });
 
   pendingRequests.set(url, request);
   return request;
