@@ -473,7 +473,21 @@ export function PublicHome() {
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
-  useEffect(() => { if (folderId) return; fetchPublicJson<HomePayload>('/api/home?summary=1').then(setPayload).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the library')).finally(() => { setLoading(false); notifyOpeningReady(); }); }, [folderId]);
+  useEffect(() => {
+    if (folderId) return;
+    let active = true;
+    fetchPublicJson<HomePayload>('/api/home?summary=1')
+      .then((value) => { if (active) setPayload(value); })
+      .catch((reason) => {
+        if (!active) return;
+        const message = reason instanceof Error && reason.name === 'AbortError'
+          ? 'The library took too long to respond. Please try again.'
+          : reason instanceof Error ? reason.message : 'Unable to load the library';
+        setError(message);
+      })
+      .finally(() => { if (active) { setLoading(false); notifyOpeningReady(); } });
+    return () => { active = false; };
+  }, [folderId]);
   useEffect(() => {
     if (folderId) return;
     let active = true;

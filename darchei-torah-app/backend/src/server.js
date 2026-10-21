@@ -1271,12 +1271,11 @@ function startDurationHydrationWorker() {
   setInterval(refresh, durationHydrationRefreshMs).unref();
 }
 
-Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).then(() => {
-  app.listen(port, () => {
-    console.log(`Shivti backend listening on ${port}`);
-    startDurationHydrationWorker();
-  });
-}).catch(() => {
-  console.error('Unable to initialize recording calendar');
-  process.exitCode = 1;
+app.listen(port, () => {
+  console.log(`Shivti backend listening on ${port}`);
+  startDurationHydrationWorker();
+});
+
+Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).catch((error) => {
+  console.error('Unable to initialize recording calendar', error?.message || error);
 });

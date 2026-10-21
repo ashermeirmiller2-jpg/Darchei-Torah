@@ -14,7 +14,7 @@ export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<
   if (pending) return pending as Promise<T>;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const timeout = setTimeout(() => controller.abort(), 30_000);
   const request = fetch(url, { signal: controller.signal })
     .then(async (response) => {
       const value = await response.json() as T & { error?: string };
