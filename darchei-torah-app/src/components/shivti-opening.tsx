@@ -46,7 +46,8 @@ const frames: Array<{ top: DimensionValue; left: DimensionValue; width: Dimensio
 export function AnimatedSplashOverlay() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [visible, setVisible] = useState(() => !hasSeenOpening());
+  const [visible, setVisible] = useState(false);
+  const [openingChecked, setOpeningChecked] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const mounted = useRef(true);
   const ready = useRef(false);
@@ -63,6 +64,11 @@ export function AnimatedSplashOverlay() {
   const verseOpacity = useRef(new Animated.Value(0)).current;
   const verseShift = useRef(new Animated.Value(18)).current;
   const translationOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    setVisible(!hasSeenOpening());
+    setOpeningChecked(true);
+  }, []);
 
   const dismiss = () => {
     if (!mounted.current) return;
@@ -168,7 +174,7 @@ export function AnimatedSplashOverlay() {
     };
   }, [chamber, logoGlow, logoOpacity, logoScale, opacity, orbit, reducedMotion, translationOpacity, travel, verseOpacity, verseShift, visible]);
 
-  if (!visible) return null;
+  if (!openingChecked || !visible) return null;
   const compact = width < 420;
   const travelScale = travel.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1.08] });
   const travelShift = travel.interpolate({ inputRange: [0, 1], outputRange: [100, 0] });
