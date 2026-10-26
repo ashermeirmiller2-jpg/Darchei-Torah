@@ -63,6 +63,7 @@ type ListenerContextValue = {
   reorderPlaylist: (playlistId: string, recordingIds: string[]) => void;
   openFullPlayer: () => void;
   seekTo: (seconds: number) => void;
+  seekBy: (seconds: number) => void;
   addToQueue: (recording: ListenerRecording) => void;
   removeFromQueue: (id: string) => void;
   clearQueue: () => void;
@@ -123,6 +124,7 @@ const bootstrapValue: ListenerContextValue = {
   reorderPlaylist: () => {},
   openFullPlayer: () => {},
   seekTo: () => {},
+  seekBy: () => {},
   addToQueue: () => {},
   removeFromQueue: () => {},
   clearQueue: () => {},
@@ -296,6 +298,14 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     if (!activeRecording || !Number.isFinite(position) || position <= 0 || (Number.isFinite(duration) && duration > 0 && position >= duration)) return;
     setPositions((current) => ({ ...current, [activeRecording.id]: position }));
   };
+  const seekBy = (seconds: number) => {
+    if (!Number.isFinite(seconds)) return;
+    const current = Number(status.currentTime);
+    const duration = Number(status.duration);
+    const upperBound = Number.isFinite(duration) && duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
+    const next = Math.max(0, Math.min(upperBound, (Number.isFinite(current) ? current : 0) + seconds));
+    player.seekTo(next);
+  };
   const toggleFavorite = (id: string) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const createPlaylist = (name: string) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); };
   const renamePlaylist = (id: string, name: string) => setPlaylists((current) => current.map((playlist) => playlist.id === id ? { ...playlist, name: name.trim() || playlist.name } : playlist));
@@ -312,7 +322,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     applyPlaybackRate(nextRate);
   };
   const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
-  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
+  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), seekBy, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
   return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;
 }
 

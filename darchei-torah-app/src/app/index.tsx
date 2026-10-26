@@ -123,7 +123,7 @@ function Artwork({ shiur, source, large = false, wide = false, onError }: { shiu
 export default function HomeScreen() {
   if (Platform.OS === 'web') return <PublicHome />;
   const router = useRouter();
-  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo } = useListener();
+  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo, seekBy } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
@@ -368,6 +368,7 @@ export default function HomeScreen() {
           <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
           <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.progressTrack} />
           <View style={styles.timeRow}><Text style={styles.timeText}>{formatTime(status.currentTime)}</Text><Text style={styles.timeText}>{formatTime(status.duration)}</Text></View>
+          <View style={styles.nativeSeekControls}>{[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.nativeSeekControl}><Text style={styles.nativeSeekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}</View>
         </View>
       )}
     </SafeAreaView>
@@ -475,5 +476,8 @@ const styles = StyleSheet.create({
   progressTrack: { backgroundColor: '#4B535C', borderRadius: 3, height: 4, marginTop: 12, overflow: 'hidden' },
   progressFill: { backgroundColor: '#2d6cdf', height: 4 },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 10, paddingTop: 5 },
+  nativeSeekControls: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 2 },
+  nativeSeekControl: { backgroundColor: '#202831', borderColor: '#3b4651', borderRadius: 999, borderWidth: 1, minHeight: 34, paddingHorizontal: 9, paddingVertical: 7 },
+  nativeSeekControlText: { color: '#b8d7ff', fontSize: 11, fontWeight: '800' },
   timeText: { color: '#89909A', fontSize: 10 },
 });

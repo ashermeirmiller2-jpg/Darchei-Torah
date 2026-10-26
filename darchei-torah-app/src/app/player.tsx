@@ -42,6 +42,7 @@ export default function FullPlayer() {
     queue,
     play,
     seekTo,
+    seekBy,
     repeatMode,
     setRepeatMode,
     playbackRate,
@@ -80,6 +81,9 @@ export default function FullPlayer() {
         <View style={styles.times}>
           <Text style={styles.timeText}>{format(status.currentTime)}</Text>
           <Text style={styles.timeText}>{format(status.duration)}</Text>
+        </View>
+        <View style={styles.seekControls}>
+          {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
         </View>
 
         {showSkipToShiur && (
@@ -164,6 +168,9 @@ const styles = StyleSheet.create({
   fill: { backgroundColor: '#2d6cdf', height: 10 },
   times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, width: '100%' },
   timeText: { color: '#5b6e8d', fontSize: 12 },
+  seekControls: { flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 12 },
+  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 38, paddingHorizontal: 11, paddingVertical: 9 },
+  seekControlText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
   controls: { alignItems: 'center', flexDirection: 'row', gap: 20, marginTop: 25 },
   controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 42, justifyContent: 'center', width: 42 },
   controlIcon: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },

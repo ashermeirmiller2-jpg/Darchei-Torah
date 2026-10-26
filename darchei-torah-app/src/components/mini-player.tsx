@@ -52,6 +52,7 @@ export function MiniPlayer() {
     playbackRate,
     setPlaybackRate,
     play,
+    seekBy,
   } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -99,6 +100,9 @@ export function MiniPlayer() {
         </View>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
+        <View style={styles.seekControls}>
+          {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+        </View>
       </View>
 
       {isDesktop && expanded && (
@@ -230,6 +234,9 @@ const styles = StyleSheet.create({
   expandText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
   progress: { backgroundColor: '#dfeaf7', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
   fill: { backgroundColor: '#2d6cdf', height: 3 },
+  seekControls: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 6 },
+  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 34, paddingHorizontal: 9, paddingVertical: 7 },
+  seekControlText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
   panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
   panel: {
     backgroundColor: '#fff',
