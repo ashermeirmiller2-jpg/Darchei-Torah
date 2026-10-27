@@ -257,10 +257,7 @@ const parshaAliases = {
 };
 
 function hasParshaTitleMatch(recording, expectedParshiot) {
-  const explicit = recording.parshaName || recording.parsha;
-  const source = explicit === undefined || explicit === null
-    ? [recording.title, recording.name].filter(Boolean).join(' ')
-    : (Array.isArray(explicit) ? explicit.join(' ') : String(explicit));
+  const source = String(recording.title || '');
   const normalized = normalizeParshaText(source);
   if (!normalized) return false;
   const tokens = new Set(normalized.split(' '));

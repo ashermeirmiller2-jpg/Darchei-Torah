@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
@@ -345,59 +345,59 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
 }
 
 function ContentCarousel({ items }: { items: CarouselItem[] }) {
-  const scrollRef = useRef<ScrollView>(null);
-  const indexRef = useRef(0);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const cardWidth = Math.max(240, Math.min(760, viewportWidth - 72));
+  const slideOffset = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => subscription.remove();
   }, []);
   useEffect(() => {
+    if (activeIndex >= items.length && items.length) setActiveIndex(0);
+  }, [activeIndex, items.length]);
+  useEffect(() => {
+    if (!items.length) return;
+    slideOffset.setValue(0);
+    const animation = Animated.timing(slideOffset, { toValue: 1, duration: reducedMotion ? 0 : 280, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [activeIndex, items.length, reducedMotion, slideOffset]);
+  useEffect(() => {
     if (!items.length || paused || reducedMotion || items.length < 2) return;
     const interval = setInterval(() => {
-      indexRef.current = (indexRef.current + 1) % items.length;
-      scrollRef.current?.scrollTo({ x: indexRef.current * cardWidth, animated: true });
+      setActiveIndex((index) => (index + 1) % items.length);
     }, 7000);
     return () => clearInterval(interval);
-  }, [items.length, paused, reducedMotion, cardWidth]);
+  }, [items.length, paused, reducedMotion]);
   if (!items.length) return null;
+  const showIndex = (index: number) => {
+    slideOffset.setValue(0);
+    setActiveIndex(index);
+  };
   const scrollBy = (direction: 1 | -1) => {
     setPaused(true);
-    indexRef.current = (indexRef.current + direction + items.length) % items.length;
-    scrollRef.current?.scrollTo({ x: indexRef.current * cardWidth, animated: true });
+    showIndex((activeIndex + direction + items.length) % items.length);
   };
   return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
     <View style={carouselStyles.section}>
     <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><Text style={carouselStyles.arrowText}>‹</Text></Pressable>
-    <ScrollView
-      ref={scrollRef}
-      horizontal
-      pagingEnabled
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={carouselStyles.track}
-      snapToInterval={cardWidth}
-      onTouchStart={() => setPaused(true)}
-      onScrollBeginDrag={() => setPaused(true)}
-      onMomentumScrollEnd={(event) => {
-        indexRef.current = Math.max(0, Math.min(items.length - 1, Math.round(event.nativeEvent.contentOffset.x / cardWidth)));
-      }}
-    >
-      {items.map((item) => <CarouselCard item={item} key={item.id} width={cardWidth} />)}
-    </ScrollView>
+    <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={() => setPaused(true)} onTouchEnd={() => setPaused(false)}>
+      <CarouselCard item={items[activeIndex]} width={cardWidth} />
+    </Animated.View>
     <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><Text style={carouselStyles.arrowText}>›</Text></Pressable>
     </View>
-    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { setPaused(true); indexRef.current = index; scrollRef.current?.scrollTo({ x: index * cardWidth, animated: true }); }} style={[carouselStyles.indicator, index === indexRef.current && carouselStyles.indicatorActive]} />)}</View>
+    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { setPaused(true); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
   </View>;
 }
 
 const carouselStyles = StyleSheet.create({
   wrapper: { marginTop: 4 },
   section: { alignItems: 'center', flexDirection: 'row', marginTop: 4, position: 'relative' },
-  track: { paddingHorizontal: 4, paddingVertical: 4 },
+  activeSlide: { alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
   cardCover: { aspectRatio: 2.35, backgroundColor: '#dfeaf7', width: '100%' },
   cardBody: { padding: 10 },
@@ -461,11 +461,11 @@ const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText
 export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
   const [calendarPayload, setCalendarPayload] = useState<HomePayload | null>(null);
-  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [lazyError, setLazyError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retryToken, setRetryToken] = useState(0);
   const { positions } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
@@ -477,7 +477,7 @@ export function PublicHome() {
     if (folderId) return;
     let active = true;
     fetchPublicJson<HomePayload>('/api/home?summary=1')
-      .then((value) => { if (active) setPayload(value); })
+      .then((value) => { if (active) { setPayload(value); setCalendarPayload(value); setError(null); } })
       .catch((reason) => {
         if (!active) return;
         const message = reason instanceof Error && reason.name === 'AbortError'
@@ -485,19 +485,9 @@ export function PublicHome() {
           : reason instanceof Error ? reason.message : 'Unable to load the library';
         setError(message);
       })
-      .finally(() => { if (active) { setLoading(false); notifyOpeningReady(); } });
+      .finally(() => { if (active) { setLoading(false); notifyOpeningReady(); }       });
     return () => { active = false; };
-  }, [folderId]);
-  useEffect(() => {
-    if (folderId) return;
-    let active = true;
-    const refresh = () => fetchPublicJson<HomePayload>('/api/home/calendar', 30_000)
-      .then((value) => { if (active) { setCalendarPayload(value); setCalendarError(null); } })
-      .catch((reason) => { if (active) setCalendarError(reason instanceof Error ? reason.message : 'Unable to load calendar recordings'); });
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, 60_000);
-    return () => { active = false; clearInterval(timer); };
-  }, [folderId]);
+  }, [folderId, retryToken]);
   const router = useRouter();
   const loadRemainingHome = () => {
     if (fullHomeRequested.current) return;
@@ -522,12 +512,10 @@ export function PublicHome() {
     if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 500) loadRemainingHome();
   }}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
-    {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The library is unavailable</Text><Text style={styles.stateText}>{error}</Text></View> : <>
+    {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library, categories, carousel, and this week’s Parsha</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
-      {calendarError && <Text style={styles.sessionHint}>Calendar shelves are temporarily unavailable: {calendarError}</Text>}
-
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />

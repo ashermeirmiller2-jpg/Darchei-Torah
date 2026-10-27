@@ -55,6 +55,7 @@ async function run() {
   assert.equal(hasParshaTitleMatch({ title: 'A recording about Boaz' }, ['Bo']), false);
   assert.equal(hasParshaTitleMatch({ title: 'Parshas Ki Savo' }, ['Ki Tavo']), true);
   assert.equal(hasParshaTitleMatch({ title: 'An unrelated shiur' }, ['Noach']), false);
+  assert.equal(hasParshaTitleMatch({ title: 'An unrelated shiur', parshaName: 'Noach' }, ['Noach']), false);
 
   const parshaRecordings = getRecordingsForThisWeekParsha([
     { id: 'title-match', title: 'Parshas Noach' },
@@ -62,7 +63,7 @@ async function run() {
     { id: 'duplicate', title: 'Noach', parsha: ['Noach'] },
     { id: 'wrong-week', title: 'Parshas Lech Lecha' },
   ], ['Noach']);
-  assert.deepEqual(parshaRecordings.map((recording) => recording.id), ['title-match', 'structured-match', 'duplicate']);
+  assert.deepEqual(parshaRecordings.map((recording) => recording.id), ['title-match', 'duplicate']);
   assert.equal(new Set(parshaRecordings.map((recording) => recording.id)).size, parshaRecordings.length);
   assert.equal(getWeeklyParshaSourceCategoryId([{ id: 'shmuzin', name: 'Shmuzin' }], {}).toString(), 'shmuzin');
   assert.equal(getWeeklyParshaSourceCategoryId([{ id: 'other', name: 'Other' }], {}), null);
