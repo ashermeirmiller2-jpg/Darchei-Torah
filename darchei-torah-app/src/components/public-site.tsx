@@ -476,8 +476,11 @@ export function PublicHome() {
   useEffect(() => {
     if (folderId) return;
     let active = true;
-    fetchPublicJson<HomePayload>('/api/home?summary=1')
-      .then((value) => { if (active) { setPayload(value); setCalendarPayload(value); setError(null); } })
+    Promise.all([
+      fetchPublicJson<HomePayload>('/api/home?summary=1'),
+      fetchPublicJson<HomePayload>('/api/home/calendar', 30_000),
+    ])
+      .then(([value, calendar]) => { if (active) { setPayload(value); setCalendarPayload(calendar); setError(null); } })
       .catch((reason) => {
         if (!active) return;
         const message = reason instanceof Error && reason.name === 'AbortError'
