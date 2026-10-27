@@ -98,11 +98,23 @@ let discoveryCache = null;
 let discoveryPromise = null;
 const driveContentsCache = new Map();
 const driveContentsPromises = new Map();
+const maxDriveContentsCacheEntries = 128;
 let githubBranchPromise = null;
 const persistentCache = new Map();
 const persistentCacheTtlMs = 30 * 1000;
+const maxPersistentCacheEntries = 64;
 let contentMutationTail = Promise.resolve();
 let analyticsMutationTail = Promise.resolve();
+
+function setBoundedCache(cache, key, value, maxEntries) {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+}
 
 app.use((req, res, next) => {
   const origin = req.get('origin');
@@ -196,7 +208,7 @@ async function readStoredFile(relativePath) {
   if (!githubContentsEnabled) {
     try {
       const value = await fsp.readFile(path.join(dataDirectory, relativePath));
-      persistentCache.set(relativePath, { createdAt: Date.now(), value });
+      setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
       return value;
     } catch (error) {
       if (error.code === 'ENOENT') return null;
@@ -213,7 +225,7 @@ async function readStoredFile(relativePath) {
   }
   if (!content?.content) throw storageError('GitHub content storage returned an unreadable file', 502);
   const value = Buffer.from(content.content.replace(/\n/g, ''), 'base64');
-  persistentCache.set(relativePath, { createdAt: Date.now(), value });
+  setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
   return value;
 }
 
@@ -238,7 +250,7 @@ async function writeStoredFile(relativePath, bytes, message) {
     });
     if (!response.ok) throw storageError(`Unable to write GitHub content storage (${response.status})`, response.status);
   }
-  persistentCache.set(relativePath, { createdAt: Date.now(), value });
+  setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
 }
 
 async function deleteStoredFile(relativePath, message) {
@@ -410,7 +422,7 @@ async function listDriveContents(parentId, diagnostics = null) {
   const pending = driveContentsPromises.get(parentId);
   if (pending) return pending;
   const request = fetchDriveContents(parentId, diagnostics).then((contents) => {
-    driveContentsCache.set(parentId, { createdAt: Date.now(), contents });
+    setBoundedCache(driveContentsCache, parentId, { createdAt: Date.now(), contents }, maxDriveContentsCacheEntries);
     return contents;
   }).finally(() => driveContentsPromises.delete(parentId));
   driveContentsPromises.set(parentId, request);
@@ -423,14 +435,28 @@ async function listRecordings() {
 }
 
 async function listRecordingEntries(parentId, ownerFolder = null, visited = new Set(), initialContents = null, folderPath = [], diagnostics = null) {
-  if (visited.has(parentId)) return [];
-  visited.add(parentId);
-  const contents = initialContents || await listDriveContents(parentId, diagnostics);
-  const nested = await Promise.all(contents.folders.map((folder) => listRecordingEntries(folder.id, ownerFolder || folder, visited, null, [...folderPath, folder], diagnostics)));
-  return [
-    ...contents.recordings.map((file) => ({ file, folder: ownerFolder, folderPath })),
-    ...nested.flat(),
-  ];
+  const entries = [];
+  const pending = [{ parentId, ownerFolder, initialContents, folderPath }];
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || visited.has(current.parentId)) continue;
+    visited.add(current.parentId);
+    const contents = current.initialContents || await listDriveContents(current.parentId, diagnostics);
+    entries.push(...contents.recordings.map((file) => ({
+      file,
+      folder: current.ownerFolder,
+      folderPath: current.folderPath,
+    })));
+    for (const folder of contents.folders) {
+      pending.push({
+        parentId: folder.id,
+        ownerFolder: current.ownerFolder || folder,
+        initialContents: null,
+        folderPath: [...current.folderPath, folder],
+      });
+    }
+  }
+  return entries;
 }
 
 let durationHydrationInFlight = false;
