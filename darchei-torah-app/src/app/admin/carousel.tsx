@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
 
@@ -35,9 +35,18 @@ export default function CarouselAdmin() {
     const saved = await response.json() as { item?: CarouselItem };
     if (image && saved.item?.id) {
       const form = new FormData();
-      form.append('image', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
+      if (Platform.OS === 'web') {
+        const imageBlob = await fetch(image.uri).then((imageResponse) => imageResponse.blob());
+        form.append('image', imageBlob, image.name);
+      } else {
+        form.append('image', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
+      }
       const imageResponse = await fetch(adminApiUrl(`/api/admin/carousel/${saved.item.id}/image`), { method: 'POST', headers: { Authorization: ['Bearer', session.token].join(' ') }, body: form });
-      if (!imageResponse.ok) { setMessage('Carousel item saved, but the image upload failed'); return; }
+      if (!imageResponse.ok) {
+        const uploadError = await imageResponse.json().catch(() => ({})) as { error?: string };
+        setMessage(`Carousel item saved, but the image upload failed: ${uploadError.error || imageResponse.status}`);
+        return;
+      }
     }
     setMessage(`Carousel item ${editingId ? 'updated' : 'added'}`);
     setDraft({ title: '', altText: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); setImage(null); setEditingId(null); void load();
