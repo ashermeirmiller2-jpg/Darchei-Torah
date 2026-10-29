@@ -45,7 +45,7 @@ export function MiniPlayer() {
   }, []);
 
   if (!activeRecording || pathname === '/player') return null;
-  const compact = width < 820;
+  const compact = width < 960;
   const savedPosition = Number(positions[activeRecording.id]);
   const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
   const title = normalizeRecordingTitle(activeRecording.title);
@@ -68,14 +68,21 @@ export function MiniPlayer() {
             <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
           </View>
         </Pressable>
-        <View style={styles.transport}>
-          <Pressable accessibilityLabel="Previous recording" onPress={previous} style={styles.transportButton}><Text style={styles.transportText}>⏮</Text></Pressable>
-          <Pressable accessibilityLabel="Rewind 15 seconds" onPress={() => seekBy(-15)} style={styles.transportButton}><Text style={styles.transportText}>↶15</Text></Pressable>
-          <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={togglePlay} style={styles.play}>
-            <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
-          </Pressable>
-          <Pressable accessibilityLabel="Forward 15 seconds" onPress={() => seekBy(15)} style={styles.transportButton}><Text style={styles.transportText}>↷15</Text></Pressable>
-          <Pressable accessibilityLabel="Next recording" onPress={next} style={styles.transportButton}><Text style={styles.transportText}>⏭</Text></Pressable>
+        <View style={[styles.transportGroup, compact && styles.transportGroupCompact]}>
+          <View style={styles.transport}>
+            <Pressable accessibilityLabel="Previous recording" onPress={previous} style={styles.transportButton}><Text style={styles.transportText}>⏮</Text></Pressable>
+            <Pressable accessibilityLabel="Rewind 15 seconds" onPress={() => seekBy(-15)} style={styles.transportButton}><Text style={styles.transportText}>↶15</Text></Pressable>
+            <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={togglePlay} style={styles.play}>
+              <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
+            </Pressable>
+            <Pressable accessibilityLabel="Forward 15 seconds" onPress={() => seekBy(15)} style={styles.transportButton}><Text style={styles.transportText}>↷15</Text></Pressable>
+            <Pressable accessibilityLabel="Next recording" onPress={next} style={styles.transportButton}><Text style={styles.transportText}>⏭</Text></Pressable>
+          </View>
+          {!compact && <View style={styles.progressRow}>
+            <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
+            <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
+            <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
+          </View>}
         </View>
         {!compact && volumeSupported && <View style={styles.volumeControl}>
           <Text style={styles.utilityLabel}>Volume</Text>
@@ -88,14 +95,14 @@ export function MiniPlayer() {
           <Text style={styles.expandText}>⤢</Text>
         </Pressable>
       </View>
-      <View style={[styles.progressRow, compact && styles.progressRowCompact]}>
+      {compact && <View style={[styles.progressRow, styles.progressRowCompact]}>
         <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
         <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
-        {compact && volumeSupported && <View style={styles.mobileVolume}>
+        {volumeSupported && <View style={styles.mobileVolume}>
           <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={changeVolume} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
         </View>}
-      </View>
+      </View>}
       <View style={[styles.utilityRow, compact && styles.utilityRowCompact]}>
         <SleepTimerControls compact />
         {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
@@ -117,13 +124,15 @@ const styles = StyleSheet.create({
   copy: { flex: 1, marginLeft: 9, minWidth: 0 },
   title: { color: '#142950', fontSize: 12, fontWeight: '700' },
   speaker: { color: '#65768b', fontSize: 10, marginTop: 2 },
+  transportGroup: { alignItems: 'center', flex: 1, gap: 2, minWidth: 210 },
+  transportGroupCompact: { flexDirection: 'row', minWidth: 0 },
   transport: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
   transportButton: { alignItems: 'center', borderRadius: 20, height: 34, justifyContent: 'center', minWidth: 30, paddingHorizontal: 2 },
   transportText: { color: '#425673', fontSize: 11, fontWeight: '700' },
   play: { alignItems: 'center', backgroundColor: '#1d4ea8', borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
   playText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
-  progressRow: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 3, minHeight: 16 },
-  progressRowCompact: { flexWrap: 'wrap' },
+  progressRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 16, width: '100%' },
+  progressRowCompact: { flexWrap: 'wrap', marginTop: 3 },
   progress: { backgroundColor: '#dfeaf7', borderRadius: 999, flex: 1, height: 5, overflow: 'hidden' },
   timeText: { color: '#7d8ca3', fontSize: 9, minWidth: 28 },
   volumeControl: { alignItems: 'center', flexDirection: 'row', gap: 6, width: 132 },

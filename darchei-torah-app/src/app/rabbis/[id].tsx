@@ -55,7 +55,7 @@ export default function RabbiProfile() {
 
   const toListenerRecording = (recording: Recording): ListenerRecording => ({
     id: recording.id,
-    title: normalizeRecordingTitle(recording.title || recording.name),
+    title: normalizeRecordingTitle(recording.title),
     speaker: recording.rabbiName || rabbi?.name || 'Shivti',
     category: recording.category || 'Torah',
     source: apiUrl(recording.streamUrl),
@@ -105,7 +105,7 @@ export default function RabbiProfile() {
         const listenerRecording = toListenerRecording(recording);
         const active = activeRecording?.id === recording.id;
         const skipSeconds = getShiurSkipSeconds(listenerRecording);
-        const recordingTitle = normalizeRecordingTitle(recording.title || recording.name);
+        const recordingTitle = normalizeRecordingTitle(recording.title);
         return <View key={recording.id} style={styles.recording}>
           <Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)} style={styles.recordingArtwork}>{recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl ? <Image source={{ uri: apiUrl(recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl || '') }} style={StyleSheet.absoluteFill} /> : <Text style={styles.artworkFallback}>SHIUR</Text>}</Pressable>
           <View style={styles.recordingCopy}><Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)}><Text adjustsFontSizeToFit minimumFontScale={0.78} numberOfLines={2} style={styles.recordingTitle}>{recordingTitle}</Text></Pressable><Text style={styles.recordingMeta}>{recording.category || 'Torah'}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text></View>

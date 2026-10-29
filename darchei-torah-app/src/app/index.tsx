@@ -81,7 +81,7 @@ function toShiur(recording: DriveShiur): Shiur {
 
   return {
     id: recording.id,
-    title: normalizeRecordingTitle(recording.title || recording.name),
+    title: normalizeRecordingTitle(recording.title),
     speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
     date: '',

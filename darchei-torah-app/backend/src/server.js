@@ -11,7 +11,7 @@ const { getDateAwareFeaturedRecordings, getRecordingsForThisWeekParsha, getThisW
 const { matchesRecordingSearch } = require('./library-rules');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
-const { displayRecordingTitle } = require('./recording-title');
+const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recording-title');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -801,7 +801,7 @@ function recordingMetadata(content, file) {
   return {
     ...publicSaved,
     id: file.id,
-    title: displayRecordingTitle(saved.title, '', recordingTimeZone, file.name, hebcalIsrael),
+    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
@@ -850,8 +850,8 @@ function buildHome(content, files, covers, folders = []) {
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
-  const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone, true);
-  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone, true);
+  const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone, true).filter((recording) => hasDisplayableRecordingTitle(recording.title));
+  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone, true).filter((recording) => hasDisplayableRecordingTitle(recording.title));
   const thisWeekParsha = getThisWeekParsha(new Date(), recordingTimeZone, hebcalIsrael);
   const weeklyCategoryId = getWeeklyParshaSourceCategoryId(content.categories, content.settings);
   const weeklyCategoryIds = weeklyCategoryId ? getDescendantCategoryIds(content.categories, weeklyCategoryId) : new Set();
@@ -1196,7 +1196,7 @@ app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
     res.status(500).json({ error: 'Unable to delete category' });
   }
 });
-app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, '', recordingTimeZone, undefined, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
+app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, recordingTimeZone, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
 async function getRecordingMetadata(drive, recordingId) {
   const response = await drive.files.get({
     fileId: recordingId,

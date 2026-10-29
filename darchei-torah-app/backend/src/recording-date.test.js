@@ -7,7 +7,7 @@ const {
   parseFilenameRecordingDate,
   recordingDateForFile,
 } = require('./recording-date');
-const { displayRecordingTitle } = require('./recording-title');
+const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recording-title');
 
 async function run() {
   await initializeRecordingCalendar();
@@ -44,14 +44,15 @@ async function run() {
   assert.equal(formatParenthesizedRecordingDate(2, 30, 26, zone), null);
   assert.match(septemberDate || '', /^Thursday, Sep 3, 2026 — Parshas Nitzavim-Vayeilech — /);
   assert.match(augustDate || '', /^Monday, Aug 4, 2036 — /);
-  assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', '', zone), 'RB Shiur');
-  assert.equal(displayRecordingTitle('(9-3-26)', '', zone), '');
-  assert.equal(displayRecordingTitle('(9-3-26)', '', zone, 'Maseches_Kiddushin_2.mp3'), 'Maseches Kiddushin 2');
-  assert.equal(displayRecordingTitle('Maseches Kiddushin (9-3-26)', '', zone), 'Maseches Kiddushin');
-  assert.equal(displayRecordingTitle('', '', zone, '410729_0911.mp3'), '');
-  const timestampTitle = displayRecordingTitle('260917 1245.mp3', 'friendly date', zone);
-  assert.equal(timestampTitle, 'friendly date');
-  assert.equal(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', '', zone), 'Maseches Kiddushin 2');
+  assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', zone), 'RB Shiur');
+  assert.equal(displayRecordingTitle('(9-3-26)', zone), '');
+  assert.equal(displayRecordingTitle('Maseches Kiddushin (9-3-26)', zone), 'Maseches Kiddushin');
+  assert.equal(displayRecordingTitle('', zone), '');
+  assert.equal(displayRecordingTitle('260917 1245.mp3', zone), '');
+  assert.equal(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', zone), 'Maseches Kiddushin 2');
+  assert.equal(hasDisplayableRecordingTitle(''), false);
+  assert.equal(hasDisplayableRecordingTitle('261028_1743.mp3'), false);
+  assert.equal(hasDisplayableRecordingTitle('Maseches Kiddushin (9-3-26)'), true);
   console.log('recording date parser and Parsha tests passed');
 }
 

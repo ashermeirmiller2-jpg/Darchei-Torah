@@ -17,12 +17,12 @@ function cleanDisplayTitle(value, timeZone, israel) {
   return normalized;
 }
 
-function displayRecordingTitle(value, fallback = '', timeZone, filename = value, israel = false) {
-  for (const candidate of [value, fallback, filename]) {
-    const title = cleanDisplayTitle(candidate, timeZone, israel);
-    if (title) return title;
-  }
-  return '';
+function displayRecordingTitle(value, timeZone, israel = false) {
+  return cleanDisplayTitle(value, timeZone, israel);
 }
 
-module.exports = { displayRecordingTitle };
+function hasDisplayableRecordingTitle(value) {
+  return Boolean(cleanDisplayTitle(value));
+}
+
+module.exports = { displayRecordingTitle, hasDisplayableRecordingTitle };
