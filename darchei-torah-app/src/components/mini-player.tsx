@@ -1,11 +1,11 @@
 import { Image } from 'expo-image';
-import { usePathname } from 'expo-router';
-import { Pressable, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
+import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
-import { PLAYBACK_RATES, useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
@@ -14,146 +14,295 @@ const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
 function formatTime(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0:00';
-  return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+  const minutes = Math.floor(value / 60);
+  const seconds = Math.floor(value % 60);
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-function SpeedOptions({ selected, onSelect }: { selected: number; onSelect: (rate: number) => void }) {
-  return <View style={styles.speedOptions}>{PLAYBACK_RATES.map((rate) => (
-    <Pressable key={rate} onPress={() => onSelect(rate)} style={[styles.speedOption, selected === rate && styles.speedOptionActive]}>
-      <Text style={[styles.speedOptionText, selected === rate && styles.speedOptionTextActive]}>{rate.toFixed(1)}x</Text>
-    </Pressable>
-  ))}</View>;
+function triggerDownload(recordingId: string, title: string) {
+  if (typeof document === 'undefined') return;
+  const anchor = document.createElement('a');
+  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.target = '_blank';
+  anchor.rel = 'noopener';
+  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
 }
 
 export function MiniPlayer() {
-  const { activeRecording, status, positions, player, previous, next, seekBy, playbackRate, setPlaybackRate, openFullPlayer, resumeFromSavedPosition } = useListener();
+  const {
+    activeRecording,
+    status,
+    positions,
+    openFullPlayer,
+    player,
+    queue,
+    next,
+    previous,
+    toggleFavorite,
+    isFavorite,
+    addToQueue,
+    removeFromQueue,
+    clearQueue,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    setRepeatMode,
+    playbackRate,
+    setPlaybackRate,
+    play,
+    seekBy,
+    resumeFromSavedPosition,
+  } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const pathname = usePathname();
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [volume, setVolume] = useState(1);
-  const [volumeSupported, setVolumeSupported] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    setVolume(Number.isFinite(player.volume) ? player.volume : 1);
-  }, [player]);
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const userAgent = navigator.userAgent;
-    const isIOS = /iPad|iPhone|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1);
-    setVolumeSupported(!isIOS);
-  }, []);
+  useEffect(() => setHydrated(true), []);
+  const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
+  if (!activeRecording) return null;
 
-  if (!activeRecording || pathname === '/player') return null;
-  const compact = width < 960;
+  const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
+  const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
+  const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && (status.duration <= 0 || status.duration > shiurSkipSeconds);
   const savedPosition = Number(positions[activeRecording.id]);
   const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
-  const title = normalizeRecordingTitle(activeRecording.title);
-  const changeVolume = (value: number) => {
-    if (!volumeSupported) return;
-    player.volume = value;
-    setVolume(value);
+  const openPanel = () => {
+    if (Platform.OS === 'web' && isDesktop) {
+      setExpanded(true);
+      return;
+    }
+    openFullPlayer();
   };
-  const togglePlay = () => (status.playing ? player.pause() : player.play());
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(8, insets.bottom) }]}>
-      <View style={[styles.barRow, compact && styles.barRowCompact]}>
-        <Pressable accessibilityLabel="Open full-screen player" onPress={openFullPlayer} style={styles.identity}>
-          <View style={styles.art}>
-            {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
-          </View>
-          <View style={styles.copy}>
-            <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.title}>{title}</Text>
-            <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
-          </View>
-        </Pressable>
-        <View style={[styles.transportGroup, compact && styles.transportGroupCompact]}>
-          <View style={styles.transport}>
-            <Pressable accessibilityLabel="Previous recording" onPress={previous} style={styles.transportButton}><Text style={styles.transportText}>⏮</Text></Pressable>
-            <Pressable accessibilityLabel="Rewind 15 seconds" onPress={() => seekBy(-15)} style={styles.transportButton}><Text style={styles.transportText}>↶15</Text></Pressable>
-            <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={togglePlay} style={styles.play}>
+    <>
+      <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
+        <View style={styles.topRow}>
+          <Pressable onPress={openPanel} style={styles.identity}>
+            <View style={styles.art}>
+              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
+            </View>
+            <View style={styles.copy}>
+              <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+              <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
+            </View>
+          </Pressable>
+          <View style={styles.rightControls}>
+            <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
               <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
             </Pressable>
-            <Pressable accessibilityLabel="Forward 15 seconds" onPress={() => seekBy(15)} style={styles.transportButton}><Text style={styles.transportText}>↷15</Text></Pressable>
-            <Pressable accessibilityLabel="Next recording" onPress={next} style={styles.transportButton}><Text style={styles.transportText}>⏭</Text></Pressable>
+            {isDesktop && (
+              <Pressable onPress={() => setExpanded((current) => !current)} style={styles.expand}>
+                <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
+              </Pressable>
+            )}
           </View>
-          {!compact && <View style={styles.progressRow}>
-            <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
-            <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
-            <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
-          </View>}
         </View>
-        {!compact && volumeSupported && <View style={styles.volumeControl}>
-          <Text style={styles.utilityLabel}>Volume</Text>
-          <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={changeVolume} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
-        </View>}
-        <Pressable accessibilityLabel="Playback speed" onPress={() => setSpeedMenuOpen((open) => !open)} style={styles.speedButton}>
-          <Text style={styles.speedButtonText}>{playbackRate.toFixed(1)}x⌄</Text>
-        </Pressable>
-        <Pressable accessibilityLabel="Expand full-screen player" onPress={openFullPlayer} style={styles.expandButton}>
-          <Text style={styles.expandText}>⤢</Text>
-        </Pressable>
-      </View>
-      {compact && <View style={[styles.progressRow, styles.progressRowCompact]}>
-        <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
-        <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
-        {volumeSupported && <View style={styles.mobileVolume}>
-          <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={changeVolume} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
-        </View>}
-      </View>}
-      <View style={[styles.utilityRow, compact && styles.utilityRowCompact]}>
-        <SleepTimerControls compact />
-        {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
+        <View style={styles.secondaryControls}>
+          <View style={styles.seekControls}>
+            {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+          </View>
+          <SleepTimerControls compact />
+          {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
+        </View>
       </View>
-      {speedMenuOpen && <View style={styles.speedMenu}>
-        <SpeedOptions selected={playbackRate} onSelect={(rate) => { setPlaybackRate(rate); setSpeedMenuOpen(false); }} />
-      </View>}
-    </View>
+
+      {isDesktop && expanded && (
+        <View pointerEvents="box-none" style={styles.panelAnchor}>
+          <View style={styles.panel}>
+            <View style={styles.panelHeader}>
+              <Text style={styles.panelTitle}>Now Playing</Text>
+              <Pressable onPress={() => setExpanded(false)} style={styles.closeButton}>
+                <Text style={styles.closeText}>Close</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.panelArtWrap}>
+              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={neutralCover} style={styles.panelLogo} />}
+            </View>
+
+            <Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+            <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
+
+            <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
+
+            <View style={styles.timesRow}>
+              <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
+              <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
+            </View>
+
+            {showSkipToShiur && (
+              <Pressable accessibilityLabel={`Skip to shiur at ${formatTime(shiurSkipSeconds)}`} onPress={() => { player.seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
+                <Text style={styles.skipButtonText}>{`Skip to Shiur · ${formatTime(shiurSkipSeconds)}`}</Text>
+              </Pressable>
+            )}
+
+            <View style={styles.panelControls}>
+              <Pressable onPress={previous} style={styles.controlButton}><Text style={styles.controlButtonText}>⏮</Text></Pressable>
+              <Pressable onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><Text style={styles.primaryControlText}>{status.playing ? '⏸' : '▶'}</Text></Pressable>
+              <Pressable onPress={next} style={styles.controlButton}><Text style={styles.controlButtonText}>⏭</Text></Pressable>
+            </View>
+            {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {formatTime(savedPosition)}</Text></Pressable>}
+            <SleepTimerControls />
+
+            <View style={styles.panelActionGrid}>
+              <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
+              </Pressable>
+              <Pressable onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>↓ Download</Text>
+              </Pressable>
+              <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>＋ Queue</Text>
+              </Pressable>
+              <Pressable onPress={toggleShuffle} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{shuffle ? 'Shuffle on' : 'Shuffle'}</Text>
+              </Pressable>
+              <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}>
+                <Text style={styles.actionChipText}>{repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.rateRow}>
+              <Text style={styles.rateLabel}>Speed</Text>
+              <RangeSlider
+                value={playbackRate}
+                min={0.5}
+                max={2}
+                step={0.1}
+                onChange={setPlaybackRate}
+                formatter={(rate) => `${rate.toFixed(1)}x`}
+                showValue
+                trackStyle={styles.rateTrack}
+                fillStyle={styles.rateFill}
+                thumbStyle={styles.rateThumb}
+                labelStyle={styles.rateLabel}
+                valueStyle={styles.rateValue}
+              />
+            </View>
+
+            <View style={styles.queueSectionHeader}>
+              <Text style={styles.queueSectionTitle}>Up Next</Text>
+              {queue.length > 1 && <Pressable onPress={clearQueue}><Text style={styles.clearQueueText}>Clear</Text></Pressable>}
+            </View>
+
+            {upNext.length ? (
+              <ScrollView style={styles.queueList} showsVerticalScrollIndicator={false}>
+                {upNext.map((recording) => (
+                  <View key={recording.id} style={styles.queueItem}>
+                    <Pressable onPress={() => play(recording, queue)} style={styles.queueInfo}>
+                      <Text style={styles.queueTitle} numberOfLines={1}>{normalizeRecordingTitle(recording.title)}</Text>
+                      <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
+                    </Pressable>
+                    <Pressable onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : (
+              <Text style={styles.emptyText}>No queued recordings.</Text>
+            )}
+          </View>
+        </View>
+      )}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: '#ffffff', borderTopColor: '#d9e3ee', borderTopWidth: 1, bottom: 0, left: 0, paddingHorizontal: 18, paddingTop: 7, position: 'absolute', right: 0, width: '100%', zIndex: 12, shadowColor: '#63758a', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.1, shadowRadius: 9 },
-  barRow: { alignItems: 'center', flexDirection: 'row', gap: 14, minHeight: 48, width: '100%' },
-  barRowCompact: { gap: 7 },
-  identity: { alignItems: 'center', flex: 1, flexDirection: 'row', maxWidth: 280, minWidth: 100 },
-  art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 7, height: 42, justifyContent: 'center', overflow: 'hidden', width: 42 },
+  container: {
+    backgroundColor: '#ffffff',
+    borderTopColor: '#dfeaf7',
+    borderTopWidth: 1,
+    bottom: 0,
+    alignItems: 'stretch',
+    minHeight: 118,
+    paddingHorizontal: 12,
+    paddingTop: 9,
+    position: 'absolute',
+    width: '100%',
+    zIndex: 12,
+    shadowColor: '#98afd0',
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+  },
+  topRow: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 46, width: '100%' },
+  identity: { alignItems: 'center', flex: 1, flexDirection: 'row' },
+  art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
   mark: { height: 30, resizeMode: 'contain', width: 30 },
-  copy: { flex: 1, marginLeft: 9, minWidth: 0 },
-  title: { color: '#142950', fontSize: 12, fontWeight: '700' },
-  speaker: { color: '#65768b', fontSize: 10, marginTop: 2 },
-  transportGroup: { alignItems: 'center', flex: 1, gap: 2, minWidth: 210 },
-  transportGroupCompact: { flexDirection: 'row', minWidth: 0 },
-  transport: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
-  transportButton: { alignItems: 'center', borderRadius: 20, height: 34, justifyContent: 'center', minWidth: 30, paddingHorizontal: 2 },
-  transportText: { color: '#425673', fontSize: 11, fontWeight: '700' },
-  play: { alignItems: 'center', backgroundColor: '#1d4ea8', borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
-  playText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
-  progressRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 16, width: '100%' },
-  progressRowCompact: { flexWrap: 'wrap', marginTop: 3 },
-  progress: { backgroundColor: '#dfeaf7', borderRadius: 999, flex: 1, height: 5, overflow: 'hidden' },
-  timeText: { color: '#7d8ca3', fontSize: 9, minWidth: 28 },
-  volumeControl: { alignItems: 'center', flexDirection: 'row', gap: 6, width: 132 },
-  mobileVolume: { marginLeft: 6, width: 100 },
-  utilityLabel: { color: '#7d8ca3', fontSize: 9 },
-  volumeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 5, marginTop: 2 },
-  volumeFill: { backgroundColor: '#2d6cdf', borderRadius: 999, height: 5, top: 0 },
-  volumeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderRadius: 8, borderWidth: 2, height: 14, marginLeft: -7, top: -4, width: 14 },
-  volumeValue: { color: '#65768b', fontSize: 9, fontWeight: '700' },
-  speedButton: { alignItems: 'center', backgroundColor: '#f0f5fb', borderRadius: 5, justifyContent: 'center', minHeight: 30, paddingHorizontal: 8 },
-  speedButtonText: { color: '#314b70', fontSize: 10, fontWeight: '700' },
-  expandButton: { alignItems: 'center', height: 34, justifyContent: 'center', width: 34 },
-  expandText: { color: '#425673', fontSize: 20 },
-  utilityRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', paddingBottom: 4, paddingTop: 4 },
-  utilityRowCompact: { gap: 6 },
-  resumeButton: { alignSelf: 'center', backgroundColor: '#edf8f5', borderRadius: 6, paddingHorizontal: 9, paddingVertical: 5 },
-  resumeText: { color: '#14756c', fontSize: 10, fontWeight: '700' },
-  speedMenu: { backgroundColor: '#ffffff', borderColor: '#d9e3ee', borderRadius: 8, borderWidth: 1, bottom: 105, maxWidth: 310, padding: 8, position: 'absolute', right: 54, width: '90%', zIndex: 30, shadowColor: '#243a5a', shadowOpacity: 0.14, shadowRadius: 12 },
-  speedOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  speedOption: { alignItems: 'center', borderRadius: 5, minWidth: 43, paddingHorizontal: 5, paddingVertical: 6 },
-  speedOptionActive: { backgroundColor: '#1d4ea8' },
-  speedOptionText: { color: '#425673', fontSize: 10 },
-  speedOptionTextActive: { color: '#ffffff', fontWeight: '700' },
+  copy: { flex: 1, marginLeft: 10 },
+  title: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  speaker: { color: '#5b6e8d', fontSize: 11, marginTop: 3 },
+  rightControls: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
+  playText: { color: '#ffffff', fontWeight: '800' },
+  expand: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  expandText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
+  progress: { backgroundColor: '#dfeaf7', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
+  fill: { backgroundColor: '#2d6cdf', height: 3 },
+  secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8, paddingTop: 7, width: '100%' },
+  seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
+  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
+  seekControlText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
+  resumeButton: { alignSelf: 'center', backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
+  resumeText: { color: '#116d62', fontSize: 11, fontWeight: '800' },
+  panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
+  panel: {
+    backgroundColor: '#fff',
+    borderColor: '#dfeaf7',
+    borderRadius: 24,
+    borderWidth: 1,
+    width: 290,
+    padding: 12,
+    shadowColor: '#6d8fc0',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+  },
+  panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  panelTitle: { color: '#142950', fontSize: 18, fontWeight: '800' },
+  closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
+  closeText: { color: '#2d6cdf', fontWeight: '700' },
+  panelArtWrap: { alignItems: 'center', marginBottom: 8 },
+  panelArt: { borderRadius: 12, height: 72, width: 72 },
+  panelLogo: { height: 52, resizeMode: 'contain', width: 52 },
+  panelRecordingTitle: { color: '#142950', fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  panelSpeaker: { color: '#5b6e8d', fontSize: 12, marginTop: 3, textAlign: 'center' },
+  seekBar: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
+  seekFill: { backgroundColor: '#2d6cdf', height: '100%' },
+  timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+  timeText: { color: '#5b6e8d', fontSize: 12 },
+  skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
+  skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
+  panelControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 10, gap: 14 },
+  controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
+  controlButtonText: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },
+  primaryControl: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
+  primaryControlText: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
+  panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  actionChip: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
+  actionChipText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  rateRow: { alignItems: 'stretch', gap: 8, marginTop: 10, width: '100%' },
+  rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
+  rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
+  rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16 },
+  rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
+  rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
+  queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+  queueSectionTitle: { color: '#142950', fontSize: 16, fontWeight: '800' },
+  clearQueueText: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
+  queueList: { maxHeight: 100, marginTop: 8 },
+  queueItem: { alignItems: 'center', borderBottomColor: '#edf5ff', borderBottomWidth: 1, flexDirection: 'row', paddingVertical: 8 },
+  queueInfo: { flex: 1 },
+  queueTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
+  queueSpeaker: { color: '#5b6e8d', fontSize: 11, marginTop: 2 },
+  queueRemove: { paddingLeft: 8 },
+  queueRemoveText: { color: '#2d6cdf', fontSize: 18, fontWeight: '700' },
+  emptyText: { color: '#5b6e8d', fontSize: 12, marginTop: 12 },
 });

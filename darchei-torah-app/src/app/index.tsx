@@ -6,6 +6,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
 import { PublicHome } from '@/components/public-site';
+import { SeekBar } from '@/components/seek-bar';
+import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import {
@@ -116,7 +118,7 @@ function Artwork({ shiur, source, large = false, wide = false, onError }: { shiu
 export default function HomeScreen() {
   if (Platform.OS === 'web') return <PublicHome />;
   const router = useRouter();
-  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo } = useListener();
+  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo, seekBy, resumeFromSavedPosition } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
@@ -188,6 +190,9 @@ export default function HomeScreen() {
     const position = Number(positions[shiur.id]);
     return Number.isFinite(position) && position > 5 && (!shiur.durationSeconds || position < shiur.durationSeconds - 5);
   });
+  const activeShiur = shiurim.find((shiur) => shiur.id === activeRecording?.id) ?? null;
+  const savedPosition = activeRecording ? Number(positions[activeRecording.id]) : 0;
+  const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
   const isWide = width >= 760;
 
   const coverSource = (shiur: Shiur): number | { uri: string } => {
@@ -256,7 +261,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: 150 + insets.bottom }]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: 190 + insets.bottom }]} showsVerticalScrollIndicator={false}>
         <View style={[styles.content, isWide && styles.contentWide]}>
           <View style={styles.header}>
             <View style={styles.brandLockup}>
@@ -334,6 +339,18 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
 
+      {activeRecording && (
+        <View style={[styles.nowPlaying, { paddingBottom: insets.bottom + 10 }]}>
+          <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
+          <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.progressTrack} />
+          <View style={styles.timeRow}><Text style={styles.timeText}>{formatTime(status.currentTime)}</Text><Text style={styles.timeText}>{formatTime(status.duration)}</Text></View>
+          <View style={styles.nativeSeekControls}>{[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.nativeSeekControl}><Text style={styles.nativeSeekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}</View>
+          <View style={styles.nativePlayerActions}>
+            {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.nativeResume}><Text style={styles.nativeResumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
+            <SleepTimerControls compact />
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -427,6 +444,23 @@ const styles = StyleSheet.create({
   sectionActions: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   playAll: { backgroundColor: '#2d6cdf', borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 },
   playAllText: { color: '#101317', fontSize: 10, fontWeight: '800' },
+  nowPlaying: { backgroundColor: '#242B32', borderTopColor: '#3A424B', borderTopWidth: 1, bottom: 0, elevation: 10, left: 0, paddingBottom: 10, paddingHorizontal: 20, paddingTop: 12, position: 'absolute', right: 0, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10 },
+  nowPlayingTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  nowPlayingIdentity: { alignItems: 'center', flex: 1, flexDirection: 'row', marginRight: 12 },
+  miniArtwork: { alignItems: 'center', backgroundColor: '#B76E4A', borderRadius: 5, height: 36, justifyContent: 'center', overflow: 'hidden', width: 36 },
+  miniArtworkShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.2)' },
+  miniArtworkText: { color: '#F2EEE7', fontSize: 10, fontWeight: '800' },
+  nowPlayingText: { flex: 1, marginLeft: 10 },
+  nowPlayingLabel: { color: '#2d6cdf', fontSize: 9, fontWeight: '800', letterSpacing: 1.2 },
+  nowPlayingTitle: { color: '#F2EEE7', fontSize: 13, fontWeight: '600', marginTop: 3 },
   progressTrack: { backgroundColor: '#4B535C', borderRadius: 3, height: 4, marginTop: 12, overflow: 'hidden' },
   progressFill: { backgroundColor: '#2d6cdf', height: 4 },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 10, paddingTop: 5 },
+  nativeSeekControls: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 2 },
+  nativePlayerActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 7 },
+  nativeResume: { backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6 },
+  nativeResumeText: { color: '#116d62', fontSize: 10, fontWeight: '800' },
+  nativeSeekControl: { backgroundColor: '#202831', borderColor: '#3b4651', borderRadius: 999, borderWidth: 1, minHeight: 34, paddingHorizontal: 9, paddingVertical: 7 },
+  nativeSeekControlText: { color: '#b8d7ff', fontSize: 11, fontWeight: '800' },
+  timeText: { color: '#89909A', fontSize: 10 },
 });
