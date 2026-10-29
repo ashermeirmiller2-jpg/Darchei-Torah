@@ -204,6 +204,12 @@ function RecordingCard({ recording }: { recording: Recording }) {
   const recordingListener = toListenerRecording(recording);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const showActions = width < 760 || hovered;
+  const actionOpacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.timing(actionOpacity, { toValue: showActions ? 1 : 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [actionOpacity, showActions]);
   const skipToShiur = () => {
     if (skipSeconds === null) return;
     if (active) {
@@ -222,7 +228,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
           <Cover recording={recording} />
         </Pressable>
       </Link>
-      {showActions && <View pointerEvents="box-none" style={[styles.cardActionOverlay, hovered && styles.cardActionOverlayHovered]}>
+      <Animated.View accessibilityElementsHidden={!showActions} importantForAccessibility={showActions ? 'auto' : 'no-hide-descendants'} pointerEvents={showActions ? 'box-none' : 'none'} style={[styles.cardActionOverlay, { opacity: actionOpacity }, hovered && styles.cardActionOverlayHovered]}>
         <View style={styles.cardActions}>
           <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`} onPress={() => play(recordingListener, [recordingListener])} style={styles.cardPlay}>
             <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
@@ -238,7 +244,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
-      </View>}
+      </Animated.View>
       </View>
 
       <View style={styles.cardBody}>
