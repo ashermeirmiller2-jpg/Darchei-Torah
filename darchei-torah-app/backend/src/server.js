@@ -801,7 +801,7 @@ function recordingMetadata(content, file) {
   return {
     ...publicSaved,
     id: file.id,
-    title: displayRecordingTitle(saved.title || file.name, recordingDate.recordedDateLabel, recordingTimeZone, file.name, hebcalIsrael),
+    title: displayRecordingTitle(saved.title || file.name, '', recordingTimeZone, file.name, hebcalIsrael),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
@@ -920,34 +920,16 @@ function ensureDiscoveredRabbi(content, folder) {
 }
 
 async function buildHomeSummary() {
-  const [content, covers, rootContents] = await Promise.all([readContent(), readMapping(), listDriveContents(folderId)]);
-  const savedRecordings = Object.entries(content.recordings || {});
-  const featuredIds = savedRecordings.filter(([, recording]) => recording.featured).map(([id]) => id).slice(0, 24);
-  const prioritizedIds = [
-    ...featuredIds,
-    ...(content.carousel || []).filter((item) => item.enabled !== false).map((item) => item.recordingId).filter(Boolean).slice(0, 24),
-  ];
-  const selectedIds = [...new Set(prioritizedIds.filter(validId))].slice(0, 48);
-  const drive = await getDrive();
-  const curatedFiles = (await Promise.all(selectedIds.map(async (id) => {
-    try {
-      const file = await getRecordingMetadata(drive, id);
-      return file && isAudioFile(file) ? file : null;
-    } catch (error) {
-      if (error?.response?.status === 404) return null;
-      throw error;
-    }
-  }))).filter(Boolean);
-  const directFiles = [...rootContents.recordings]
-    .sort((a, b) => newestRecordingFirst(recordingMetadata(content, a), recordingMetadata(content, b)))
-    .slice(0, 12);
-  const filesById = new Map([...directFiles, ...curatedFiles].map((file) => [file.id, file]));
-  const home = buildHome(content, [...filesById.values()], covers, rootContents.folders);
-  const hasManualCarousel = (content.carousel || []).some((item) => item.enabled !== false);
+  const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]);
+  const files = discovery.entries.map(({ file, folder, folderPath }) => ({
+    ...file,
+    _folderContext: folder,
+    _folderPath: folderPath,
+  }));
+  const home = buildHome(content, files, covers, discovery.rootContents.folders);
   return {
     ...home,
-    carousel: hasManualCarousel ? home.carousel : home.carousel.filter((item) => filesById.has(item.recordingId)),
-    folders: rootContents.folders.map((folder) => publicFolder(folder, folderId)),
+    folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)),
   };
 }
 

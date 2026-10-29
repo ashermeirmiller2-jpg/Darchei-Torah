@@ -45,6 +45,7 @@ type ListenerContextValue = {
   recent: string[];
   playbackRate: number;
   playbackRateError: string | null;
+  sleepTimer: { minutes: number; endsAt: number } | null;
   repeatMode: RepeatMode;
   toggleFavorite: (id: string) => void;
   isFavorite: (id: string) => boolean;
@@ -64,6 +65,8 @@ type ListenerContextValue = {
   openFullPlayer: () => void;
   seekTo: (seconds: number) => void;
   seekBy: (seconds: number) => void;
+  resumeFromSavedPosition: () => void;
+  setSleepTimer: (minutes: number | null) => void;
   addToQueue: (recording: ListenerRecording) => void;
   removeFromQueue: (id: string) => void;
   clearQueue: () => void;
@@ -106,6 +109,7 @@ const bootstrapValue: ListenerContextValue = {
   recent: [],
   playbackRate: 1,
   playbackRateError: null,
+  sleepTimer: null,
   repeatMode: 'off',
   toggleFavorite: () => {},
   isFavorite: () => false,
@@ -125,6 +129,8 @@ const bootstrapValue: ListenerContextValue = {
   openFullPlayer: () => {},
   seekTo: () => {},
   seekBy: () => {},
+  resumeFromSavedPosition: () => {},
+  setSleepTimer: () => {},
   addToQueue: () => {},
   removeFromQueue: () => {},
   clearQueue: () => {},
@@ -145,6 +151,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const [recent, setRecent] = useState<string[]>([]);
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [playbackRateError, setPlaybackRateError] = useState<string | null>(null);
+  const [sleepTimer, setSleepTimerState] = useState<{ minutes: number; endsAt: number } | null>(null);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
   const hydrated = useRef(false);
@@ -152,6 +159,15 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const startPending = useRef<{ id: string; seconds: number } | null>(null);
   const lastRecentId = useRef<string | null>(null);
   const wasPlaying = useRef(false);
+  const lastSavedRecordingId = useRef<string | null>(null);
+  const lastSavedAt = useRef(0);
+  const latestPlayback = useRef({ activeRecording, currentTime: status.currentTime, duration: status.duration, positions });
+  latestPlayback.current = { activeRecording, currentTime: status.currentTime, duration: status.duration, positions };
+  const savePosition = useCallback(() => {
+    const { activeRecording: recording, currentTime, duration } = latestPlayback.current;
+    if (!recording || !Number.isFinite(currentTime) || currentTime <= 0 || (Number.isFinite(duration) && duration > 0 && currentTime >= duration)) return;
+    setPositions((current) => ({ ...current, [recording.id]: currentTime }));
+  }, []);
   const applyPlaybackRate = useCallback((rate: number) => {
     const nextRate = normalizePlaybackRate(rate);
     try {
@@ -210,8 +226,32 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   }, [status.didJustFinish]);
 
   useEffect(() => {
-    if (activeRecording && status.currentTime > 0 && Math.floor(status.currentTime) % 5 === 0) savePosition();
-  }, [activeRecording, status.currentTime]);
+    if (!activeRecording) return;
+    if (lastSavedRecordingId.current !== activeRecording.id) {
+      lastSavedRecordingId.current = activeRecording.id;
+      lastSavedAt.current = status.currentTime;
+      return;
+    }
+    if (Math.abs(status.currentTime - lastSavedAt.current) >= 5) {
+      lastSavedAt.current = status.currentTime;
+      savePosition();
+    }
+  }, [activeRecording, savePosition, status.currentTime]);
+
+  useEffect(() => {
+    if (!sleepTimer) return;
+    const timer = setTimeout(() => {
+      const { activeRecording: recording, currentTime, duration, positions: currentPositions } = latestPlayback.current;
+      if (recording && Number.isFinite(currentTime) && currentTime > 0 && (!duration || currentTime < duration)) {
+        const nextPositions = { ...currentPositions, [recording.id]: currentTime };
+        setPositions(nextPositions);
+        void writeStored(listenerStorageKeys.positions, nextPositions);
+      }
+      player.pause();
+      setSleepTimerState(null);
+    }, Math.max(0, sleepTimer.endsAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [player, sleepTimer]);
 
   useEffect(() => {
     if (!status.playing) lastRecentId.current = null;
@@ -234,7 +274,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
       savePosition();
       subscription.remove();
     };
-  }, [activeRecording, status.currentTime]);
+  }, [savePosition]);
 
   useEffect(() => {
     if (activeRecording && restorePending.current === activeRecording.id && status.duration > 0) {
@@ -247,7 +287,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     const pending = startPending.current;
     if (!pending || activeRecording?.id !== pending.id || status.duration <= 0) return;
-    player.seekTo(pending.seconds);
+    player.seekTo(Math.min(pending.seconds, Math.max(0, status.duration - 1)));
     startPending.current = null;
     player.play();
   }, [activeRecording, player, status.duration]);
@@ -292,12 +332,6 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     const previousRecording = orderedQueue[index - 1];
     if (previousRecording) play(previousRecording, orderedQueue);
   };
-  const savePosition = () => {
-    const position = Number(status.currentTime);
-    const duration = Number(status.duration);
-    if (!activeRecording || !Number.isFinite(position) || position <= 0 || (Number.isFinite(duration) && duration > 0 && position >= duration)) return;
-    setPositions((current) => ({ ...current, [activeRecording.id]: position }));
-  };
   const seekBy = (seconds: number) => {
     if (!Number.isFinite(seconds)) return;
     const current = Number(status.currentTime);
@@ -305,6 +339,28 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     const upperBound = Number.isFinite(duration) && duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
     const next = Math.max(0, Math.min(upperBound, (Number.isFinite(current) ? current : 0) + seconds));
     player.seekTo(next);
+  };
+  const resumeFromSavedPosition = () => {
+    if (!activeRecording) return;
+    const saved = Number(positions[activeRecording.id]);
+    if (!Number.isFinite(saved) || saved <= 5) return;
+    const duration = Number(status.duration);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      startPending.current = { id: activeRecording.id, seconds: saved };
+      player.pause();
+      return;
+    }
+    const target = Math.min(saved, Math.max(0, duration - 1));
+    player.seekTo(target);
+    player.play();
+  };
+  const setSleepTimer = (minutes: number | null) => {
+    if (minutes === null) {
+      setSleepTimerState(null);
+      return;
+    }
+    if (![15, 30, 60].includes(minutes)) return;
+    setSleepTimerState({ minutes, endsAt: Date.now() + minutes * 60_000 });
   };
   const toggleFavorite = (id: string) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const createPlaylist = (name: string) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); };
@@ -322,7 +378,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     applyPlaybackRate(nextRate);
   };
   const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
-  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), seekBy, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
+  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, sleepTimer, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), seekBy, resumeFromSavedPosition, setSleepTimer, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
   return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;
 }
 

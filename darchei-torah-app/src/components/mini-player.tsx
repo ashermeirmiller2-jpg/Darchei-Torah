@@ -8,6 +8,7 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
+import { SleepTimerControls } from '@/components/sleep-timer-controls';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
@@ -35,6 +36,7 @@ export function MiniPlayer() {
   const {
     activeRecording,
     status,
+    positions,
     openFullPlayer,
     player,
     queue,
@@ -53,6 +55,7 @@ export function MiniPlayer() {
     setPlaybackRate,
     play,
     seekBy,
+    resumeFromSavedPosition,
   } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -60,13 +63,14 @@ export function MiniPlayer() {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => setHydrated(true), []);
+  const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
   if (!activeRecording) return null;
 
   const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
   const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && (status.duration <= 0 || status.duration > shiurSkipSeconds);
-  const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording.id), [activeRecording.id, queue]);
-
+  const savedPosition = Number(positions[activeRecording.id]);
+  const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
   const openPanel = () => {
     if (Platform.OS === 'web' && isDesktop) {
       setExpanded(true);
@@ -78,30 +82,34 @@ export function MiniPlayer() {
   return (
     <>
       <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
-        <Pressable onPress={openPanel} style={styles.identity}>
-          <View style={styles.art}>
-            {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
-          </View>
-          <View style={styles.copy}>
-            <Text style={styles.title} numberOfLines={1}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-            <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
-          </View>
-        </Pressable>
-
-        <View style={styles.rightControls}>
-          <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
-            <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
+        <View style={styles.topRow}>
+          <Pressable onPress={openPanel} style={styles.identity}>
+            <View style={styles.art}>
+              {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
+            </View>
+            <View style={styles.copy}>
+              <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+              <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
+            </View>
           </Pressable>
-          {isDesktop && (
-            <Pressable onPress={() => setExpanded((current) => !current)} style={styles.expand}>
-              <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
+          <View style={styles.rightControls}>
+            <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
+              <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
             </Pressable>
-          )}
+            {isDesktop && (
+              <Pressable onPress={() => setExpanded((current) => !current)} style={styles.expand}>
+                <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
-
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
-        <View style={styles.seekControls}>
-          {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+        <View style={styles.secondaryControls}>
+          <View style={styles.seekControls}>
+            {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+          </View>
+          <SleepTimerControls compact />
+          {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
         </View>
       </View>
 
@@ -119,7 +127,7 @@ export function MiniPlayer() {
               {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={neutralCover} style={styles.panelLogo} />}
             </View>
 
-            <Text style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+            <Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
             <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
@@ -140,6 +148,8 @@ export function MiniPlayer() {
               <Pressable onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><Text style={styles.primaryControlText}>{status.playing ? '⏸' : '▶'}</Text></Pressable>
               <Pressable onPress={next} style={styles.controlButton}><Text style={styles.controlButtonText}>⏭</Text></Pressable>
             </View>
+            {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {formatTime(savedPosition)}</Text></Pressable>}
+            <SleepTimerControls />
 
             <View style={styles.panelActionGrid}>
               <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
@@ -210,9 +220,10 @@ const styles = StyleSheet.create({
     borderTopColor: '#dfeaf7',
     borderTopWidth: 1,
     bottom: 0,
-    flexDirection: 'row',
-    minHeight: 72,
-    padding: 10,
+    alignItems: 'stretch',
+    minHeight: 118,
+    paddingHorizontal: 12,
+    paddingTop: 9,
     position: 'absolute',
     width: '100%',
     zIndex: 12,
@@ -221,6 +232,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 14,
   },
+  topRow: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 46, width: '100%' },
   identity: { alignItems: 'center', flex: 1, flexDirection: 'row' },
   art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
   mark: { height: 30, resizeMode: 'contain', width: 30 },
@@ -234,9 +246,12 @@ const styles = StyleSheet.create({
   expandText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
   progress: { backgroundColor: '#dfeaf7', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
   fill: { backgroundColor: '#2d6cdf', height: 3 },
-  seekControls: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 6 },
-  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 34, paddingHorizontal: 9, paddingVertical: 7 },
+  secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8, paddingTop: 7, width: '100%' },
+  seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
+  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
   seekControlText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
+  resumeButton: { alignSelf: 'center', backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
+  resumeText: { color: '#116d62', fontSize: 11, fontWeight: '800' },
   panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
   panel: {
     backgroundColor: '#fff',

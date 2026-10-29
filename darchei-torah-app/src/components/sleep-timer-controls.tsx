@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { useListener } from '@/components/listener-provider';
+
+export function SleepTimerControls({ compact = false }: { compact?: boolean }) {
+  const { sleepTimer, setSleepTimer } = useListener();
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!sleepTimer) return;
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [sleepTimer]);
+
+  const remaining = sleepTimer ? Math.max(0, Math.ceil((sleepTimer.endsAt - now) / 1000)) : 0;
+  const remainingLabel = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+
+  return (
+    <View style={[styles.container, compact && styles.compactContainer]}>
+      {!compact && <Text style={styles.label}>Sleep timer</Text>}
+      <View style={styles.options}>
+        {[15, 30, 60].map((minutes) => (
+          <Pressable
+            accessibilityLabel={`Stop playback in ${minutes} minutes`}
+            accessibilityRole="button"
+            key={minutes}
+            onPress={() => setSleepTimer(minutes)}
+            style={[styles.option, sleepTimer?.minutes === minutes && styles.optionActive]}
+          >
+            <Text style={[styles.optionText, sleepTimer?.minutes === minutes && styles.optionTextActive]}>{minutes}m</Text>
+          </Pressable>
+        ))}
+        {sleepTimer && (
+          <>
+            <Text accessibilityLiveRegion="polite" style={styles.remaining}>Stops in {remainingLabel}</Text>
+            <Pressable accessibilityLabel="Cancel sleep timer" onPress={() => setSleepTimer(null)} style={styles.cancel}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { alignItems: 'flex-start', marginTop: 12, width: '100%' },
+  compactContainer: { flexGrow: 1, marginTop: 0, width: 'auto' },
+  label: { color: '#415678', fontSize: 11, fontWeight: '700', marginBottom: 5 },
+  options: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  option: { backgroundColor: '#edf5ff', borderColor: '#cfe0ff', borderRadius: 999, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: 5 },
+  optionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  optionText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
+  optionTextActive: { color: '#ffffff' },
+  remaining: { color: '#415678', fontSize: 10, fontWeight: '700', marginHorizontal: 3 },
+  cancel: { paddingHorizontal: 5, paddingVertical: 5 },
+  cancelText: { color: '#8b3340', fontSize: 10, fontWeight: '800' },
+});

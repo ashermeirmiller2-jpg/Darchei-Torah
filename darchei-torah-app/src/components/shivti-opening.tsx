@@ -5,13 +5,8 @@ import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, useWi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const INTRO_STORAGE_KEY = 'shivti-opening-seen';
-const READY_EVENT = 'shivti-opening-ready';
 const verse = 'שִׁבְתִּי בְּבֵית ה׳ כָּל יְמֵי חַיַּי';
 const translation = 'That I may dwell in the house of Hashem all the days of my life.';
-
-export function notifyOpeningReady() {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(READY_EVENT));
-}
 
 function hasSeenOpening() {
   try {
@@ -50,10 +45,6 @@ export function AnimatedSplashOverlay() {
   const [openingChecked, setOpeningChecked] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const mounted = useRef(true);
-  const ready = useRef(false);
-  const sceneComplete = useRef(false);
-  const startedAt = useRef(0);
-  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const opacity = useRef(new Animated.Value(1)).current;
   const travel = useRef(new Animated.Value(0)).current;
   const chamber = useRef(new Animated.Value(0)).current;
@@ -72,7 +63,6 @@ export function AnimatedSplashOverlay() {
 
   const dismiss = () => {
     if (!mounted.current) return;
-    if (exitTimer.current) clearTimeout(exitTimer.current);
     Animated.parallel([
       Animated.timing(opacity, { toValue: 0, duration: reducedMotion ? 160 : 620, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
       Animated.timing(chamber, { toValue: 1.18, duration: reducedMotion ? 160 : 620, easing: Easing.in(Easing.inOut(Easing.cubic)), useNativeDriver: true }),
@@ -84,20 +74,6 @@ export function AnimatedSplashOverlay() {
     });
   };
 
-  const requestDismiss = () => {
-    if (sceneComplete.current || reducedMotion) dismiss();
-    else {
-      ready.current = true;
-      if (!exitTimer.current) {
-        const remaining = Math.max(0, 1650 - (Date.now() - startedAt.current));
-        exitTimer.current = setTimeout(() => {
-          exitTimer.current = null;
-          dismiss();
-        }, remaining);
-      }
-    }
-  };
-
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion);
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
@@ -105,19 +81,8 @@ export function AnimatedSplashOverlay() {
   }, []);
 
   useEffect(() => {
-    if (!visible || typeof window === 'undefined') return;
-    const onReady = () => {
-      ready.current = true;
-      requestDismiss();
-    };
-    window.addEventListener(READY_EVENT, onReady);
-    return () => window.removeEventListener(READY_EVENT, onReady);
-  }, [reducedMotion, visible]);
-
-  useEffect(() => {
     if (!visible) return;
     mounted.current = true;
-    startedAt.current = Date.now();
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     SplashScreen.hideAsync().finally(() => {
       if (!mounted.current) return;
@@ -127,9 +92,7 @@ export function AnimatedSplashOverlay() {
         logoScale.setValue(1);
         verseOpacity.setValue(1);
         translationOpacity.setValue(1);
-        sceneComplete.current = true;
-        if (ready.current) dismiss();
-        else fallbackTimer = setTimeout(dismiss, 900);
+        fallbackTimer = setTimeout(dismiss, 900);
         return;
       }
 
@@ -157,19 +120,16 @@ export function AnimatedSplashOverlay() {
         Animated.timing(translationOpacity, { toValue: 1, duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
       ]).start(({ finished }) => {
         if (!finished || !mounted.current) return;
-        sceneComplete.current = true;
-        if (ready.current) dismiss();
+        dismiss();
       });
       Animated.loop(Animated.timing(orbit, { toValue: 1, duration: 9000, easing: Easing.linear, useNativeDriver: true })).start();
       fallbackTimer = setTimeout(() => {
-        sceneComplete.current = true;
-        if (ready.current) dismiss();
+        dismiss();
       }, 5200);
     });
     return () => {
       mounted.current = false;
       if (fallbackTimer) clearTimeout(fallbackTimer);
-      if (exitTimer.current) clearTimeout(exitTimer.current);
       [travel, chamber, logoOpacity, logoScale, logoGlow, orbit, verseOpacity, verseShift, translationOpacity, opacity].forEach((value) => value.stopAnimation());
     };
   }, [chamber, logoGlow, logoOpacity, logoScale, opacity, orbit, reducedMotion, translationOpacity, travel, verseOpacity, verseShift, visible]);
@@ -213,6 +173,7 @@ export function AnimatedSplashOverlay() {
             <Text style={styles.reference}>TEHILLIM · PSALMS 27:4</Text>
           </Animated.View>
         </View>
+        <Text style={styles.loadingMessage}>The Rashba’s interpretation of Tosafos on Kiddushin 60a: “גומר ומתחיל” — loading our little Torah library…</Text>
         <Text style={styles.arrival}>A HOME FOR TORAH LISTENING</Text>
       </View>
     </Animated.View>
@@ -242,8 +203,9 @@ const styles = StyleSheet.create({
   verseCompact: { fontSize: 25, lineHeight: 44 },
   verseSweep: { backgroundColor: '#d9edff', height: 1, opacity: 0.4, position: 'absolute', right: 0, top: '52%', width: '100%' },
   translationBlock: { alignItems: 'center', marginTop: 25, maxWidth: 560 },
-  translation: { color: '#c9d6e6', fontFamily: 'serif', fontSize: 16, lineHeight: 25, textAlign: 'center' },
+  translation: { color: '#40e0d0', fontFamily: 'serif', fontSize: 16, lineHeight: 25, textAlign: 'center' },
   translationCompact: { fontSize: 14, lineHeight: 21 },
   reference: { color: '#7fa1c5', fontSize: 10, fontWeight: '700', letterSpacing: 2, marginTop: 14 },
+  loadingMessage: { color: '#d9edff', fontSize: 11, lineHeight: 18, marginTop: 12, textAlign: 'center' },
   arrival: { color: '#7898bc', fontSize: 9, fontWeight: '700', letterSpacing: 2, textAlign: 'center' },
 });

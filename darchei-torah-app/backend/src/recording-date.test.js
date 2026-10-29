@@ -44,12 +44,11 @@ async function run() {
   assert.equal(formatParenthesizedRecordingDate(2, 30, 26, zone), null);
   assert.match(septemberDate || '', /^Thursday, Sep 3, 2026 — Parshas Nitzavim-Vayeilech — /);
   assert.match(augustDate || '', /^Monday, Aug 4, 2036 — /);
-  assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', '', zone), `RB Shiur — ${septemberDate}`);
-  assert.equal(displayRecordingTitle('(9-3-26)', '', zone), septemberDate);
+  assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', '', zone), 'RB Shiur');
+  assert.equal(displayRecordingTitle('(9-3-26)', '', zone), '');
   const timestampTitle = displayRecordingTitle('260917 1245.mp3', 'friendly date', zone);
-  assert.doesNotMatch(timestampTitle, /260917|\.mp3/);
-  assert.match(timestampTitle, /^friendly date — /);
-  assert.match(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', '', zone), /^Maseches Kiddushin 2 — Friday, Aug 14, 2026 — 12:24 PM — Parshas /);
+  assert.equal(timestampTitle, 'friendly date');
+  assert.equal(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', '', zone), 'Maseches Kiddushin 2');
   console.log('recording date parser and Parsha tests passed');
 }
 

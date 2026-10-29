@@ -105,10 +105,10 @@ export default function RabbiProfile() {
         const listenerRecording = toListenerRecording(recording);
         const active = activeRecording?.id === recording.id;
         const skipSeconds = getShiurSkipSeconds(listenerRecording);
-        const recordingTitle = normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '');
+        const recordingTitle = normalizeRecordingTitle(recording.title || recording.name);
         return <View key={recording.id} style={styles.recording}>
           <Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)} style={styles.recordingArtwork}>{recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl ? <Image source={{ uri: apiUrl(recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl || '') }} style={StyleSheet.absoluteFill} /> : <Text style={styles.artworkFallback}>SHIUR</Text>}</Pressable>
-          <View style={styles.recordingCopy}><Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)}><Text style={styles.recordingTitle}>{recordingTitle}</Text></Pressable><Text style={styles.recordingMeta}>{recording.category || 'Torah'}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text></View>
+          <View style={styles.recordingCopy}><Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)}><Text adjustsFontSizeToFit minimumFontScale={0.78} numberOfLines={2} style={styles.recordingTitle}>{recordingTitle}</Text></Pressable><Text style={styles.recordingMeta}>{recording.category || 'Torah'}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text></View>
           {skipSeconds !== null && <Pressable onPress={() => { if (active) { player.seekTo(skipSeconds); if (!status.playing) player.play(); } else play(listenerRecording, recordings.map(toListenerRecording), skipSeconds); }} style={styles.skip}><Text style={styles.skipText}>Skip to Shiur</Text></Pressable>}
           <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${recordingTitle}`} onPress={() => play(listenerRecording, recordings.map(toListenerRecording))} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
         </View>;

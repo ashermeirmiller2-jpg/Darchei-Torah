@@ -6,7 +6,6 @@ import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, Scro
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
-import { notifyOpeningReady } from '@/components/shivti-opening';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
@@ -196,13 +195,13 @@ function RecordingCard({ recording }: { recording: Recording }) {
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Link href={`/recordings/${recording.id}` as never} asChild>
           <Pressable accessibilityRole="link">
-            <Text numberOfLines={4} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}</Text>
+            <Text adjustsFontSizeToFit minimumFontScale={0.78} numberOfLines={4} style={styles.cardTitle}>{normalizeRecordingTitle(recording.title || recording.name)}</Text>
           </Pressable>
         </Link>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
         <View style={styles.cardActions}>
           <Pressable
-            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || '')}`}
+            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`}
             onPress={() => play(recordingListener, [recordingListener])}
             style={styles.cardPlay}
           >
@@ -218,7 +217,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
             <Text style={styles.queue}>＋</Text>
           </Pressable>
 
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || ''))}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name))}>
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
@@ -242,12 +241,16 @@ function formatMinutesLabel(value: number) {
 }
 
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
-  const [minutes, setMinutes] = useState(35);
+  const [minutes, setMinutes] = useState(0);
   const [results, setResults] = useState<Recording[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
 
   const build = async () => {
+    if (minutes < 5) {
+      setSearchMessage('Choose at least 5 minutes to find matching recordings.');
+      return;
+    }
     setIsSearching(true);
     setSearchMessage(null);
     try {
@@ -271,27 +274,35 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
 
   return (
     <View style={styles.sessionCard}>
-      <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
-      <Text style={styles.sessionTitle}>Build My Listening Session</Text>
-      <Text style={styles.sessionDescription}>{formatMinutesLabel(minutes)} available</Text>
-      <RangeSlider
-        value={minutes}
-        min={5}
-        max={120}
-        step={1}
-        onChange={setMinutes}
-        label="How much time do you have?"
-        showValue
-        formatter={(value) => formatMinutesLabel(value)}
-        trackStyle={styles.timeTrack}
-        fillStyle={styles.timeFill}
-        thumbStyle={styles.timeThumb}
-        labelStyle={styles.sessionSliderLabel}
-        valueStyle={styles.sessionSliderValue}
-      />
-      <Pressable disabled={isSearching} onPress={() => void build()} style={[styles.sessionButton, isSearching && styles.sessionButtonDisabled]}>
-        <Text style={styles.sessionButtonText}>{isSearching ? 'Finding recordings…' : 'Find recordings'}</Text>
-      </Pressable>
+      <View style={styles.timeFrameHeading}>
+        <View>
+          <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
+          <Text style={styles.sessionTitle}>Build My Listening Session</Text>
+        </View>
+        <Text style={styles.sessionDescription}>{minutes === 0 ? 'Choose your time' : `${formatMinutesLabel(minutes)} available`}</Text>
+      </View>
+      <View style={styles.timeFrameControls}>
+        <View style={styles.timeFrameSlider}>
+          <RangeSlider
+            value={minutes}
+            min={0}
+            max={120}
+            step={1}
+            onChange={(value) => { setMinutes(value); setSearchMessage(null); }}
+            label="How much time do you have?"
+            showValue
+            formatter={(value) => formatMinutesLabel(value)}
+            trackStyle={styles.timeTrackCompact}
+            fillStyle={styles.timeFill}
+            thumbStyle={styles.timeThumb}
+            labelStyle={styles.sessionSliderLabel}
+            valueStyle={styles.sessionSliderValue}
+          />
+        </View>
+        <Pressable disabled={isSearching || minutes < 5} onPress={() => void build()} style={[styles.sessionButton, styles.timeFrameButton, (isSearching || minutes < 5) && styles.sessionButtonDisabled]}>
+          <Text style={styles.sessionButtonText}>{isSearching ? 'Finding…' : 'Find shiurim'}</Text>
+        </Pressable>
+      </View>
       {results.length > 0 && (
         <>
           <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
@@ -351,6 +362,7 @@ function ContentCarousel({ items }: { items: CarouselItem[] }) {
   const { width: viewportWidth } = useWindowDimensions();
   const cardWidth = Math.max(240, Math.min(760, viewportWidth - 72));
   const slideOffset = useRef(new Animated.Value(0)).current;
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
@@ -373,30 +385,38 @@ function ContentCarousel({ items }: { items: CarouselItem[] }) {
     }, 7000);
     return () => clearInterval(interval);
   }, [items.length, paused, reducedMotion]);
+  useEffect(() => () => {
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+  }, []);
   if (!items.length) return null;
+  const pauseForInteraction = () => {
+    setPaused(true);
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => setPaused(false), 3000);
+  };
   const showIndex = (index: number) => {
     slideOffset.setValue(0);
     setActiveIndex(index);
   };
   const scrollBy = (direction: 1 | -1) => {
-    setPaused(true);
+    pauseForInteraction();
     showIndex((activeIndex + direction + items.length) % items.length);
   };
   return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
     <View style={carouselStyles.section}>
     <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><Text style={carouselStyles.arrowText}>‹</Text></Pressable>
-    <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={() => setPaused(true)} onTouchEnd={() => setPaused(false)}>
+    <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
       <CarouselCard item={items[activeIndex]} width={cardWidth} />
     </Animated.View>
     <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><Text style={carouselStyles.arrowText}>›</Text></Pressable>
     </View>
-    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { setPaused(true); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
+    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
   </View>;
 }
 
 const carouselStyles = StyleSheet.create({
   wrapper: { marginTop: 4 },
-  section: { alignItems: 'center', flexDirection: 'row', marginTop: 4, position: 'relative' },
+  section: { alignItems: 'center', justifyContent: 'center', marginTop: 4, position: 'relative', width: '100%' },
   activeSlide: { alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
   cardCover: { aspectRatio: 2.35, backgroundColor: '#dfeaf7', width: '100%' },
@@ -406,8 +426,8 @@ const carouselStyles = StyleSheet.create({
   countdownBadge: { backgroundColor: 'rgba(20,41,80,0.85)', borderRadius: 8, left: 8, paddingHorizontal: 8, paddingVertical: 3, position: 'absolute', top: 8 },
   countdownText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
   arrow: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, height: 36, justifyContent: 'center', width: 36, zIndex: 2 },
-  arrowLeft: { marginRight: -18 },
-  arrowRight: { marginLeft: -18 },
+  arrowLeft: { left: 0, position: 'absolute' },
+  arrowRight: { position: 'absolute', right: 0 },
   arrowText: { color: '#2d6cdf', fontSize: 18, fontWeight: '800' },
   indicators: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 8 },
   indicator: { backgroundColor: '#c9dcf6', borderRadius: 4, height: 8, width: 8 },
@@ -460,27 +480,21 @@ const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText
 
 export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
-  const [calendarPayload, setCalendarPayload] = useState<HomePayload | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [lazyError, setLazyError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [retryToken, setRetryToken] = useState(0);
   const { positions } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
-  const fullHomeRequested = useRef(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
   useEffect(() => {
     if (folderId) return;
     let active = true;
-    Promise.all([
-      fetchPublicJson<HomePayload>('/api/home?summary=1'),
-      fetchPublicJson<HomePayload>('/api/home/calendar', 30_000),
-    ])
-      .then(([value, calendar]) => { if (active) { setPayload(value); setCalendarPayload(calendar); setError(null); } })
+    fetchPublicJson<HomePayload>('/api/home?summary=1')
+      .then((value) => { if (active) { setPayload(value); setError(null); } })
       .catch((reason) => {
         if (!active) return;
         const message = reason instanceof Error && reason.name === 'AbortError'
@@ -488,32 +502,21 @@ export function PublicHome() {
           : reason instanceof Error ? reason.message : 'Unable to load the library';
         setError(message);
       })
-      .finally(() => { if (active) { setLoading(false); notifyOpeningReady(); }       });
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [folderId, retryToken]);
   const router = useRouter();
-  const loadRemainingHome = () => {
-    if (fullHomeRequested.current) return;
-    fullHomeRequested.current = true;
-    fetchPublicJson<HomePayload>('/api/home').then(setPayload).catch((reason) => {
-      fullHomeRequested.current = false;
-      setLazyError(reason instanceof Error ? reason.message : 'Unable to load additional recordings');
-    });
-  };
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
-  const featuredShiurim = calendarPayload?.featuredShiurim || payload?.featuredShiurim || [];
-  const parshaRecordings = calendarPayload?.thisWeekParshaRecordings || payload?.thisWeekParshaRecordings || [];
-  const parshaTitle = calendarPayload?.thisWeekParshaName || payload?.thisWeekParshaName;
+  const featuredShiurim = payload?.featuredShiurim || [];
+  const parshaRecordings = payload?.thisWeekParshaRecordings || [];
+  const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
   const topLevelCategories = homeCategories.filter((category) => !category.parentId);
   const childCategories = (parentId: string) => homeCategories.filter((category) => category.parentId === parentId);
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} scrollEventThrottle={500} onScroll={({ nativeEvent }) => {
-    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 500) loadRemainingHome();
-  }}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library, categories, carousel, and this week’s Parsha</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
@@ -527,10 +530,8 @@ export function PublicHome() {
         if (!children.length) return <HomeCategorySection key={category.id} category={category} recordings={recordings} />;
         return <View key={category.id} style={styles.categoryGroup}><Link href={`/categories/${category.id}` as never}><Text style={styles.categoryGroupTitle}>{category.name}</Text></Link>{children.map((child) => <HomeCategorySection key={child.id} category={child} recordings={recordings} />)}</View>;
       })}</View>
-      <Shelf title="Continue Listening" recordings={continueListening} />
+      <Shelf title="Continue Where You Left Off" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
-      {lazyError && <View style={styles.state}><Text style={styles.stateText}>{lazyError}</Text><Pressable onPress={() => { fullHomeRequested.current = false; setLazyError(null); loadRemainingHome(); }}><Text style={{ color: '#1d4ea8', fontWeight: '700' }}>Load recordings</Text></Pressable></View>}
-
     </>}
   </View></ScrollView>;
 }
@@ -629,7 +630,11 @@ const styles = StyleSheet.create({
   privacyText: { color: '#415678', fontSize: 14, lineHeight: 23, marginTop: 8 },
   privacyContact: { alignSelf: 'flex-start', backgroundColor: '#eaf3ff', borderRadius: 999, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
-  sessionCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, padding: 18 },
+  sessionCard: { alignSelf: 'flex-start', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, maxWidth: 760, padding: 14, width: '100%' },
+  timeFrameHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
+  timeFrameControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10, width: '100%' },
+  timeFrameSlider: { flex: 1, minWidth: 160 },
+  timeFrameButton: { alignSelf: 'center', minHeight: 38, paddingHorizontal: 13 },
   categoryTimeCard: { backgroundColor: '#eef6ff', borderColor: '#cfe0ff', borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
   homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, marginBottom: 10, marginTop: 8, paddingHorizontal: 9, paddingVertical: 5 },
   categoryGroup: { borderTopColor: '#dfeaf7', borderTopWidth: 1, marginTop: 14, paddingTop: 4 },
@@ -637,7 +642,7 @@ const styles = StyleSheet.create({
   categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
-  sessionDescription: { color: '#5b6e8d', fontSize: 14, marginTop: 5 },
+  sessionDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 5 },
   sessionOptions: { gap: 7, paddingVertical: 14 },
   sessionOption: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
   sessionOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },

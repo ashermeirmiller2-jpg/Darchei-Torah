@@ -6,6 +6,7 @@ import { useCallback } from 'react';
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
+import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
@@ -34,6 +35,7 @@ export default function FullPlayer() {
   const {
     activeRecording,
     status,
+    positions,
     player,
     next,
     previous,
@@ -54,12 +56,15 @@ export default function FullPlayer() {
     clearQueue,
     addToQueue,
     savePosition,
+    resumeFromSavedPosition,
   } = useListener();
   useFocusEffect(useCallback(() => () => savePosition(), [savePosition]));
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
   const showSkipToShiur = shiurSkipSeconds !== null && status.currentTime < shiurSkipSeconds - 1 && (status.duration <= 0 || status.duration > shiurSkipSeconds);
+  const savedPosition = Number(positions[activeRecording.id]);
+  const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
   const upNext = queue.filter((recording) => recording.id !== activeRecording.id);
 
   return (
@@ -73,7 +78,7 @@ export default function FullPlayer() {
           {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
         </View>
 
-        <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+        <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={3} style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
         <Text style={styles.speaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''}</Text>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />
@@ -85,6 +90,8 @@ export default function FullPlayer() {
         <View style={styles.seekControls}>
           {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
         </View>
+        {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${format(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {format(savedPosition)}</Text></Pressable>}
+        <SleepTimerControls />
 
         {showSkipToShiur && (
           <Pressable accessibilityLabel={`Skip to shiur at ${format(shiurSkipSeconds)}`} onPress={() => { seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
@@ -162,7 +169,7 @@ const styles = StyleSheet.create({
   close: { alignSelf: 'flex-start', color: '#1d4ea8', fontWeight: '700', marginBottom: 24 },
   cover: { alignItems: 'center', aspectRatio: 1, backgroundColor: '#edf5ff', borderRadius: 20, justifyContent: 'center', maxWidth: 360, overflow: 'hidden', width: '100%' },
   mark: { height: 80, resizeMode: 'contain', width: 80 },
-  title: { color: '#142950', fontSize: 26, fontWeight: '800', marginTop: 25, textAlign: 'center' },
+  title: { color: '#142950', fontSize: 26, fontWeight: '800', marginTop: 25, textAlign: 'center', width: '100%' },
   speaker: { color: '#2d6cdf', fontSize: 14, marginTop: 7 },
   track: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 10, marginTop: 30, overflow: 'hidden', width: '100%' },
   fill: { backgroundColor: '#2d6cdf', height: 10 },
@@ -171,6 +178,8 @@ const styles = StyleSheet.create({
   seekControls: { flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 12 },
   seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 38, paddingHorizontal: 11, paddingVertical: 9 },
   seekControlText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
+  resumeButton: { backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 9 },
+  resumeText: { color: '#116d62', fontSize: 12, fontWeight: '800', textAlign: 'center' },
   controls: { alignItems: 'center', flexDirection: 'row', gap: 20, marginTop: 25 },
   controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 42, justifyContent: 'center', width: 42 },
   controlIcon: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },

@@ -2,11 +2,12 @@ import { type AudioSource } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
 import { PublicHome } from '@/components/public-site';
 import { SeekBar } from '@/components/seek-bar';
+import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import {
@@ -69,11 +70,6 @@ type HomePayload = {
   trending?: DriveShiur[];
 };
 
-type CoverAssignment = {
-  coverUrl: string;
-  updatedAt: string;
-};
-
 const defaultCategories = ['All'];
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
 const shivtiLogo = require('@/assets/images/shivti-logo.png');
@@ -82,18 +78,17 @@ function displayCategory(filename: string) {
   return defaultCategories.slice(1).find((category) => lowerName.includes(category.toLowerCase())) ?? 'Torah';
 }
 
-function toShiur(recording: DriveShiur, covers: Record<string, CoverAssignment>): Shiur {
+function toShiur(recording: DriveShiur): Shiur {
   const category = recording.category || displayCategory(recording.name);
-  const assignment = covers[recording.id];
 
   return {
     id: recording.id,
-    title: normalizeRecordingTitle(recording.title || recording.name, recording.recordedDateLabel || ''),
+    title: normalizeRecordingTitle(recording.title || recording.name),
     speaker: recording.rabbiName || recording.speaker || 'Shivti',
     category,
     date: '',
     source: apiUrl(recording.streamUrl),
-    coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : assignment?.coverUrl ?? (recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null),
+    coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : (recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null),
     coverAsset: fallbackCover,
     durationSeconds: recording.durationSeconds ?? null,
     shiurStartSeconds: recording.shiurStartSeconds ?? null,
@@ -123,7 +118,7 @@ function Artwork({ shiur, source, large = false, wide = false, onError }: { shiu
 export default function HomeScreen() {
   if (Platform.OS === 'web') return <PublicHome />;
   const router = useRouter();
-  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo, seekBy } = useListener();
+  const { player, status, activeRecording, favorites: favoriteIds, positions, recent, isFavorite, toggleFavorite, play, playAll, seekTo, seekBy, resumeFromSavedPosition } = useListener();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
@@ -143,17 +138,16 @@ export default function HomeScreen() {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [homeResponse, coversResponse] = await Promise.all([fetch(apiUrl('/api/home')), fetch(apiUrl('/api/covers'))]);
+      const homeResponse = await fetch(apiUrl('/api/home'));
       const payload = (await homeResponse.json()) as HomePayload & { error?: string };
-      const coverPayload = (await coversResponse.json()) as Record<string, CoverAssignment>;
       if (!homeResponse.ok) {
         const fallbackResponse = await fetch(apiUrl('/api/recordings'));
         const fallbackPayload = (await fallbackResponse.json()) as { recordings?: DriveShiur[]; error?: string };
         if (!fallbackResponse.ok) throw new Error(fallbackPayload.error ?? payload.error ?? 'Unable to load shiurim');
-        setShiurim((fallbackPayload.recordings ?? []).map((recording) => toShiur(recording, coversResponse.ok ? coverPayload : {})));
+        setShiurim((fallbackPayload.recordings ?? []).map(toShiur));
         return;
       }
-      setShiurim((payload.recordings ?? []).map((recording) => toShiur(recording, coversResponse.ok ? coverPayload : {})));
+      setShiurim((payload.recordings ?? []).map(toShiur));
       setCategoryNames(['All', ...(payload.categories ?? []).map((item) => item.name).filter(Boolean)]);
       setFeaturedIds((payload.featuredShiurim ?? []).map((recording) => recording.id));
       setTrendingIds((payload.trending ?? []).map((recording) => recording.id));
@@ -161,8 +155,8 @@ export default function HomeScreen() {
       setThisWeekParshaName(payload.thisWeekParshaName || null);
       setFeaturedRabbis((payload.rabbis ?? []).filter((rabbi) => rabbi.featured));
       setFailedCoverIds([]);
-    } catch {
-      setErrorMessage('Shiurim could not be loaded right now.');
+    } catch (reason) {
+      setErrorMessage(reason instanceof Error ? reason.message : 'Shiurim could not be loaded right now.');
     } finally {
       setIsLoading(false);
     }
@@ -171,26 +165,6 @@ export default function HomeScreen() {
   useFocusEffect(useCallback(() => {
     loadShiurim();
   }, []));
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    let active = true;
-    const refreshCalendar = async () => {
-      try {
-        const response = await fetch(apiUrl('/api/home/calendar'), { cache: 'no-store' });
-        const payload = await response.json() as { featuredShiurim?: DriveShiur[]; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: DriveShiur[] };
-        if (response.ok && active) {
-          setFeaturedIds((payload.featuredShiurim || []).map((recording) => recording.id));
-          setThisWeekParshaIds((payload.thisWeekParshaRecordings || []).map((recording) => recording.id));
-          setThisWeekParshaName(payload.thisWeekParshaName || null);
-        }
-      } catch {
-        // Keep the last successful calendar response while offline.
-      }
-    };
-    const timer = setInterval(() => { void refreshCalendar(); }, 60_000);
-    return () => { active = false; clearInterval(timer); };
-  }, []);
-
   const filteredShiurim = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return shiurim.filter((shiur) => {
@@ -217,6 +191,8 @@ export default function HomeScreen() {
     return Number.isFinite(position) && position > 5 && (!shiur.durationSeconds || position < shiur.durationSeconds - 5);
   });
   const activeShiur = shiurim.find((shiur) => shiur.id === activeRecording?.id) ?? null;
+  const savedPosition = activeRecording ? Number(positions[activeRecording.id]) : 0;
+  const canContinue = Number.isFinite(savedPosition) && savedPosition > status.currentTime + 5 && savedPosition > 5 && (status.duration <= 0 || savedPosition < status.duration - 5);
   const isWide = width >= 760;
 
   const coverSource = (shiur: Shiur): number | { uri: string } => {
@@ -270,7 +246,7 @@ export default function HomeScreen() {
             <View style={styles.cardFavorite}>{renderFavoriteButton(shiur)}</View>
           </View>
           <Text style={styles.cardCategory}>{shiur.category}</Text>
-          <Text style={styles.cardTitle} numberOfLines={4}>{shiur.title}</Text>
+          <Text adjustsFontSizeToFit minimumFontScale={0.78} style={styles.cardTitle} numberOfLines={4}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
           {positions[shiur.id] > 5 && shiur.durationSeconds && shiur.durationSeconds > 0 ? <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, (positions[shiur.id] / shiur.durationSeconds) * 100)}%` }]} /></View> : null}
           <View style={styles.cardFooter}>
@@ -326,7 +302,7 @@ export default function HomeScreen() {
                         <Text style={styles.featureCategory}>{featured.category.toUpperCase()}</Text>
                         {renderFavoriteButton(featured)}
                       </View>
-                      <Text style={styles.featureTitle} numberOfLines={5}>{featured.title}</Text>
+                      <Text adjustsFontSizeToFit minimumFontScale={0.75} style={styles.featureTitle} numberOfLines={5}>{featured.title}</Text>
                       <Text style={styles.featureMeta}>{featured.speaker}</Text>
                       {renderPlayButton(featured, true)}
                     </View>
@@ -349,13 +325,13 @@ export default function HomeScreen() {
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Favorites</Text><Text style={styles.sectionCount}>{favorites.length}</Text></View>
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}
 
-              {continueListening.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Listening</Text><Text style={styles.sectionCount}>{continueListening.length}</Text></View>{renderShelf(continueListening)}</>}
+              {continueListening.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Continue Where You Left Off</Text><Text style={styles.sectionCount}>{continueListening.length}</Text></View>{renderShelf(continueListening)}</>}
 
               {trending.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Trending</Text><Text style={styles.sectionCount}>{trending.length}</Text></View>{renderShelf(trending)}</>}
 
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All Shiurim</Text><View style={styles.sectionActions}><Text style={styles.sectionCount}>{filteredShiurim.length}</Text><Pressable onPress={() => playAll(filteredShiurim)} style={styles.playAll}><Text style={styles.playAllText}>Play All</Text></Pressable></View></View>
               <View style={styles.allList}>
-                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text style={styles.cardTitle} numberOfLines={2}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
+                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text adjustsFontSizeToFit minimumFontScale={0.78} style={styles.cardTitle} numberOfLines={2}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
                 {filteredShiurim.length === 0 && <Text style={styles.noResults}>No shiurim match your search.</Text>}
               </View>
             </>
@@ -365,10 +341,14 @@ export default function HomeScreen() {
 
       {activeRecording && (
         <View style={[styles.nowPlaying, { paddingBottom: insets.bottom + 10 }]}>
-          <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
+          <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
           <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.progressTrack} />
           <View style={styles.timeRow}><Text style={styles.timeText}>{formatTime(status.currentTime)}</Text><Text style={styles.timeText}>{formatTime(status.duration)}</Text></View>
           <View style={styles.nativeSeekControls}>{[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.nativeSeekControl}><Text style={styles.nativeSeekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}</View>
+          <View style={styles.nativePlayerActions}>
+            {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.nativeResume}><Text style={styles.nativeResumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
+            <SleepTimerControls compact />
+          </View>
         </View>
       )}
     </SafeAreaView>
@@ -477,6 +457,9 @@ const styles = StyleSheet.create({
   progressFill: { backgroundColor: '#2d6cdf', height: 4 },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 10, paddingTop: 5 },
   nativeSeekControls: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 2 },
+  nativePlayerActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 7 },
+  nativeResume: { backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6 },
+  nativeResumeText: { color: '#116d62', fontSize: 10, fontWeight: '800' },
   nativeSeekControl: { backgroundColor: '#202831', borderColor: '#3b4651', borderRadius: 999, borderWidth: 1, minHeight: 34, paddingHorizontal: 9, paddingVertical: 7 },
   nativeSeekControlText: { color: '#b8d7ff', fontSize: 11, fontWeight: '800' },
   timeText: { color: '#89909A', fontSize: 10 },
