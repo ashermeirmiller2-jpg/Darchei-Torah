@@ -168,7 +168,7 @@ function SectionTitle({ title, link }: { title: string; link?: string }) {
   return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{title}</Text>{link && <Link href={link as never}><Text style={styles.viewAll}>View all</Text></Link>}</View>;
 }
 
-function LibraryLoadingState() {
+export function LibraryLoadingState() {
   const waveform = useRef(Array.from({ length: 5 }, () => new Animated.Value(0))).current;
   useEffect(() => {
     const animations = waveform.map((bar, index) => Animated.loop(Animated.sequence([
@@ -183,12 +183,9 @@ function LibraryLoadingState() {
   return (
     <View accessibilityLiveRegion="polite" style={styles.libraryLoading}>
       <View accessibilityElementsHidden style={styles.loadingWave}>
-        {waveform.map((bar, index) => <Animated.View key={index} style={[styles.loadingWaveBar, { height: [18, 30, 22, 36, 16][index], transform: [{ scaleY: bar.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }) }] }]} />)}
+        {waveform.map((bar, index) => <Animated.View key={index} style={[styles.loadingWaveBar, { height: [10, 17, 13, 20, 9][index], transform: [{ scaleY: bar.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }) }] }]} />)}
       </View>
-      <View style={styles.loadingCopy}>
-        <Text style={styles.loadingHebrew}>משכיל ומתחיל</Text>
-        <Text style={styles.loadingMessage}>The Rashba’s interpretation of Tosafos on Kiddushin 60a</Text>
-      </View>
+      <Text style={styles.loadingMessage}>מתחיל וגומר— Loading...</Text>
     </View>
   );
 }
@@ -221,7 +218,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Link href={`/recordings/${recording.id}` as never} asChild>
           <Pressable accessibilityRole="link">
-            <Text numberOfLines={4} style={styles.cardTitle}>{title}</Text>
+            <Text style={styles.cardTitle}>{title}</Text>
           </Pressable>
         </Link>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
@@ -541,7 +538,7 @@ export function PublicHome() {
   const isNarrow = hydrated && width < 600;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
-    {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library, categories, carousel, and this week’s Parsha</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
+    {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
@@ -822,10 +819,8 @@ const styles = StyleSheet.create({
   state: { alignItems: 'center', minHeight: 360, justifyContent: 'center' },
   stateTitle: { color: '#142950', fontSize: 24, fontWeight: '800', marginTop: 15 },
   stateText: { color: '#5b6e8d', fontSize: 14, marginTop: 12, textAlign: 'center' },
-  libraryLoading: { alignItems: 'center', alignSelf: 'center', backgroundColor: '#ffffff', borderBottomColor: '#d8e9f2', borderBottomWidth: 1, flexDirection: 'row', gap: 16, justifyContent: 'center', marginTop: 30, maxWidth: 760, minHeight: 112, paddingHorizontal: 20, width: '100%' },
-  loadingWave: { alignItems: 'center', flexDirection: 'row', gap: 4, height: 40, justifyContent: 'center', width: 48 },
-  loadingWaveBar: { backgroundColor: '#159b95', borderRadius: 3, width: 5 },
-  loadingCopy: { flex: 1, minWidth: 0 },
-  loadingHebrew: { color: '#087e79', fontSize: 20, fontWeight: '800', textAlign: 'left', writingDirection: 'rtl' },
-  loadingMessage: { color: '#65768b', fontSize: 11, lineHeight: 16, marginTop: 3 },
+  libraryLoading: { alignItems: 'center', alignSelf: 'center', flexDirection: 'column', gap: 8, justifyContent: 'center', marginTop: 30, maxWidth: 420, minHeight: 92, paddingHorizontal: 16, width: '100%' },
+  loadingWave: { alignItems: 'center', flexDirection: 'row', gap: 3, height: 24, justifyContent: 'center', width: 32 },
+  loadingWaveBar: { backgroundColor: '#159b95', borderRadius: 2, width: 3 },
+  loadingMessage: { color: '#087e79', fontSize: 14, fontWeight: '700', lineHeight: 20, textAlign: 'center' },
 });

@@ -229,7 +229,7 @@ export default function CategoriesAdmin() {
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>Assign individual shiurim</Text>
       {recordings.map((recording) => <View key={recording.id} style={styles.assignment}>
-        <Text numberOfLines={1} style={styles.rowTitle}>{recording.title}</Text>
+        <Text style={styles.rowTitle}>{recording.title}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buttons}>
           {categories.map((category) => <Pressable key={category.id} onPress={() => void assignRecording(recording.id, category.id)} style={[styles.button, recording.categoryId === category.id && styles.selected]}><Text style={styles.buttonText}>{categoryPath(category)}</Text></Pressable>)}
           {recording.categoryId && <Pressable onPress={() => void assignRecording(recording.id, null)}><Text style={styles.clear}>Clear</Text></Pressable>}

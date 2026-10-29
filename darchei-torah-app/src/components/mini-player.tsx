@@ -88,7 +88,7 @@ export function MiniPlayer() {
               {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
             </View>
             <View style={styles.copy}>
-              <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+              <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
               <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
             </View>
           </Pressable>
@@ -127,7 +127,7 @@ export function MiniPlayer() {
               {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} /> : <Image source={neutralCover} style={styles.panelLogo} />}
             </View>
 
-            <Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.panelRecordingTitle} numberOfLines={2}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+            <Text style={styles.panelRecordingTitle}>{normalizeRecordingTitle(activeRecording.title)}</Text>
             <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
@@ -197,7 +197,7 @@ export function MiniPlayer() {
                 {upNext.map((recording) => (
                   <View key={recording.id} style={styles.queueItem}>
                     <Pressable onPress={() => play(recording, queue)} style={styles.queueInfo}>
-                      <Text style={styles.queueTitle} numberOfLines={1}>{normalizeRecordingTitle(recording.title)}</Text>
+                      <Text style={styles.queueTitle}>{normalizeRecordingTitle(recording.title)}</Text>
                       <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
                     </Pressable>
                     <Pressable onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>

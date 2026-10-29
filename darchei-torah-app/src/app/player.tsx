@@ -78,7 +78,7 @@ export default function FullPlayer() {
           {activeRecording.coverUrl ? <Image contentFit="cover" source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
         </View>
 
-        <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={3} style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+        <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
         <Text style={styles.speaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''}</Text>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />

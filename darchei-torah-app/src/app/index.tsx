@@ -5,13 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
-import { PublicHome } from '@/components/public-site';
+import { LibraryLoadingState, PublicHome } from '@/components/public-site';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import {
-  ActivityIndicator,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -246,7 +245,7 @@ export default function HomeScreen() {
             <View style={styles.cardFavorite}>{renderFavoriteButton(shiur)}</View>
           </View>
           <Text style={styles.cardCategory}>{shiur.category}</Text>
-          <Text adjustsFontSizeToFit minimumFontScale={0.78} style={styles.cardTitle} numberOfLines={4}>{shiur.title}</Text>
+          <Text style={styles.cardTitle}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
           {positions[shiur.id] > 5 && shiur.durationSeconds && shiur.durationSeconds > 0 ? <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, (positions[shiur.id] / shiur.durationSeconds) * 100)}%` }]} /></View> : null}
           <View style={styles.cardFooter}>
@@ -285,7 +284,7 @@ export default function HomeScreen() {
           </View>
 
           {isLoading ? (
-            <View style={styles.statePanel}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateTitle}>Preparing your shiurim</Text><Text style={styles.stateText}>Your library is on its way.</Text></View>
+            <View style={styles.statePanel}><LibraryLoadingState /></View>
           ) : errorMessage ? (
             <View style={styles.statePanel}><Text style={styles.stateEyebrow}>TEMPORARILY UNAVAILABLE</Text><Text style={styles.stateTitle}>We could not reach the library</Text><Text style={styles.stateText}>{errorMessage}</Text><Pressable onPress={loadShiurim} style={styles.retryButton}><Text style={styles.retryText}>Try again</Text></Pressable></View>
           ) : shiurim.length === 0 ? (
@@ -302,7 +301,7 @@ export default function HomeScreen() {
                         <Text style={styles.featureCategory}>{featured.category.toUpperCase()}</Text>
                         {renderFavoriteButton(featured)}
                       </View>
-                      <Text adjustsFontSizeToFit minimumFontScale={0.75} style={styles.featureTitle} numberOfLines={5}>{featured.title}</Text>
+                      <Text style={styles.featureTitle}>{featured.title}</Text>
                       <Text style={styles.featureMeta}>{featured.speaker}</Text>
                       {renderPlayButton(featured, true)}
                     </View>
@@ -331,7 +330,7 @@ export default function HomeScreen() {
 
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>All Shiurim</Text><View style={styles.sectionActions}><Text style={styles.sectionCount}>{filteredShiurim.length}</Text><Pressable onPress={() => playAll(filteredShiurim)} style={styles.playAll}><Text style={styles.playAllText}>Play All</Text></Pressable></View></View>
               <View style={styles.allList}>
-                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text adjustsFontSizeToFit minimumFontScale={0.78} style={styles.cardTitle} numberOfLines={2}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
+                {filteredShiurim.map((shiur, index) => <View key={shiur.id} style={styles.listItem}><Text style={styles.listNumber}>{String(index + 1).padStart(2, '0')}</Text><Artwork shiur={shiur} source={coverSource(shiur)} onError={() => markCoverFailed(shiur.id)} /><View style={styles.listInfo}><Text style={styles.cardTitle}>{shiur.title}</Text><Text style={styles.cardSpeaker}>{shiur.speaker}  ·  {shiur.category}</Text></View>{renderFavoriteButton(shiur)}{renderPlayButton(shiur)}</View>)}
                 {filteredShiurim.length === 0 && <Text style={styles.noResults}>No shiurim match your search.</Text>}
               </View>
             </>
@@ -341,7 +340,7 @@ export default function HomeScreen() {
 
       {activeRecording && (
         <View style={[styles.nowPlaying, { paddingBottom: insets.bottom + 10 }]}>
-          <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text adjustsFontSizeToFit minimumFontScale={0.72} style={styles.nowPlayingTitle} numberOfLines={1}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
+          <View style={styles.nowPlayingTop}><View style={styles.nowPlayingIdentity}><View style={styles.miniArtwork}>{activeShiur && coverSource(activeShiur) === fallbackCover ? <DefaultCover style={StyleSheet.absoluteFill} /> : <Image contentFit="cover" onError={() => activeShiur && markCoverFailed(activeShiur.id)} source={activeShiur ? coverSource(activeShiur) : fallbackCover} style={StyleSheet.absoluteFill} />}<View style={styles.miniArtworkShade} /></View><View style={styles.nowPlayingText}><Text style={styles.nowPlayingLabel}>NOW PLAYING</Text><Text style={styles.nowPlayingTitle}>{activeShiur?.title}</Text></View></View>{activeShiur && renderPlayButton(activeShiur, true)}</View>
           <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.progressTrack} />
           <View style={styles.timeRow}><Text style={styles.timeText}>{formatTime(status.currentTime)}</Text><Text style={styles.timeText}>{formatTime(status.duration)}</Text></View>
           <View style={styles.nativeSeekControls}>{[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.nativeSeekControl}><Text style={styles.nativeSeekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}</View>
