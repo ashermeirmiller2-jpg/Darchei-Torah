@@ -2,12 +2,15 @@ const audioDisplaySuffix = /\.(?:3g2|3gp|3gpp|aac|ac3|aif|aiff|alac|amr|ape|caf|
 const { formatParenthesizedRecordingDate } = require('./recording-date');
 
 function cleanDisplayTitle(value, timeZone, israel) {
-  const title = String(value || '').trim();
+  const title = String(value || '').trim().replace(/^\._+/, '');
   if (!title) return '';
   const withoutExtension = title.replace(audioDisplaySuffix, '').trim();
-  const withoutTimestampPrefix = withoutExtension.replace(/^(?:\d{8}|\d{6})[ _-]?\d{4}(?:[ _-]+)?/, '');
-  let normalized = (withoutTimestampPrefix || withoutExtension).replace(/[_]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  if (!normalized || /^(?:\d{8}|\d{6})[ _-]?\d{4}$/.test(normalized)) return '';
+  const withoutTimestampPrefix = withoutExtension.replace(/^(?:x[ _-]?)?(?:\d{8}|\d{6})[ _-]?\d{4}(?:[ _-]+)?/i, '');
+  let normalized = withoutTimestampPrefix.replace(/(?:[ _-]+)(?:\d{8}|\d{6})[ _-]?\d{4}$/, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!normalized) return '';
   const dateMatch = /(?:^|\s)\((\d{1,2})-(\d{1,2})-(\d{2}|\d{4})\)$/.exec(normalized);
   if (dateMatch) {
     if (formatParenthesizedRecordingDate(Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3]), timeZone, israel)) {
@@ -17,8 +20,8 @@ function cleanDisplayTitle(value, timeZone, israel) {
   return normalized;
 }
 
-function displayRecordingTitle(value, timeZone, israel = false) {
-  return cleanDisplayTitle(value, timeZone, israel);
+function displayRecordingTitle(value, timeZone, israel = false, filename = '') {
+  return cleanDisplayTitle(value, timeZone, israel) || cleanDisplayTitle(filename, timeZone, israel);
 }
 
 function hasDisplayableRecordingTitle(value) {

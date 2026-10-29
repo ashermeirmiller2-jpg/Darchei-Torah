@@ -50,6 +50,11 @@ async function run() {
   assert.equal(displayRecordingTitle('', zone), '');
   assert.equal(displayRecordingTitle('260917 1245.mp3', zone), '');
   assert.equal(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', zone), 'Maseches Kiddushin 2');
+  assert.equal(displayRecordingTitle('', zone, false, '260814_1224_Maseches_Kiddushin_2.mp3'), 'Maseches Kiddushin 2');
+  assert.equal(displayRecordingTitle('', zone, false, 'Shmuz (Noach) 261015 1740.ogg'), 'Shmuz (Noach)');
+  assert.equal(displayRecordingTitle('', zone, false, 'RFeldstein Shmuz (9-10-26).ogg.ogx'), 'RFeldstein Shmuz');
+  assert.equal(displayRecordingTitle('', zone, false, 'X_410729_1006.mp3'), '');
+  assert.equal(displayRecordingTitle('', zone, false, '._פרשת בא.mp3'), 'פרשת בא');
   assert.equal(hasDisplayableRecordingTitle(''), false);
   assert.equal(hasDisplayableRecordingTitle('261028_1743.mp3'), false);
   assert.equal(hasDisplayableRecordingTitle('Maseches Kiddushin (9-3-26)'), true);

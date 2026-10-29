@@ -1,4 +1,5 @@
 const defaultTimeZone = 'America/New_York';
+const { hasDisplayableRecordingTitle } = require('./recording-title');
 let hebcal;
 
 async function initializeHomeCalendar() {
@@ -286,6 +287,12 @@ function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new 
   });
 }
 
+function getHomepageFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
+  const selected = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now, timeZone, true)
+    .filter((recording) => hasDisplayableRecordingTitle(recording.title));
+  return selected.length ? selected : recordings.filter((recording) => hasDisplayableRecordingTitle(recording.title)).slice(0, 12);
+}
+
 function getRecordingsForThisWeekParsha(recordings, parshiot) {
   if (!parshiot?.length) return [];
   const unique = new Map();
@@ -303,6 +310,7 @@ function getWeeklyParshaSourceCategoryId(categories, settings = {}) {
 
 module.exports = {
   getDateAwareFeaturedRecordings,
+  getHomepageFeaturedRecordings,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
   hasParshaTitleMatch,

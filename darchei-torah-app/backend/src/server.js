@@ -7,7 +7,7 @@ const express = require('express');
 const multer = require('multer');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
 const { categoryValidationError, compareCategories, deleteCategoryAndPromoteChildren, findCategoryForFolderPath, getCategoryPath, getDescendantCategoryIds, normalizeCategoryCalendarSettings, updateCategory, validateCategoryParent } = require('./category-tree');
-const { getDateAwareFeaturedRecordings, getRecordingsForThisWeekParsha, getThisWeekParsha, getWeeklyParshaSourceCategoryId, initializeHomeCalendar } = require('./home-calendar');
+const { getDateAwareFeaturedRecordings, getHomepageFeaturedRecordings, getRecordingsForThisWeekParsha, getThisWeekParsha, getWeeklyParshaSourceCategoryId, initializeHomeCalendar } = require('./home-calendar');
 const { matchesRecordingSearch } = require('./library-rules');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
@@ -801,7 +801,7 @@ function recordingMetadata(content, file) {
   return {
     ...publicSaved,
     id: file.id,
-    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael),
+    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael, file.name),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
@@ -851,7 +851,7 @@ function buildHome(content, files, covers, folders = []) {
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
   const dateFeaturedShiurim = getDateAwareFeaturedRecordings(recordings, [], new Date(), recordingTimeZone, true).filter((recording) => hasDisplayableRecordingTitle(recording.title));
-  const featuredShiurim = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone, true).filter((recording) => hasDisplayableRecordingTitle(recording.title));
+  const featuredShiurim = getHomepageFeaturedRecordings(recordings, adminFeaturedIds, new Date(), recordingTimeZone);
   const thisWeekParsha = getThisWeekParsha(new Date(), recordingTimeZone, hebcalIsrael);
   const weeklyCategoryId = getWeeklyParshaSourceCategoryId(content.categories, content.settings);
   const weeklyCategoryIds = weeklyCategoryId ? getDescendantCategoryIds(content.categories, weeklyCategoryId) : new Set();

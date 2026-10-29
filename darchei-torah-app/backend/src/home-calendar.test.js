@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const {
   getDateAwareFeaturedRecordings,
+  getHomepageFeaturedRecordings,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
   getWeeklyParshaSourceCategoryId,
@@ -43,6 +44,30 @@ async function run() {
   ], ['manual', 'near-both'], now, timeZone);
   assert.deepEqual(selected.map((recording) => recording.id).sort(), ['date', 'manual', 'near-both']);
   assert.equal(new Set(selected.map((recording) => recording.id)).size, selected.length);
+  assert.deepEqual(
+    getHomepageFeaturedRecordings([
+      { id: 'featured-without-title', title: '', featured: true },
+      { id: 'readable-fallback', title: 'A real shiur title' },
+      { id: 'also-titleless', title: '' },
+    ], ['featured-without-title'], now, timeZone).map((recording) => recording.id),
+    ['readable-fallback'],
+  );
+  assert.deepEqual(
+    getHomepageFeaturedRecordings([
+      { id: 'configured', title: 'Curated shiur', featured: true },
+      { id: 'fallback', title: 'Another shiur' },
+    ], ['configured'], now, timeZone).map((recording) => recording.id),
+    ['configured'],
+  );
+  assert.equal(
+    getHomepageFeaturedRecordings(
+      Array.from({ length: 15 }, (_, index) => ({ id: `fallback-${index}`, title: `Shiur ${index}` })),
+      [],
+      now,
+      timeZone,
+    ).length,
+    12,
+  );
 
   const shabbatDate = new Date('2026-10-15T16:00:00.000Z');
   assert.deepEqual(getThisWeekParsha(shabbatDate, timeZone, false), ['Noach']);
