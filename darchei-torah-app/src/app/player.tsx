@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useCallback } from 'react';
+import { Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
 
-import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
@@ -58,7 +58,24 @@ export default function FullPlayer() {
     savePosition,
     resumeFromSavedPosition,
   } = useListener();
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [volumeSupported, setVolumeSupported] = useState(true);
   useFocusEffect(useCallback(() => () => savePosition(), [savePosition]));
+  useEffect(() => {
+    setVolume(Number.isFinite(player.volume) ? player.volume : 1);
+  }, [player]);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const userAgent = navigator.userAgent;
+    const isIOS = /iPad|iPhone|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1);
+    setVolumeSupported(!isIOS);
+  }, []);
+  const changeVolume = (value: number) => {
+    if (!volumeSupported) return;
+    player.volume = value;
+    setVolume(value);
+  };
   if (!activeRecording) return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Nothing is playing.</Text></SafeAreaView>;
 
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
@@ -116,21 +133,9 @@ export default function FullPlayer() {
         </View>
 
         <View style={styles.rateRow}>
-          <RangeSlider
-            value={playbackRate}
-            min={0.5}
-            max={2}
-            step={0.1}
-            onChange={setPlaybackRate}
-            formatter={(nextRate) => `${nextRate.toFixed(1)}x`}
-            label="Speed"
-            showValue
-            trackStyle={styles.rateTrack}
-            fillStyle={styles.rateFill}
-            thumbStyle={styles.rateThumb}
-            labelStyle={styles.queueTitle}
-            valueStyle={styles.rateValue}
-          />
+          <View style={styles.rateHeading}><Text style={styles.utilityLabel}>Playback speed</Text><Pressable accessibilityLabel="Select playback speed" onPress={() => setSpeedMenuOpen((open) => !open)} style={styles.speedButton}><Text style={styles.speedButtonText}>{playbackRate.toFixed(1)}x⌄</Text></Pressable></View>
+          {speedMenuOpen && <View style={styles.speedOptions}>{PLAYBACK_RATES.map((rate) => <Pressable key={rate} onPress={() => { setPlaybackRate(rate); setSpeedMenuOpen(false); }} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate.toFixed(1)}x</Text></Pressable>)}</View>}
+          {volumeSupported && <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={changeVolume} formatter={(value) => `${Math.round(value * 100)}%`} label="Volume" showValue trackStyle={styles.rateTrack} fillStyle={styles.rateFill} thumbStyle={styles.rateThumb} labelStyle={styles.utilityLabel} valueStyle={styles.rateValue} />}
         </View>
         {playbackRateError ? <Text style={styles.rateError}>{playbackRateError}</Text> : null}
 
@@ -196,8 +201,17 @@ const styles = StyleSheet.create({
   rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
+  rateHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
+  utilityLabel: { color: '#5b6e8d', fontSize: 11, fontWeight: '700' },
+  speedButton: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 8, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  speedButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
+  speedOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginBottom: 14 },
+  speedOption: { alignItems: 'center', borderRadius: 6, minWidth: 46, paddingHorizontal: 7, paddingVertical: 7 },
+  speedOptionActive: { backgroundColor: '#1d4ea8' },
+  speedOptionText: { color: '#425673', fontSize: 11 },
+  speedOptionTextActive: { color: '#ffffff', fontWeight: '700' },
   queueHeader: { alignSelf: 'stretch', alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 30 },
-  queueTitle: { color: '#142950', fontSize: 20, fontWeight: '800', marginTop: 10 },
+  queueTitle: { color: '#142950', fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginTop: 10 },
   queueItemActive: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#edf5ff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, padding: 12 },
   queueItem: { alignItems: 'center', alignSelf: 'stretch', borderBottomColor: '#dfeaf7', borderBottomWidth: 1, flexDirection: 'row', gap: 10, paddingVertical: 12 },
   queueCopy: { flex: 1 },

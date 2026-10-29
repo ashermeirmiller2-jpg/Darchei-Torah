@@ -46,6 +46,9 @@ async function run() {
   assert.match(augustDate || '', /^Monday, Aug 4, 2036 — /);
   assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', '', zone), 'RB Shiur');
   assert.equal(displayRecordingTitle('(9-3-26)', '', zone), '');
+  assert.equal(displayRecordingTitle('(9-3-26)', '', zone, 'Maseches_Kiddushin_2.mp3'), 'Maseches Kiddushin 2');
+  assert.equal(displayRecordingTitle('Maseches Kiddushin (9-3-26)', '', zone), 'Maseches Kiddushin');
+  assert.equal(displayRecordingTitle('', '', zone, '410729_0911.mp3'), '');
   const timestampTitle = displayRecordingTitle('260917 1245.mp3', 'friendly date', zone);
   assert.equal(timestampTitle, 'friendly date');
   assert.equal(displayRecordingTitle('260814_1224_Maseches_Kiddushin_2.mp3', '', zone), 'Maseches Kiddushin 2');

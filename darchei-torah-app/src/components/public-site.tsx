@@ -168,11 +168,42 @@ function SectionTitle({ title, link }: { title: string; link?: string }) {
   return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{title}</Text>{link && <Link href={link as never}><Text style={styles.viewAll}>View all</Text></Link>}</View>;
 }
 
+function LibraryLoadingState() {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 850, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0, duration: 850, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+    ]));
+    animation.start();
+    return () => animation.stop();
+  }, [pulse]);
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.libraryLoading}>
+      <Animated.View style={[styles.loadingTorah, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.06] }) }] }]}>
+        <View style={styles.loadingScrollEnd} />
+        <View style={styles.loadingScrollBody}><Text style={styles.loadingScrollText}>תורה</Text></View>
+        <View style={styles.loadingScrollEnd} />
+      </Animated.View>
+      <View style={styles.loadingCopy}>
+        <Text style={styles.loadingHebrew}>״גומר ומתחיל״</Text>
+        <Text style={styles.loadingMessage}>The Rashba’s interpretation of Tosafos on Kiddushin 60a · loading</Text>
+      </View>
+      <View style={styles.loadingDots} accessibilityElementsHidden>
+        {[0, 1, 2].map((index) => <Animated.View key={index} style={[styles.loadingDot, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }) }] }]} />)}
+      </View>
+    </View>
+  );
+}
+
 function RecordingCard({ recording }: { recording: Recording }) {
   const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
+  const { width } = useWindowDimensions();
+  const [hovered, setHovered] = useState(false);
   const active = activeRecording?.id === recording.id;
   const recordingListener = toListenerRecording(recording);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
+  const showActions = width < 760 || hovered;
   const skipToShiur = () => {
     if (skipSeconds === null) return;
     if (active) {
@@ -184,12 +215,31 @@ function RecordingCard({ recording }: { recording: Recording }) {
   };
 
   return (
-    <View style={styles.recordingCard}>
+    <View style={[styles.recordingCard, width < 760 && styles.recordingCardFluid]}>
+      <View style={styles.recordingArtwork} {...({ onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } as object)}>
       <Link href={`/recordings/${recording.id}` as never} asChild>
-        <Pressable>
+        <Pressable onFocus={() => setHovered(true)}>
           <Cover recording={recording} />
         </Pressable>
       </Link>
+      {showActions && <View pointerEvents="box-none" style={[styles.cardActionOverlay, hovered && styles.cardActionOverlayHovered]}>
+        <View style={styles.cardActions}>
+          <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`} onPress={() => play(recordingListener, [recordingListener])} style={styles.cardPlay}>
+            <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
+          </Pressable>
+          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={styles.cardSkip}><Text style={styles.cardSkipText}>Skip</Text></Pressable>}
+          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)} style={styles.cardActionButton}>
+            <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Add to queue" onPress={() => addToQueue(recordingListener)} style={styles.cardActionButton}>
+            <Text style={styles.queue}>＋</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name))} style={styles.cardActionButton}>
+            <Text style={styles.download}>↓</Text>
+          </Pressable>
+        </View>
+      </View>}
+      </View>
 
       <View style={styles.cardBody}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
@@ -199,28 +249,6 @@ function RecordingCard({ recording }: { recording: Recording }) {
           </Pressable>
         </Link>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
-        <View style={styles.cardActions}>
-          <Pressable
-            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${normalizeRecordingTitle(recording.title || recording.name)}`}
-            onPress={() => play(recordingListener, [recordingListener])}
-            style={styles.cardPlay}
-          >
-            <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
-          </Pressable>
-          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={styles.cardSkip}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
-
-          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)}>
-            <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
-          </Pressable>
-
-          <Pressable accessibilityLabel="Add to queue" onPress={() => addToQueue(recordingListener)}>
-            <Text style={styles.queue}>＋</Text>
-          </Pressable>
-
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, normalizeRecordingTitle(recording.title || recording.name))}>
-            <Text style={styles.download}>↓</Text>
-          </Pressable>
-        </View>
       </View>
     </View>
   );
@@ -240,11 +268,13 @@ function formatMinutesLabel(value: number) {
   return `${hours === 1 ? '1 hr' : `${hours} hr`} ${remainder} min`;
 }
 
-function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
+function TimeFrameBuilder() {
   const [minutes, setMinutes] = useState(0);
   const [results, setResults] = useState<Recording[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const { width } = useWindowDimensions();
+  const wide = width >= 980;
 
   const build = async () => {
     if (minutes < 5) {
@@ -274,44 +304,49 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
 
   return (
     <View style={styles.sessionCard}>
-      <View style={styles.timeFrameHeading}>
-        <View>
-          <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
-          <Text style={styles.sessionTitle}>Build My Listening Session</Text>
-        </View>
-        <Text style={styles.sessionDescription}>{minutes === 0 ? 'Choose your time' : `${formatMinutesLabel(minutes)} available`}</Text>
-      </View>
-      <View style={styles.timeFrameControls}>
-        <View style={styles.timeFrameSlider}>
-          <RangeSlider
-            value={minutes}
-            min={0}
-            max={120}
-            step={1}
-            onChange={(value) => { setMinutes(value); setSearchMessage(null); }}
-            label="How much time do you have?"
-            showValue
-            formatter={(value) => formatMinutesLabel(value)}
-            trackStyle={styles.timeTrackCompact}
-            fillStyle={styles.timeFill}
-            thumbStyle={styles.timeThumb}
-            labelStyle={styles.sessionSliderLabel}
-            valueStyle={styles.sessionSliderValue}
-          />
-        </View>
-        <Pressable disabled={isSearching || minutes < 5} onPress={() => void build()} style={[styles.sessionButton, styles.timeFrameButton, (isSearching || minutes < 5) && styles.sessionButtonDisabled]}>
-          <Text style={styles.sessionButtonText}>{isSearching ? 'Finding…' : 'Find shiurim'}</Text>
-        </Pressable>
-      </View>
-      {results.length > 0 && (
-        <>
-          <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
-          <View style={styles.timeFrameResults}>
-            {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
+      <View style={[styles.sessionLayout, wide && styles.sessionLayoutWide]}>
+        <View style={[styles.sessionCriteria, wide && styles.sessionCriteriaSticky]}>
+          <View style={styles.timeFrameHeading}>
+            <View>
+              <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
+              <Text style={styles.sessionTitle}>Build My Listening Session</Text>
+            </View>
+            <Text style={styles.sessionDescription}>{minutes === 0 ? 'Choose your time' : `${formatMinutesLabel(minutes)} available`}</Text>
           </View>
-        </>
-      )}
-      {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
+          <View style={styles.timeFrameControls}>
+            <View style={styles.timeFrameSlider}>
+              <RangeSlider
+                value={minutes}
+                min={0}
+                max={120}
+                step={1}
+                onChange={(value) => { setMinutes(value); setSearchMessage(null); }}
+                label="How much time do you have?"
+                showValue
+                formatter={(value) => formatMinutesLabel(value)}
+                trackStyle={styles.timeTrackCompact}
+                fillStyle={styles.timeFill}
+                thumbStyle={styles.timeThumb}
+                labelStyle={styles.sessionSliderLabelCompact}
+                valueStyle={styles.sessionSliderValueCompact}
+              />
+            </View>
+            <Pressable disabled={isSearching || minutes < 5} onPress={() => void build()} style={[styles.sessionButton, styles.timeFrameButton, (isSearching || minutes < 5) && styles.sessionButtonDisabled]}>
+              <Text style={styles.sessionButtonText}>{isSearching ? 'Finding…' : 'Find shiurim'}</Text>
+            </Pressable>
+          </View>
+          {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
+        </View>
+        {results.length > 0 && <View style={styles.sessionResultsPane}>
+          <View style={styles.sessionResultHeading}>
+            <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
+            <Text style={styles.sessionResultCount}>{results.length} found</Text>
+          </View>
+          <View style={styles.timeFrameResults}>
+            {results.map((recording) => <View key={recording.id} style={styles.timeFrameResultCard}><RecordingCard recording={recording} /></View>)}
+          </View>
+        </View>}
+      </View>
     </View>
   );
 }
@@ -447,10 +482,10 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
 }
 
 function HomeCategorySection({ category, recordings }: { category: Category; recordings: Recording[] }) {
-  const [minutes, setMinutes] = useState(35);
+  const [minutes, setMinutes] = useState(0);
   const [filterEnabled, setFilterEnabled] = useState(false);
   const categoryRecordings = recordings.filter((recording) => recording.categoryPath?.some((entry) => entry.id === category.id) || recording.categoryId === category.id);
-  const filteredRecordings = !filterEnabled ? categoryRecordings : categoryRecordings.filter((recording) => {
+  const filteredRecordings = !filterEnabled || minutes < 5 ? categoryRecordings : categoryRecordings.filter((recording) => {
     const durationMinutes = Number(recording.durationSeconds) / 60;
     return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - minutes) <= 1;
   });
@@ -460,8 +495,8 @@ function HomeCategorySection({ category, recordings }: { category: Category; rec
       <Link href={`/categories/${category.id}` as never}><Text style={styles.viewAll}>Open category</Text></Link>
     </View>
     <View style={styles.homeCategoryFilter}>
-      <RangeSlider accessibilityLabel={`Filter ${category.name} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="How much time do you have?" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrackCompact} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} />
-      <View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching` : `${categoryRecordings.length} recordings`}</Text>{filterEnabled && <Pressable accessibilityLabel={`Reset ${category.name} duration filter`} onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View>
+      <RangeSlider accessibilityLabel={`Filter ${category.name} recordings by duration`} value={minutes} min={0} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(value >= 5); }} label="Time" showValue formatter={(value) => value < 5 ? 'Any' : formatMinutesLabel(value)} trackStyle={styles.timeTrackCompact} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabelCompact} valueStyle={styles.sessionSliderValueCompact} />
+      <View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching` : `${categoryRecordings.length} recordings`}</Text>{filterEnabled && <Pressable accessibilityLabel={`Reset ${category.name} duration filter`} onPress={() => { setFilterEnabled(false); setMinutes(0); }}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View>
     </View>
     {filteredRecordings.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{filteredRecordings.slice(0, 12).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView> : <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings available yet.'}</Text>}
   </View>;
@@ -518,13 +553,13 @@ export function PublicHome() {
   const isNarrow = hydrated && width < 600;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
-    {loading ? <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /><Text style={styles.stateText}>Loading the library, categories, carousel, and this week’s Parsha</Text></View> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
+    {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
-      <TimeFrameBuilder recordings={recordings} />
+      <TimeFrameBuilder />
       <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Browse by category and subcategory</Text>{topLevelCategories.map((category) => {
         const children = childCategories(category.id);
         if (!children.length) return <HomeCategorySection key={category.id} category={category} recordings={recordings} />;
@@ -537,17 +572,62 @@ export function PublicHome() {
 }
 
 export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone }: { title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
-  const [minutes, setMinutes] = useState(35);
+  const [minutes, setMinutes] = useState(0);
   const [filterEnabled, setFilterEnabled] = useState(false);
   const filteredRecordings = useMemo(() => {
-    if (!filterEnabled) return recordings;
+    if (!filterEnabled || minutes < 5) return recordings;
     return recordings.filter((recording) => {
       const durationMinutes = Number(recording.durationSeconds) / 60;
       return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - minutes) <= 1;
     });
   }, [filterEnabled, minutes, recordings]);
   const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View><View style={styles.recordingGrid}>{filteredRecordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
+  return (
+    <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
+      <View style={styles.shell}>
+        <PublicHeader query="" setQuery={() => {}} />
+        <Text style={styles.pageEyebrow}>Shivti</Text>
+        <Text style={styles.pageTitle}>{title}</Text>
+        {description && <Text style={styles.pageDescription}>{description}</Text>}
+        {schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}
+        {subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => (
+          <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
+            <Pressable style={styles.categoryCard}>
+              <Text style={styles.categoryName}>{category.name}</Text>
+              <Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text>
+            </Pressable>
+          </Link>
+        ))}</View>}
+        <View style={styles.categoryTimeCard}>
+          <View style={styles.compactFilterHeader}>
+            <Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text>
+            <Text style={styles.categoryFilterCount}>{filterEnabled ? `${filteredRecordings.length} matching` : `${recordings.length} recordings`}</Text>
+          </View>
+          <RangeSlider
+            accessibilityLabel={`Filter ${title} recordings by duration`}
+            value={minutes}
+            min={0}
+            max={120}
+            step={1}
+            onChange={(value) => { setMinutes(value); setFilterEnabled(value >= 5); }}
+            label="Time"
+            showValue
+            formatter={(value) => value < 5 ? 'Any' : formatMinutesLabel(value)}
+            trackStyle={styles.timeTrackCompact}
+            fillStyle={styles.timeFill}
+            thumbStyle={styles.timeThumb}
+            labelStyle={styles.sessionSliderLabelCompact}
+            valueStyle={styles.sessionSliderValueCompact}
+          />
+          <View style={styles.categoryTimeActions}>
+            {filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => { setFilterEnabled(false); setMinutes(0); }}><Text style={styles.viewAll}>Reset</Text></Pressable>}
+          </View>
+        </View>
+        <View style={styles.recordingGrid}>{filteredRecordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>
+        {!filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration.' : 'No recordings found.'}</Text>}
+      </View>
+    </ScrollView>
+  );
 }
 
 export function PublicDirectory({ title, description, items, kind }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection' }) {
@@ -619,7 +699,7 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 
 const styles = StyleSheet.create({
   page: { backgroundColor: '#f4f8ff', flex: 1 },
-  pageContent: { paddingBottom: 100 },
+  pageContent: { paddingBottom: 154 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
   shellMobile: { paddingHorizontal: 18 },
   privacyHero: { marginTop: 38, maxWidth: 800 },
@@ -630,38 +710,50 @@ const styles = StyleSheet.create({
   privacyText: { color: '#415678', fontSize: 14, lineHeight: 23, marginTop: 8 },
   privacyContact: { alignSelf: 'flex-start', backgroundColor: '#eaf3ff', borderRadius: 999, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
-  sessionCard: { alignSelf: 'flex-start', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, maxWidth: 760, padding: 14, width: '100%' },
-  timeFrameHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  timeFrameControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10, width: '100%' },
-  timeFrameSlider: { flex: 1, minWidth: 160 },
-  timeFrameButton: { alignSelf: 'center', minHeight: 38, paddingHorizontal: 13 },
-  categoryTimeCard: { backgroundColor: '#eef6ff', borderColor: '#cfe0ff', borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
-  homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, marginBottom: 10, marginTop: 8, paddingHorizontal: 9, paddingVertical: 5 },
+  sessionCard: { backgroundColor: 'transparent', marginTop: 30, width: '100%' },
+  sessionLayout: { gap: 18 },
+  sessionLayoutWide: { alignItems: 'flex-start', flexDirection: 'row' },
+  sessionCriteria: { backgroundColor: '#ffffff', borderBottomColor: '#dfeaf7', borderBottomWidth: 1, padding: 14 },
+  sessionCriteriaSticky: { position: 'sticky' as never, top: 16, width: 286, zIndex: 2 },
+  sessionResultsPane: { flex: 1, minWidth: 0 },
+  timeFrameHeading: { alignItems: 'flex-start', gap: 5 },
+  timeFrameControls: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 8, width: '100%' },
+  timeFrameSlider: { flex: 1, minWidth: 100 },
+  timeFrameButton: { alignSelf: 'center', minHeight: 32, paddingHorizontal: 10 },
+  sessionResultHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  sessionResultCount: { color: '#7d8ca3', fontSize: 11 },
+  categoryTimeCard: { alignSelf: 'flex-start', backgroundColor: '#f8fbff', borderBottomColor: '#dfeaf7', borderBottomWidth: 1, marginTop: 18, maxWidth: 460, paddingHorizontal: 10, paddingVertical: 8, width: '100%' },
+  compactFilterHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  categoryFilterCount: { color: '#7d8ca3', fontSize: 10 },
+  homeCategoryFilter: { alignSelf: 'flex-start', backgroundColor: '#f8fbff', borderBottomColor: '#dfeaf7', borderBottomWidth: 1, marginBottom: 10, marginTop: 8, maxWidth: 440, paddingHorizontal: 8, paddingVertical: 5, width: '100%' },
   categoryGroup: { borderTopColor: '#dfeaf7', borderTopWidth: 1, marginTop: 14, paddingTop: 4 },
   categoryGroupTitle: { color: '#142950', fontSize: 18, fontWeight: '800', marginTop: 8 },
-  categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'flex-end', minHeight: 16 },
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
-  sessionDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 5 },
+  sessionTitle: { color: '#142950', fontSize: 17, fontWeight: '800', marginTop: 3 },
+  sessionDescription: { color: '#5b6e8d', fontSize: 10 },
   sessionOptions: { gap: 7, paddingVertical: 14 },
   sessionOption: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
   sessionOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
   sessionOptionText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
   sessionOptionTextActive: { color: '#ffffff' },
-  sessionButton: { alignItems: 'center', backgroundColor: '#142950', borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  sessionButton: { alignItems: 'center', backgroundColor: '#142950', borderRadius: 7, minHeight: 36, justifyContent: 'center', paddingHorizontal: 12 },
   sessionButtonDisabled: { opacity: 0.65 },
   sessionButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
-  sessionResult: { color: '#2d6cdf', fontSize: 13, fontWeight: '700', marginTop: 14 },
+  sessionResult: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
   sessionList: { marginTop: 8 },
-  timeFrameResults: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
+  timeFrameResults: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
+  timeFrameResultCard: { flexBasis: 190, flexGrow: 1, maxWidth: 220 },
   sessionItem: { color: '#415678', fontSize: 12, marginTop: 5 },
   sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
   sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
-  sessionHint: { color: '#7d8ca3', fontSize: 12, marginTop: 12 },
+  sessionHint: { color: '#7d8ca3', fontSize: 11, marginTop: 8 },
   sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
+  sessionSliderLabelCompact: { color: '#415678', fontSize: 10, fontWeight: '600' },
   sessionSliderValue: { color: '#2d6cdf', fontSize: 13, fontWeight: '800' },
+  sessionSliderValueCompact: { color: '#2d6cdf', fontSize: 11, fontWeight: '800' },
   timeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16, marginTop: 12 },
-  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 4 },
+  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 6, marginTop: 2 },
   timeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   timeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
   header: {
@@ -669,7 +761,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderBottomColor: '#dfeaf7',
     borderBottomWidth: 1,
-    borderRadius: 18,
+    borderRadius: 10,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 16,
@@ -677,10 +769,7 @@ const styles = StyleSheet.create({
     minHeight: 92,
     paddingHorizontal: 18,
     paddingVertical: 16,
-    shadowColor: '#7a9bc4',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
+    shadowOpacity: 0,
   },
   brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   brandLogo: { borderRadius: 14, height: 52, width: 52 },
@@ -705,10 +794,9 @@ const styles = StyleSheet.create({
   searchSubmit: { backgroundColor: '#2d6cdf', borderRadius: 999, marginLeft: 6, paddingHorizontal: 14, paddingVertical: 8 },
   searchSubmitText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   hero: {
-    backgroundColor: '#edf5ff',
-    borderColor: '#dfeaf7',
-    borderRadius: 28,
-    borderWidth: 1,
+    backgroundColor: '#f0f6ff',
+    borderBottomColor: '#dfeaf7',
+    borderBottomWidth: 1,
     flexDirection: 'row',
     marginTop: 32,
     minHeight: 250,
@@ -722,7 +810,7 @@ const styles = StyleSheet.create({
   featuredPlay: { alignSelf: 'flex-start', backgroundColor: '#142950', borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   featuredPlayText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: '#dfeaf7', borderRadius: 14, height: 154, overflow: 'hidden', width: 154 },
+  cover: { backgroundColor: '#dfeaf7', borderRadius: 8, aspectRatio: 1.45, overflow: 'hidden', width: '100%' },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
   coverImage: { ...StyleSheet.absoluteFill },
@@ -739,36 +827,36 @@ const styles = StyleSheet.create({
   heroMeta: { color: '#4c688d', fontSize: 14, marginTop: 12 },
   heroDescription: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
   heroAction: { marginTop: 20 },
-  section: { marginTop: 42 },
-  featuredSection: { backgroundColor: '#eaf3ff', borderColor: '#c9dcf6', borderRadius: 22, borderWidth: 1, marginTop: 28, padding: 18 },
+  section: { borderTopColor: '#e2ebf6', borderTopWidth: 1, marginTop: 34, paddingTop: 18 },
+  featuredSection: { backgroundColor: '#f0f6ff', borderLeftColor: '#c9dcf6', borderLeftWidth: 2, marginTop: 24, padding: 14 },
   sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
   sectionTitle: { color: '#142950', fontSize: 25, fontWeight: '800' },
   viewAll: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
   shelf: { gap: 16, paddingVertical: 6 },
   recordingCard: {
     backgroundColor: '#ffffff',
-    borderColor: '#dfeaf7',
-    borderRadius: 18,
-    borderWidth: 1,
+    borderBottomColor: '#dfeaf7',
+    borderBottomWidth: 1,
     overflow: 'hidden',
     width: 220,
-    shadowColor: '#b9cfe8',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
   },
-  cardBody: { minHeight: 138, padding: 14 },
+  recordingCardFluid: { width: '100%' },
+  recordingArtwork: { overflow: 'hidden', position: 'relative', width: '100%' },
+  cardActionOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', backgroundColor: 'rgba(12,28,52,0.64)', justifyContent: 'center' },
+  cardActionOverlayHovered: { backgroundColor: 'rgba(12,28,52,0.76)' },
+  cardBody: { minHeight: 116, padding: 10 },
   cardCategory: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
   cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
   cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
   cardSkipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
-  cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 },
-  cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 36, justifyContent: 'center', marginTop: 10, width: 36 },
-  favorite: { color: '#2d6cdf', fontSize: 22, marginTop: 9 },
-  queue: { color: '#4c688d', fontSize: 22, marginTop: 8 },
-  download: { color: '#1d4ea8', fontSize: 20, marginTop: 8 },
+  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 9, justifyContent: 'center' },
+  cardActionButton: { alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 999, height: 34, justifyContent: 'center', width: 34 },
+  cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 38, justifyContent: 'center', width: 38 },
+  favorite: { color: '#ffffff', fontSize: 20 },
+  queue: { color: '#ffffff', fontSize: 20 },
+  download: { color: '#ffffff', fontSize: 18 },
   playIcon: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   rabbiCard: {
     backgroundColor: '#ffffff',
@@ -799,4 +887,14 @@ const styles = StyleSheet.create({
   state: { alignItems: 'center', minHeight: 360, justifyContent: 'center' },
   stateTitle: { color: '#142950', fontSize: 24, fontWeight: '800', marginTop: 15 },
   stateText: { color: '#5b6e8d', fontSize: 14, marginTop: 12, textAlign: 'center' },
+  libraryLoading: { alignItems: 'center', alignSelf: 'center', backgroundColor: '#ffffff', borderBottomColor: '#d8e9f2', borderBottomWidth: 1, flexDirection: 'row', gap: 14, justifyContent: 'center', marginTop: 30, maxWidth: 760, minHeight: 112, paddingHorizontal: 20, width: '100%' },
+  loadingTorah: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center' },
+  loadingScrollEnd: { backgroundColor: '#179c9a', borderRadius: 8, height: 38, width: 8 },
+  loadingScrollBody: { alignItems: 'center', backgroundColor: '#e7f7f4', borderBottomColor: '#179c9a', borderBottomWidth: 2, borderTopColor: '#179c9a', borderTopWidth: 2, height: 32, justifyContent: 'center', width: 58 },
+  loadingScrollText: { color: '#137b79', fontSize: 15, fontWeight: '800', writingDirection: 'rtl' },
+  loadingCopy: { flex: 1 },
+  loadingHebrew: { color: '#137b79', fontSize: 20, fontWeight: '800', textAlign: 'left', writingDirection: 'rtl' },
+  loadingMessage: { color: '#65768b', fontSize: 11, lineHeight: 16, marginTop: 3 },
+  loadingDots: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  loadingDot: { backgroundColor: '#2d6cdf', borderRadius: 4, height: 6, width: 6 },
 });

@@ -173,7 +173,6 @@ export function AnimatedSplashOverlay() {
             <Text style={styles.reference}>TEHILLIM · PSALMS 27:4</Text>
           </Animated.View>
         </View>
-        <Text style={styles.loadingMessage}>The Rashba’s interpretation of Tosafos on Kiddushin 60a: “גומר ומתחיל” — loading our little Torah library…</Text>
         <Text style={styles.arrival}>A HOME FOR TORAH LISTENING</Text>
       </View>
     </Animated.View>
@@ -206,6 +205,5 @@ const styles = StyleSheet.create({
   translation: { color: '#40e0d0', fontFamily: 'serif', fontSize: 16, lineHeight: 25, textAlign: 'center' },
   translationCompact: { fontSize: 14, lineHeight: 21 },
   reference: { color: '#7fa1c5', fontSize: 10, fontWeight: '700', letterSpacing: 2, marginTop: 14 },
-  loadingMessage: { color: '#d9edff', fontSize: 11, lineHeight: 18, marginTop: 12, textAlign: 'center' },
   arrival: { color: '#7898bc', fontSize: 9, fontWeight: '700', letterSpacing: 2, textAlign: 'center' },
 });
