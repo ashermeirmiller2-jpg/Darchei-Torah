@@ -62,43 +62,47 @@ function ashkenaziParshaName(name) {
   return names[name] || name;
 }
 
+function hebrewDayFor(date, timeZone, israel, afterSunsetAware) {
+  const { year, month, day } = zonedParts(date, timeZone);
+  let hebrewDate = new hebcal.HDate(new Date(Date.UTC(year, month - 1, day, 12)));
+  if (afterSunsetAware) {
+    const location = hebcal.Location.lookup(israel ? 'Jerusalem' : 'New York');
+    const sunset = location ? new hebcal.Zmanim(location, new Date(Date.UTC(year, month - 1, day, 12)), false).sunset() : null;
+    // The Hebrew day begins at sunset, so evening recordings belong to the next Hebrew date.
+    if (sunset && Number.isFinite(sunset.getTime()) && date.getTime() >= sunset.getTime()) hebrewDate = hebrewDate.next();
+  }
+  return hebrewDate;
+}
+
+function parshaForHebrewDate(hebrewDate, israel) {
+  const reading = hebcal.getSedra(hebrewDate.getFullYear(), israel).lookup(hebrewDate);
+  if (!reading || reading.chag || !Array.isArray(reading.parsha) || !reading.parsha.length) return null;
+  if (reading.parsha.some((name) => !hebcal.parshiot.includes(name))) return null;
+  const names = reading.parsha.map(ashkenaziParshaName);
+  if (names.some((name) => !/^[A-Za-z' -]+$/.test(name))) return null;
+  return `Parshas ${names.join('-')}`;
+}
+
 function getParshaForDate(date, timeZone = defaultTimeZone, israel = false) {
   if (!hebcal || !Number.isFinite(date?.getTime?.())) return null;
   try {
-    const { year, month, day } = zonedParts(date, timeZone);
-    const hebrewDate = new hebcal.HDate(new Date(Date.UTC(year, month - 1, day, 12)));
-    const reading = hebcal.getSedra(hebrewDate.getFullYear(), israel).lookup(hebrewDate);
-    if (!reading || reading.chag || !Array.isArray(reading.parsha) || !reading.parsha.length) return null;
-    if (reading.parsha.some((name) => !hebcal.parshiot.includes(name))) return null;
-    const names = reading.parsha.map(ashkenaziParshaName);
-    if (names.some((name) => !/^[A-Za-z' -]+$/.test(name))) return null;
-    return `Parshas ${names.join('-')}`;
+    return parshaForHebrewDate(hebrewDayFor(date, timeZone, israel, false), israel);
   } catch {
     return null;
   }
 }
 
+// e.g. "Wednesday, October 28, 2026, 5:43 PM — Parshas Vayeira — 17 Cheshvan 5787"
 function formatRecordingDate(date, timeZone, includeTime = true, israel = false) {
-  const gregorian = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(date);
-  const hebrew = new Intl.DateTimeFormat('en-u-ca-hebrew', {
-    timeZone,
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
-  const parsha = getParshaForDate(date, timeZone, israel);
-  const parts = [gregorian];
-  if (includeTime) {
-    parts.push(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(date));
+  const gregorian = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date);
+  const time = includeTime ? new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(date) : null;
+  const parts = [time ? `${gregorian}, ${time}` : gregorian];
+  if (hebcal) {
+    const hebrewDate = hebrewDayFor(date, timeZone, israel, includeTime);
+    const parsha = parshaForHebrewDate(hebrewDate, israel);
+    if (parsha) parts.push(parsha);
+    parts.push(`${hebrewDate.getDate()} ${hebrewDate.getMonthName()} ${hebrewDate.getFullYear()}`);
   }
-  if (parsha) parts.push(parsha);
-  parts.push(hebrew);
   return parts.join(' — ');
 }
 
@@ -110,16 +114,7 @@ function formatParenthesizedRecordingDate(month, day, year, timeZone = defaultTi
   const date = localDateTimeToInstant({ year: normalizedYear, month, day, hour: 12, minute: 0 }, timeZone);
   if (!date) return null;
   try {
-    const gregorian = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      weekday: 'long',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }).format(date);
-    const hebrew = new Intl.DateTimeFormat('en-u-ca-hebrew', { timeZone, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
-    const parsha = getParshaForDate(date, timeZone, israel);
-    return [gregorian, parsha, hebrew].filter(Boolean).join(' — ');
+    return formatRecordingDate(date, timeZone, false, israel);
   } catch {
     return null;
   }

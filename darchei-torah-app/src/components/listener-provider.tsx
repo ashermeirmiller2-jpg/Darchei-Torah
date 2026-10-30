@@ -13,6 +13,7 @@ export type ListenerRecording = {
   coverUrl: string | null;
   coverAsset: number;
   date?: string;
+  recordedDateLabel?: string | null;
   description?: string;
   durationSeconds?: number | null;
   shiurStartSeconds?: number | null;

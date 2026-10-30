@@ -16,7 +16,7 @@ async function run() {
     const parsed = parseFilenameRecordingDate(filename, zone);
     assert.equal(parsed?.recordedAt, '2026-08-14T16:24:00.000Z');
     assert.equal(parsed?.recordingDate, '2026-08-14');
-    assert.match(parsed?.recordedDateLabel || '', /^Friday, Aug 14, 2026 — 12:24 PM — Parshas /);
+    assert.match(parsed?.recordedDateLabel || '', /^Friday, August 14, 2026, 12:24 PM — Parshas Shoftim — 1 Elul 5786$/);
     assert.equal(parsed?.recordedAtSource, 'filename');
   }
   for (const [filename, date] of [['9-3-26.mp3', '2026-09-03'], ['08-04-2036.wav', '2036-08-04'], ['RB Shiur (9-3-26).mp3', '2026-09-03']]) {
@@ -42,8 +42,12 @@ async function run() {
   const septemberDate = formatParenthesizedRecordingDate(9, 3, 26, zone);
   const augustDate = formatParenthesizedRecordingDate(8, 4, 36, zone);
   assert.equal(formatParenthesizedRecordingDate(2, 30, 26, zone), null);
-  assert.match(septemberDate || '', /^Thursday, Sep 3, 2026 — Parshas Nitzavim-Vayeilech — /);
-  assert.match(augustDate || '', /^Monday, Aug 4, 2036 — /);
+  assert.match(septemberDate || '', /^Thursday, September 3, 2026 — Parshas Nitzavim-Vayeilech — 21 Elul 5786$/);
+  assert.match(augustDate || '', /^Monday, August 4, 2036 — /);
+  const evening = parseFilenameRecordingDate('261028_1743.mp3', zone);
+  assert.equal(evening?.recordedDateLabel, 'Wednesday, October 28, 2026, 5:43 PM — Parshas Vayeira — 17 Cheshvan 5787');
+  assert.equal(parseFilenameRecordingDate('RFeldman (8-3-26).ogg', zone)?.recordedDateLabel, 'Monday, August 3, 2026 — Parshas Re\'eh — 20 Av 5786'.replace("Re'eh", 'Reeh'));
+  assert.equal(parseFilenameRecordingDate('260814_2330.mp3', zone)?.recordedDateLabel, 'Friday, August 14, 2026, 11:30 PM — Parshas Shoftim — 2 Elul 5786');
   assert.equal(displayRecordingTitle('RB Shiur (9-3-26)', zone), 'RB Shiur');
   assert.equal(displayRecordingTitle('(9-3-26)', zone), '');
   assert.equal(displayRecordingTitle('Maseches Kiddushin (9-3-26)', zone), 'Maseches Kiddushin');

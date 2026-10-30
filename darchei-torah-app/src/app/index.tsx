@@ -32,6 +32,7 @@ type Shiur = {
   rabbiPhotoUrl?: string | null;
   coverAsset: number;
   durationSeconds?: number | null;
+  recordedDateLabel?: string | null;
   shiurStartSeconds?: number | null;
   shiurSkipEnabled?: boolean;
 };
@@ -90,6 +91,7 @@ function toShiur(recording: DriveShiur): Shiur {
     coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : (recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null),
     coverAsset: fallbackCover,
     durationSeconds: recording.durationSeconds ?? null,
+    recordedDateLabel: recording.recordedDateLabel ?? null,
     shiurStartSeconds: recording.shiurStartSeconds ?? null,
     shiurSkipEnabled: recording.shiurSkipEnabled ?? false,
   };
@@ -247,6 +249,7 @@ export default function HomeScreen() {
           <Text style={styles.cardCategory}>{shiur.category}</Text>
           <Text style={styles.cardTitle}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
+          {shiur.recordedDateLabel ? <Text style={styles.cardSpeaker}>{shiur.recordedDateLabel}</Text> : null}
           {positions[shiur.id] > 5 && shiur.durationSeconds && shiur.durationSeconds > 0 ? <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, (positions[shiur.id] / shiur.durationSeconds) * 100)}%` }]} /></View> : null}
           <View style={styles.cardFooter}>
             {shiur.date ? <Text style={styles.cardDate}>{shiur.date}</Text> : null}
