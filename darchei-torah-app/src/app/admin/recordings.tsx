@@ -6,6 +6,8 @@ import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from
 type Item = {
   id: string;
   title: string;
+  name?: string;
+  recordedDateLabel?: string | null;
   description?: string;
   rabbiId?: string | null;
   categoryId?: string | null;
@@ -41,10 +43,11 @@ export default function RecordingsAdmin() {
   const [rabbis, setRabbis] = useState<Option[]>([]);
   const [categories, setCategories] = useState<Option[]>([]);
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState({ rabbi: '', category: '', visibility: 'all', featured: 'all', new: 'all' });
+  const [filters, setFilters] = useState({ rabbi: '', category: '', visibility: 'all', featured: 'all', new: 'all', title: 'all' });
   const [editing, setEditing] = useState<Item | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   const load = async () => {
     const headers = { Authorization: `Bearer ${session.token}` };
@@ -68,6 +71,7 @@ export default function RecordingsAdmin() {
     return (!text || item.title.toLowerCase().includes(text))
       && (!filters.rabbi || item.rabbiId === filters.rabbi)
       && (!filters.category || item.categoryId === filters.category)
+      && (filters.title === 'all' || !item.title.trim())
       && (filters.visibility === 'all' || (filters.visibility === 'visible') === (item.visible !== false))
       && (filters.featured === 'all' || (filters.featured === 'yes') === Boolean(item.featured))
       && (filters.new === 'all' || (filters.new === 'yes') === Boolean(item.new));
@@ -112,6 +116,25 @@ export default function RecordingsAdmin() {
     }
   };
 
+  const missingTitleCount = items.filter((item) => !item.title.trim()).length;
+
+  const recoverTitles = async () => {
+    if (recovering || !session.token) return;
+    setRecovering(true);
+    setMessage('Checking untitled recordings for embedded title tags…');
+    try {
+      const response = await adminFetch(session.token, '/api/admin/recordings/recover-titles', { method: 'POST' });
+      const payload = await response.json() as { error?: string; checked?: number; recovered?: number; remainingToCheck?: number };
+      if (!response.ok) throw new Error(payload.error || 'Unable to recover titles');
+      setMessage(`Checked ${payload.checked ?? 0}, recovered ${payload.recovered ?? 0}. ${payload.remainingToCheck ? `${payload.remainingToCheck} more to check — run again.` : 'All untitled recordings have been checked.'}`);
+      void load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to recover titles');
+    } finally {
+      setRecovering(false);
+    }
+  };
+
   const update = (key: keyof Item, value: string | boolean | number | null) => setEditing((current) => current ? { ...current, [key]: value } : current);
 
   const reAnalyze = async (id: string) => {
@@ -134,10 +157,13 @@ export default function RecordingsAdmin() {
       <View style={styles.panel}>
         <Text style={styles.panelTitle}>Google Drive recordings</Text>
         <Text style={styles.muted}>Audio files remain in Drive. This screen edits metadata only.</Text>
+        <Text style={styles.muted}>{missingTitleCount} recordings have no title. Titles are only taken from the saved title, a readable Drive filename, or the audio file's own title tag.</Text>
+        <Pressable disabled={recovering} onPress={() => void recoverTitles()}><Text style={styles.action}>{recovering ? 'Checking…' : 'Recover titles from audio tags'}</Text></Pressable>
         <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#69717B" style={styles.input} value={query} />
         <View style={styles.filters}>
           <Filter label="Rabbi" value={filters.rabbi} options={rabbis} onChange={(rabbi) => setFilters((current) => ({ ...current, rabbi }))} />
           <Filter label="Category" value={filters.category} options={categories} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
+          <Filter label="Title" value={filters.title} options={[{ id: 'all', name: 'All' }, { id: 'missing', name: 'Needs title' }]} onChange={(value) => setFilters((current) => ({ ...current, title: value }))} />
           <Filter label="Visibility" value={filters.visibility} options={[{ id: 'all', name: 'All' }, { id: 'visible', name: 'Visible' }, { id: 'hidden', name: 'Hidden' }]} onChange={(visibility) => setFilters((current) => ({ ...current, visibility }))} />
           <Filter label="Featured" value={filters.featured} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(featured) => setFilters((current) => ({ ...current, featured }))} />
           <Filter label="New" value={filters.new} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(value) => setFilters((current) => ({ ...current, new: value }))} />
@@ -147,7 +173,8 @@ export default function RecordingsAdmin() {
       {filtered.map((item) => (
         <View key={item.id} style={styles.row}>
           <View style={styles.copy}>
-            <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
+            <Text style={styles.rowTitle}>{item.title.trim() || 'Needs title — click Edit to enter it'}</Text>
+            {!item.title.trim() && <Text style={styles.meta}>File: {item.name || item.id}{item.recordedDateLabel ? ` · ${item.recordedDateLabel}` : ''}</Text>}
             <Text style={styles.meta}>{item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
             <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featured ? 'Featured' : 'Standard'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
           </View>

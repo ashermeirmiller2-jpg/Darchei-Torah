@@ -12,6 +12,7 @@ const { matchesRecordingSearch } = require('./library-rules');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar, newestRecordingFirst, recordingDateForFile } = require('./recording-date');
 const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recording-title');
+const { probeEmbeddedTitle } = require('./embedded-title');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -1020,6 +1021,47 @@ app.put('/api/admin/content', requireAdmin, async (req, res) => { if (!req.body 
 app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.json({ content: await readContent() }); } catch { res.status(500).json({ error: 'Unable to load content' }); } });
 app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
 app.get('/api/admin/categories', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ categories: [...content.categories].sort(compareCategories).map(publicCategory), defaultTimeZone: recordingTimeZone }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+const titleRecoveryBytes = 512 * 1024;
+const titleRecoveryBatchSize = 40;
+async function readAudioHead(drive, fileId) {
+  const response = await drive.files.get({ fileId, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: { Range: `bytes=0-${titleRecoveryBytes - 1}` } });
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.data) {
+    chunks.push(chunk);
+    length += chunk.length;
+    if (length >= titleRecoveryBytes) { response.data.destroy(); break; }
+  }
+  return Buffer.concat(chunks).subarray(0, titleRecoveryBytes);
+}
+// Reads only the first 512 KB of each untitled recording to look for an embedded title tag; never modifies Drive.
+app.post('/api/admin/recordings/recover-titles', requireAdmin, async (_req, res) => {
+  try {
+    const [content, discovery] = await Promise.all([readContent(), getRecordingDiscovery()]);
+    const untitled = discovery.entries.map(({ file }) => file).filter((file) => !recordingMetadata(content, file).title);
+    const pending = untitled.filter((file) => !content.recordings[file.id]?.embeddedTitleCheckedAt);
+    const batch = pending.slice(0, titleRecoveryBatchSize);
+    const drive = await getDrive();
+    const found = new Map();
+    for (const file of batch) {
+      let title = '';
+      try { title = await probeEmbeddedTitle(await readAudioHead(drive, file.id), { timeZone: recordingTimeZone, israel: hebcalIsrael }); } catch (error) { console.error('embedded title probe skipped', safeErrorCode(error)); }
+      found.set(file.id, title);
+    }
+    const checkedAt = new Date().toISOString();
+    await mutateContent((latest) => {
+      for (const [id, title] of found) {
+        const current = latest.recordings[id] || {};
+        latest.recordings[id] = { ...current, ...(title && !current.title ? { title, titleSource: 'embedded-tag', updatedAt: checkedAt } : {}), embeddedTitleCheckedAt: checkedAt };
+      }
+    });
+    const recovered = [...found.values()].filter(Boolean).length;
+    res.json({ untitledTotal: untitled.length, checked: batch.length, recovered, remainingToCheck: pending.length - batch.length });
+  } catch (error) {
+    console.error('title recovery failed', safeErrorCode(error));
+    res.status(500).json({ error: 'Unable to recover titles' });
+  }
+});
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
   try {

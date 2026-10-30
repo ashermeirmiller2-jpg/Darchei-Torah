@@ -4,7 +4,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node src/recording-date.test.js && node src/category-tree.test.js && node src/home-calendar.test.js",
+    "test": "node src/recording-date.test.js && node src/category-tree.test.js && node src/home-calendar.test.js && node src/embedded-title.test.js",
     "syntax": "node --check src/server.js"
   },
   "dependencies": {
