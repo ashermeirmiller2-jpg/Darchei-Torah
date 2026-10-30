@@ -219,7 +219,6 @@ function RecordingCard({ recording }: { recording: Recording }) {
         <Link href={`/recordings/${recording.id}` as never} asChild>
           <Pressable accessibilityRole="link">
             <Text style={styles.cardTitle}>{title}</Text>
-            {recording.recordedDateLabel ? <Text style={styles.cardDate}>{recording.recordedDateLabel}</Text> : null}
           </Pressable>
         </Link>
         <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>

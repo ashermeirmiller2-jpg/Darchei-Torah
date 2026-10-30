@@ -802,7 +802,7 @@ function recordingMetadata(content, file) {
   return {
     ...publicSaved,
     id: file.id,
-    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael, file.name),
+    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael, file.name, recordingDate.recordedDateLabel),
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,

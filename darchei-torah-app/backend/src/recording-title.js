@@ -20,8 +20,12 @@ function cleanDisplayTitle(value, timeZone, israel) {
   return normalized;
 }
 
-function displayRecordingTitle(value, timeZone, israel = false, filename = '') {
-  return cleanDisplayTitle(value, timeZone, israel) || cleanDisplayTitle(filename, timeZone, israel);
+function displayRecordingTitle(value, timeZone, israel = false, filename = '', recordedDateLabel = '') {
+  const title = cleanDisplayTitle(value, timeZone, israel) || cleanDisplayTitle(filename, timeZone, israel);
+  const dateLabel = String(recordedDateLabel || '').trim();
+  if (!title) return dateLabel;
+  if (!dateLabel || title.includes(dateLabel)) return title;
+  return `${title} — ${dateLabel}`;
 }
 
 function hasDisplayableRecordingTitle(value) {

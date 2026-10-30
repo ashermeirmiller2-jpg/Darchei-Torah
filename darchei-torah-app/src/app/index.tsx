@@ -249,7 +249,6 @@ export default function HomeScreen() {
           <Text style={styles.cardCategory}>{shiur.category}</Text>
           <Text style={styles.cardTitle}>{shiur.title}</Text>
           <Text style={styles.cardSpeaker}>{shiur.speaker}</Text>
-          {shiur.recordedDateLabel ? <Text style={styles.cardSpeaker}>{shiur.recordedDateLabel}</Text> : null}
           {positions[shiur.id] > 5 && shiur.durationSeconds && shiur.durationSeconds > 0 ? <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(100, (positions[shiur.id] / shiur.durationSeconds) * 100)}%` }]} /></View> : null}
           <View style={styles.cardFooter}>
             {shiur.date ? <Text style={styles.cardDate}>{shiur.date}</Text> : null}

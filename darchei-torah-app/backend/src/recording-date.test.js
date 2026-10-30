@@ -59,6 +59,14 @@ async function run() {
   assert.equal(displayRecordingTitle('', zone, false, 'RFeldstein Shmuz (9-10-26).ogg.ogx'), 'RFeldstein Shmuz');
   assert.equal(displayRecordingTitle('', zone, false, 'X_410729_1006.mp3'), '');
   assert.equal(displayRecordingTitle('', zone, false, '._פרשת בא.mp3'), 'פרשת בא');
+  assert.equal(
+    displayRecordingTitle('', zone, false, '261028_1743.mp3', evening.recordedDateLabel),
+    'Wednesday, October 28, 2026, 5:43 PM — Parshas Vayeira — 17 Cheshvan 5787',
+  );
+  assert.equal(
+    displayRecordingTitle('', zone, false, 'RFeldman (8-3-26).ogg', parseFilenameRecordingDate('RFeldman (8-3-26).ogg', zone)?.recordedDateLabel),
+    'RFeldman — Monday, August 3, 2026 — Parshas Reeh — 20 Av 5786',
+  );
   assert.equal(hasDisplayableRecordingTitle(''), false);
   assert.equal(hasDisplayableRecordingTitle('261028_1743.mp3'), false);
   assert.equal(hasDisplayableRecordingTitle('Maseches Kiddushin (9-3-26)'), true);

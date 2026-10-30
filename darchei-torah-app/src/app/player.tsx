@@ -79,7 +79,6 @@ export default function FullPlayer() {
         </View>
 
         <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-        {activeRecording.recordedDateLabel ? <Text style={styles.speaker}>{activeRecording.recordedDateLabel}</Text> : null}
         <Text style={styles.speaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''}</Text>
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />

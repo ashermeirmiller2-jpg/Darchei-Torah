@@ -38,7 +38,7 @@ export default function RecentlyPlayedScreen() {
           const position = Number(positions[recording.id]);
           return <View key={recording.id} style={styles.row}>
             {recording.coverUrl ? <Image source={{ uri: recording.coverUrl }} style={styles.artwork} /> : <View style={[styles.artwork, styles.artworkFallback]} />}
-            <View style={styles.copy}><Text style={styles.recordingTitle}>{recording.title}</Text>{recording.recordedDateLabel ? <Text style={styles.meta}>{recording.recordedDateLabel}</Text> : null}<Text style={styles.meta}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatTime(recording.durationSeconds)}` : ''}{position > 0 ? ` · Resume at ${formatTime(position)}` : ''}</Text></View>
+            <View style={styles.copy}><Text style={styles.recordingTitle}>{recording.title}</Text><Text style={styles.meta}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatTime(recording.durationSeconds)}` : ''}{position > 0 ? ` · Resume at ${formatTime(position)}` : ''}</Text></View>
             <Pressable onPress={() => play(recording, items)} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
           </View>;
         })}

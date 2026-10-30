@@ -128,7 +128,7 @@ export function MiniPlayer() {
             </View>
 
             <Text style={styles.panelRecordingTitle}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-            {activeRecording.recordedDateLabel ? <Text style={styles.panelSpeaker}>{activeRecording.recordedDateLabel}</Text> : null}<Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
+            <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
 
