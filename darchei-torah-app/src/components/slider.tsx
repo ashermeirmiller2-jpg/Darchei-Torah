@@ -1,5 +1,5 @@
 import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type SliderProps = {
   value: number;
@@ -17,6 +17,7 @@ type SliderProps = {
   labelStyle?: object;
   valueStyle?: object;
   accessibilityLabel?: string;
+  deferChange?: boolean;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -40,9 +41,16 @@ export function RangeSlider({
   labelStyle,
   valueStyle,
   accessibilityLabel,
+  deferChange = false,
 }: SliderProps) {
   const [trackWidth, setTrackWidth] = useState(0);
+  const [draftValue, setDraftValue] = useState(value);
+  const [dragging, setDragging] = useState(false);
   const trackRef = useRef<View | null>(null);
+
+  useEffect(() => {
+    if (!dragging) setDraftValue(value);
+  }, [dragging, value]);
 
   const snapValue = (rawValue: number) => {
     const boundedRaw = clamp(rawValue, min, max);
@@ -55,10 +63,13 @@ export function RangeSlider({
     if (!trackWidth || disabled) return;
     const ratio = clamp(offset / trackWidth, 0, 1);
     const rawValue = min + ratio * (max - min);
-    onChange(snapValue(rawValue));
+    const nextValue = snapValue(rawValue);
+    setDraftValue(nextValue);
+    if (!deferChange) onChange(nextValue);
   };
 
-  const handlePress = (event: any) => {
+  const handleGrant = (event: any) => {
+    setDragging(true);
     const offset = typeof event?.nativeEvent?.locationX === 'number' ? event.nativeEvent.locationX : 0;
     updateFromOffset(offset);
   };
@@ -68,8 +79,14 @@ export function RangeSlider({
     updateFromOffset(offset);
   };
 
-  const ratio = clamp((value - min) / (max - min || 1), 0, 1);
-  const formattedValue = formatter ? formatter(value) : `${value}`;
+  const handleRelease = () => {
+    setDragging(false);
+    if (deferChange) onChange(draftValue);
+  };
+
+  const displayValue = deferChange && dragging ? draftValue : value;
+  const ratio = clamp((displayValue - min) / (max - min || 1), 0, 1);
+  const formattedValue = formatter ? formatter(displayValue) : `${displayValue}`;
 
   return (
     <View style={styles.container}>
@@ -87,8 +104,10 @@ export function RangeSlider({
         ref={trackRef}
         onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
         onMoveShouldSetResponder={() => !disabled}
-        onResponderGrant={handleMove}
+        onResponderGrant={handleGrant}
         onResponderMove={handleMove}
+        onResponderRelease={handleRelease}
+        onResponderTerminate={handleRelease}
         onStartShouldSetResponder={() => !disabled}
         onResponderTerminationRequest={() => !disabled}
         style={[styles.track, trackStyle, disabled && styles.disabledTrack]}

@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
 
-type Day = { date: string; uniqueVisitors: number; pageViews: number };
+type Day = { date: string; uniqueVisitors: number; pageViews: number; firstVisits?: Array<{ visitor: string; firstVisitAt: string }> };
 type AnalyticsPayload = { timeZone?: string; today?: Day; history?: Day[]; totals?: Day };
 
 export default function AnalyticsAdmin() {
@@ -22,12 +22,19 @@ export default function AnalyticsAdmin() {
   }, [session.token]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
   const today = payload?.today || { date: 'Today', uniqueVisitors: 0, pageViews: 0 };
+  const formatFirstVisit = (value: string) => {
+    try {
+      return new Intl.DateTimeFormat(undefined, { timeZone: payload?.timeZone, hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(value));
+    } catch {
+      return value;
+    }
+  };
   return <AdminShell token={session.token} title="Visitor Analytics">
     <View style={styles.panel}>
       <Text style={styles.description}>Approximate anonymous counts by calendar date ({payload?.timeZone || 'site time'}). Browsers that clear storage, use private browsing, or visit from multiple devices may count separately.</Text>
       {!payload && !error && <ActivityIndicator color="#76A9FF" />}
       {error && <Text style={styles.error}>{error}</Text>}
-      {payload && <><View style={styles.summary}><Metric label="Today's visitors" value={today.uniqueVisitors} /><Metric label="Today's page visits" value={today.pageViews} /><Metric label="Last 90 days visitors" value={payload.totals?.uniqueVisitors || 0} /><Metric label="Last 90 days page visits" value={payload.totals?.pageViews || 0} /></View><Text style={styles.heading}>Daily activity</Text>{payload.history?.length ? payload.history.map((day) => <View key={day.date} style={styles.row}><Text style={styles.date}>{day.date}</Text><Text style={styles.value}>{day.uniqueVisitors} visitors · {day.pageViews} page visits</Text></View>) : <Text style={styles.empty}>No visitor history yet.</Text>}</>}
+      {payload && <><View style={styles.summary}><Metric label="Today's visitors" value={today.uniqueVisitors} /><Metric label="Today's page visits" value={today.pageViews} /><Metric label="Last 90 days visitors" value={payload.totals?.uniqueVisitors || 0} /><Metric label="Last 90 days page visits" value={payload.totals?.pageViews || 0} /></View><Text style={styles.heading}>Daily activity</Text>{payload.history?.length ? payload.history.map((day) => <View key={day.date} style={styles.row}><View><Text style={styles.date}>{day.date}</Text><Text style={styles.firstVisitLabel}>First visits</Text><Text style={styles.firstVisits}>{day.firstVisits?.length ? day.firstVisits.map((visit) => `${visit.visitor} · ${formatFirstVisit(visit.firstVisitAt)}`).join('  ·  ') : 'No first-visit times recorded'}</Text></View><Text style={styles.value}>{day.uniqueVisitors} visitors · {day.pageViews} page visits</Text></View>) : <Text style={styles.empty}>No visitor history yet.</Text>}</>}
     </View>
   </AdminShell>;
 }
@@ -47,6 +54,8 @@ const styles = StyleSheet.create({
   row: { borderBottomColor: '#283039', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
   date: { color: '#F2EEE7', fontSize: 13, fontWeight: '700' },
   value: { color: '#A7ADB5', fontSize: 13 },
+  firstVisitLabel: { color: '#76A9FF', fontSize: 11, fontWeight: '700', marginTop: 7 },
+  firstVisits: { color: '#A7ADB5', fontSize: 11, marginTop: 3, maxWidth: 560 },
   empty: { color: '#89909A', marginTop: 14 },
   error: { color: '#FF9A9A', marginTop: 14 },
 });

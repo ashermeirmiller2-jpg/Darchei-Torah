@@ -678,7 +678,12 @@ async function recordPageView(visitorId, pagePath, eventId) {
       day.events[eventKey] = String(pagePath || '/').slice(0, 200);
       day.pageViews = Number(day.pageViews || 0) + 1;
     }
-    day.visitors[digest] = Date.now();
+    const visitTime = new Date().toISOString();
+    const existingVisitor = day.visitors[digest];
+    day.visitors[digest] = {
+      firstVisitAt: existingVisitor && typeof existingVisitor === 'object' ? existingVisitor.firstVisitAt || visitTime : visitTime,
+      lastVisitAt: visitTime,
+    };
     analytics.days[date] = day;
     const cutoff = Date.now() - 180 * 24 * 60 * 60 * 1000;
     for (const [dayDate, value] of Object.entries(analytics.days)) {
@@ -698,6 +703,13 @@ function summarizeAnalytics(analytics) {
     date,
     uniqueVisitors: Object.keys(day.visitors || {}).length,
     pageViews: Number(day.pageViews || 0),
+    firstVisits: Object.entries(day.visitors || {})
+      .map(([visitor, value]) => ({
+        visitor: visitor.slice(0, 8),
+        firstVisitAt: value && typeof value === 'object' ? value.firstVisitAt || null : null,
+      }))
+      .filter((visit) => visit.firstVisitAt)
+      .sort((left, right) => left.firstVisitAt.localeCompare(right.firstVisitAt)),
   }));
 }
 function isActive(item, now = Date.now()) { return item?.enabled !== false && (!item.startDate || Date.parse(item.startDate) <= now) && (!item.endDate || Date.parse(item.endDate) >= now); }
