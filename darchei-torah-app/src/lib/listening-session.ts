@@ -13,7 +13,7 @@ export function buildListeningSession(
   categoryIds: string[] = [],
   rabbiNames: string[] = [],
 ) {
-  const limitSeconds = Math.max(0, minutes) * 60;
+  const targetMinutes = Math.max(0, minutes);
   const selectedCategories = new Set(categoryIds);
   const selectedRabbis = new Set(rabbiNames);
   const matches = recordings.filter((recording) => {
@@ -23,15 +23,10 @@ export function buildListeningSession(
     const rabbiMatches = !selectedRabbis.size || selectedRabbis.has(recording.rabbiName || '');
     return categoryMatches && rabbiMatches && Number(recording.durationSeconds) > 0;
   });
-  if (!limitSeconds) return matches;
+  if (!targetMinutes) return matches;
 
-  const session: ListeningSessionRecording[] = [];
-  let totalSeconds = 0;
-  for (const recording of matches) {
-    const duration = Number(recording.durationSeconds);
-    if (totalSeconds + duration > limitSeconds) continue;
-    session.push(recording);
-    totalSeconds += duration;
-  }
-  return session;
+  return matches.filter((recording) => {
+    const durationMinutes = Number(recording.durationSeconds) / 60;
+    return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - targetMinutes) <= 1;
+  });
 }

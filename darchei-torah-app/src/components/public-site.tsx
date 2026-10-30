@@ -281,7 +281,7 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   const build = () => {
     const matches = buildListeningSession(recordings, minutes, selectedCategories, selectedRabbis) as Recording[];
     setResults(matches);
-    setSearchMessage(matches.length ? `${matches.length} shiurim selected (${formatMinutesLabel(minutes)} maximum).` : 'No recordings match every selected filter within this listening time.');
+    setSearchMessage(matches.length ? `${matches.length} shiurim selected (about ${formatMinutesLabel(minutes)} each).` : 'No recordings match every selected filter at this duration.');
   };
 
   return (
@@ -327,7 +327,7 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
       {results.length > 0 && (
         <>
           <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
-          <Text style={styles.sessionResult}>Shiurim in your {formatMinutesLabel(minutes)} session</Text>
+          <Text style={styles.sessionResult}>Shiurim about {formatMinutesLabel(minutes)} each</Text>
           <View style={styles.timeFrameResults}>
             {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
           </View>
@@ -536,7 +536,7 @@ export function PublicHome() {
   const homeCategories = payload?.categories || [];
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
+  return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
@@ -549,7 +549,32 @@ export function PublicHome() {
       <Shelf title="Continue Where You Left Off" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
     </>}
-  </View></ScrollView>;
+  </View></ScrollView></HomeBackdrop>;
+}
+
+function HomeBackdrop({ children }: { children: ReactNode }) {
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => { if (active) setReducedMotion(enabled); }).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    if (reducedMotion) {
+      fade.stopAnimation();
+      fade.setValue(0);
+      return;
+    }
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(fade, { toValue: 1, duration: 18000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(fade, { toValue: 0, duration: 18000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    animation.start();
+    return () => animation.stop();
+  }, [fade, reducedMotion]);
+  return <View style={styles.homeBackdrop}><View pointerEvents="none" style={styles.homeBackdropBase} /><Animated.View pointerEvents="none" style={[styles.homeBackdropDark, { opacity: fade.interpolate({ inputRange: [0, 1], outputRange: [0.025, 0.12] }) }]} />{children}</View>;
 }
 
 export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone }: { title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
@@ -635,6 +660,10 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 
 const styles = StyleSheet.create({
   page: { backgroundColor: '#f4f8ff', flex: 1 },
+  homePage: { backgroundColor: 'transparent' },
+  homeBackdrop: { backgroundColor: '#edf4fb', flex: 1 },
+  homeBackdropBase: { ...StyleSheet.absoluteFillObject, backgroundColor: '#edf4fb' },
+  homeBackdropDark: { ...StyleSheet.absoluteFillObject, backgroundColor: '#102d58' },
   pageContent: { paddingBottom: 100 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
   shellMobile: { paddingHorizontal: 18 },

@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
-import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
 
@@ -67,6 +66,13 @@ export function MiniPlayer() {
   useEffect(() => {
     if (Number.isFinite(player.volume)) setVolume(player.volume);
   }, [player]);
+  const cycleVolume = () => {
+    const levels = [0, 0.25, 0.5, 0.75, 1];
+    const currentIndex = levels.reduce((closest, level, index) => Math.abs(level - volume) < Math.abs(levels[closest] - volume) ? index : closest, 0);
+    const next = levels[(currentIndex + 1) % levels.length];
+    setVolume(next);
+    player.volume = next;
+  };
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
   if (!activeRecording) return null;
 
@@ -112,10 +118,7 @@ export function MiniPlayer() {
           <View style={styles.seekControls}>
             {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
           </View>
-          <View style={styles.volumeControl}>
-            <Text style={styles.volumeLabel}>Volume</Text>
-            <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={(value) => { setVolume(value); player.volume = value; }} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
-          </View>
+          <Pressable accessibilityLabel={`Volume ${Math.round(volume * 100)} percent. Press to change volume.`} onPress={cycleVolume} style={styles.compactVolume}><Text style={styles.compactVolumeIcon}>{volume === 0 ? '🔇' : '🔊'}</Text><Text style={styles.compactVolumeText}>{Math.round(volume * 100)}%</Text></Pressable>
           <View style={styles.speedOptions}>
             <Text style={styles.volumeLabel}>Speed</Text>
             {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
@@ -210,8 +213,8 @@ export function MiniPlayer() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#ffffff',
-    borderTopColor: '#dfeaf7',
+    backgroundColor: '#102d58',
+    borderTopColor: '#315b8d',
     borderTopWidth: 1,
     bottom: 0,
     alignItems: 'stretch',
@@ -231,19 +234,22 @@ const styles = StyleSheet.create({
   art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
   mark: { height: 30, resizeMode: 'contain', width: 30 },
   copy: { flex: 1, marginLeft: 10 },
-  title: { color: '#142950', fontSize: 13, fontWeight: '700' },
-  speaker: { color: '#5b6e8d', fontSize: 11, marginTop: 3 },
+  title: { color: '#f5f8ff', fontSize: 13, fontWeight: '700' },
+  speaker: { color: '#b7c9e2', fontSize: 11, marginTop: 3 },
   rightControls: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
+  play: { alignItems: 'center', backgroundColor: '#24b5ae', borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
   playText: { color: '#ffffff', fontWeight: '800' },
-  expand: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  expandText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
-  progress: { backgroundColor: '#dfeaf7', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
-  fill: { backgroundColor: '#2d6cdf', height: 3 },
+  expand: { backgroundColor: '#1d4678', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  expandText: { color: '#d9e8fb', fontSize: 11, fontWeight: '700' },
+  progress: { backgroundColor: '#315b8d', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
+  fill: { backgroundColor: '#36c6bf', height: 3 },
   secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8, paddingTop: 7, width: '100%' },
   seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
-  seekControl: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
-  seekControlText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
+  seekControl: { backgroundColor: '#1d4678', borderColor: '#3e6c9e', borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
+  seekControlText: { color: '#d9e8fb', fontSize: 11, fontWeight: '800' },
+  compactVolume: { alignItems: 'center', backgroundColor: '#1d4678', borderColor: '#3e6c9e', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 5, minHeight: 30, paddingHorizontal: 9, paddingVertical: 5 },
+  compactVolumeIcon: { fontSize: 13 },
+  compactVolumeText: { color: '#d9e8fb', fontSize: 11, fontWeight: '800' },
   resumeButton: { alignSelf: 'center', backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
   resumeText: { color: '#116d62', fontSize: 11, fontWeight: '800' },
   panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
