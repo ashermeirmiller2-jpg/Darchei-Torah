@@ -21,7 +21,7 @@ export type ListenerRecording = {
   shiurStartConfidence?: number | null;
   shiurSkipEnabled?: boolean;
 };
-export const PLAYBACK_RATES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
+export const PLAYBACK_RATES = [1, 1.25, 1.5, 2];
 export function normalizePlaybackRate(rate: unknown) {
   const numericRate = Number(rate);
   return PLAYBACK_RATES.includes(numericRate) ? numericRate : 1;

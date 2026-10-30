@@ -61,8 +61,12 @@ export function MiniPlayer() {
   const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [volume, setVolume] = useState(1);
 
   useEffect(() => setHydrated(true), []);
+  useEffect(() => {
+    if (Number.isFinite(player.volume)) setVolume(player.volume);
+  }, [player]);
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
   if (!activeRecording) return null;
 
@@ -109,6 +113,14 @@ export function MiniPlayer() {
             {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
           </View>
           <SleepTimerControls compact />
+          <View style={styles.volumeControl}>
+            <Text style={styles.volumeLabel}>Volume</Text>
+            <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={(value) => { setVolume(value); player.volume = value; }} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
+          </View>
+          <View style={styles.speedOptions}>
+            <Text style={styles.volumeLabel}>Speed</Text>
+            {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
+          </View>
           {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
         </View>
       </View>
@@ -171,20 +183,7 @@ export function MiniPlayer() {
 
             <View style={styles.rateRow}>
               <Text style={styles.rateLabel}>Speed</Text>
-              <RangeSlider
-                value={playbackRate}
-                min={0.5}
-                max={2}
-                step={0.1}
-                onChange={setPlaybackRate}
-                formatter={(rate) => `${rate.toFixed(1)}x`}
-                showValue
-                trackStyle={styles.rateTrack}
-                fillStyle={styles.rateFill}
-                thumbStyle={styles.rateThumb}
-                labelStyle={styles.rateLabel}
-                valueStyle={styles.rateValue}
-              />
+              <View style={styles.speedOptions}>{[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}</View>
             </View>
 
             <View style={styles.queueSectionHeader}>
@@ -291,6 +290,17 @@ const styles = StyleSheet.create({
   rateRow: { alignItems: 'stretch', gap: 8, marginTop: 10, width: '100%' },
   rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
   rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
+  volumeControl: { alignItems: 'center', flexDirection: 'row', flex: 1, gap: 8, minWidth: 150 },
+  volumeLabel: { color: '#142950', fontSize: 11, fontWeight: '700' },
+  volumeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 0 },
+  volumeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
+  volumeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 2, height: 16, marginLeft: -8, top: -4, width: 16 },
+  volumeValue: { color: '#2d6cdf', fontSize: 10, fontWeight: '700' },
+  speedOptions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  speedOption: { borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 5 },
+  speedOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  speedOptionText: { color: '#1d4ea8', fontSize: 10, fontWeight: '700' },
+  speedOptionTextActive: { color: '#ffffff' },
   rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16 },
   rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
   rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },

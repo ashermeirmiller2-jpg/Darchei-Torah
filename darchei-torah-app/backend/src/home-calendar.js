@@ -159,21 +159,21 @@ function hebrewDateWithinWindow(recording, currentHebrewDate, days, timeZone) {
   return false;
 }
 
-function isRecordingNearCalendarDate(recording, now = new Date(), timeZone = defaultTimeZone, days = 5, titleOnly = false) {
+function isRecordingNearCalendarDate(recording, now = new Date(), timeZone = defaultTimeZone, days = 3, titleOnly = false) {
   if (!hebcal) throw new Error('Hebrew calendar is not initialized');
   const today = dateString(localDateParts(now, timeZone));
   const todayUtc = dateOnlyToUtc(today);
+  const recordingDate = recordingEnglishDate(recording, timeZone);
+  if (recordingDate) {
+    const diff = Math.round((dateOnlyToUtc(recordingDate).getTime() - todayUtc.getTime()) / 86_400_000);
+    return diff <= 0 && diff >= -days;
+  }
   const titleDate = titleDateParts(recording, now, timeZone);
   if (titleDate) {
     const diff = Math.round((titleDate.time - todayUtc.getTime()) / 86_400_000);
     return diff <= 0 && diff >= -days;
   }
   if (titleOnly) return false;
-  const recordingDate = recordingEnglishDate(recording, timeZone);
-  if (recordingDate) {
-    const diff = Math.round((dateOnlyToUtc(recordingDate).getTime() - todayUtc.getTime()) / 86_400_000);
-    if (Math.abs(diff) <= days) return true;
-  }
   const currentHebrewDate = new hebcal.HDate(todayUtc);
   return hebrewDateWithinWindow(recording, currentHebrewDate, days, timeZone);
 }
@@ -274,11 +274,11 @@ function hasParshaTitleMatch(recording, expectedParshiot) {
   });
 }
 
-function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone, titleOnly = false) {
+function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone, titleOnly = false, days = 3) {
   const adminFeatured = new Set(adminFeaturedIds || []);
   const result = new Map();
   for (const recording of recordings) {
-    if (adminFeatured.has(recording.id) || isRecordingNearCalendarDate(recording, now, timeZone, 5, titleOnly)) result.set(recording.id, recording);
+    if (adminFeatured.has(recording.id) || isRecordingNearCalendarDate(recording, now, timeZone, days, titleOnly)) result.set(recording.id, recording);
   }
   return [...result.values()].sort((left, right) => {
     const rightDate = titleDateParts(right, now, timeZone)?.time || Date.parse(right.recordedAt || '') || 0;
@@ -288,9 +288,9 @@ function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new 
 }
 
 function getHomepageFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
-  const selected = getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now, timeZone, true)
+  const selected = getDateAwareFeaturedRecordings(recordings, [], now, timeZone, false, 3)
     .filter((recording) => hasDisplayableRecordingTitle(recording.title));
-  return selected.length ? selected : recordings.filter((recording) => hasDisplayableRecordingTitle(recording.title)).slice(0, 12);
+  return selected.slice(0, 12);
 }
 
 function getRecordingsForThisWeekParsha(recordings, parshiot) {

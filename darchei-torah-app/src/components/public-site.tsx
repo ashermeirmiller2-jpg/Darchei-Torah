@@ -9,6 +9,7 @@ import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { buildListeningSession } from '@/lib/listening-session';
 
 const Link: any = RouterLink;
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
@@ -261,35 +262,26 @@ function formatMinutesLabel(value: number) {
 }
 
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
-  const [minutes, setMinutes] = useState(0);
+  const { playAll } = useListener();
+  const [minutes, setMinutes] = useState(30);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedRabbis, setSelectedRabbis] = useState<string[]>([]);
   const [results, setResults] = useState<Recording[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
-
-  const build = async () => {
-    if (minutes < 5) {
-      setSearchMessage('Choose at least 5 minutes to find matching recordings.');
-      return;
-    }
-    setIsSearching(true);
-    setSearchMessage(null);
-    try {
-      const response = await fetch(apiUrl(`/api/time-frame?minutes=${minutes}`));
-      const payload = await response.json() as { recordings?: Recording[]; durationPendingCount?: number; error?: string };
-      if (!response.ok) throw new Error(payload.error || 'Unable to find recordings for this time frame');
-      const matches = payload.recordings || [];
-      setResults(matches);
-      if (payload.durationPendingCount) {
-        setSearchMessage(`${matches.length ? `${matches.length} matching recordings found. ` : ''}${payload.durationPendingCount} recordings are still being analyzed for duration and will appear after analysis completes.`);
-      } else if (!matches.length) {
-        setSearchMessage('No recordings found near this length.');
-      }
-    } catch (reason) {
-      setResults([]);
-      setSearchMessage(reason instanceof Error ? reason.message : 'Unable to find recordings for this time frame');
-    } finally {
-      setIsSearching(false);
-    }
+  const categoryOptions = useMemo(() => {
+    const values = new Map<string, string>();
+    recordings.forEach((recording) => {
+      if (recording.categoryId && recording.category) values.set(recording.categoryId, recording.category);
+      (recording.categoryPath || []).forEach((category) => values.set(category.id, category.name));
+    });
+    return [...values.entries()].sort((left, right) => left[1].localeCompare(right[1]));
+  }, [recordings]);
+  const rabbiOptions = useMemo(() => [...new Set(recordings.map((recording) => recording.rabbiName).filter((name): name is string => Boolean(name)))].sort(), [recordings]);
+  const toggle = (values: string[], value: string) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+  const build = () => {
+    const matches = buildListeningSession(recordings, minutes, selectedCategories, selectedRabbis) as Recording[];
+    setResults(matches);
+    setSearchMessage(matches.length ? `${matches.length} shiurim selected (${formatMinutesLabel(minutes)} maximum).` : 'No recordings match every selected filter within this listening time.');
   };
 
   return (
@@ -299,14 +291,14 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
           <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
           <Text style={styles.sessionTitle}>Build My Listening Session</Text>
         </View>
-        <Text style={styles.sessionDescription}>{minutes === 0 ? 'Choose your time' : `${formatMinutesLabel(minutes)} available`}</Text>
+        <Text style={styles.sessionDescription}>{`${formatMinutesLabel(minutes)} available`}</Text>
       </View>
       <View style={styles.timeFrameControls}>
         <View style={styles.timeFrameSlider}>
           <RangeSlider
             value={minutes}
-            min={0}
-            max={120}
+            min={5}
+            max={180}
             step={1}
             onChange={(value) => { setMinutes(value); setSearchMessage(null); }}
             label="How much time do you have?"
@@ -319,13 +311,22 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
             valueStyle={styles.sessionSliderValue}
           />
         </View>
-        <Pressable disabled={isSearching || minutes < 5} onPress={() => void build()} style={[styles.sessionButton, styles.timeFrameButton, (isSearching || minutes < 5) && styles.sessionButtonDisabled]}>
-          <Text style={styles.sessionButtonText}>{isSearching ? 'Finding…' : 'Find shiurim'}</Text>
+        <Pressable onPress={build} style={[styles.sessionButton, styles.timeFrameButton]}>
+          <Text style={styles.sessionButtonText}>Build session</Text>
         </Pressable>
       </View>
+      <Text style={styles.sessionFilterLabel}>Topics</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionTags}>
+        {categoryOptions.map(([id, name]) => <Pressable key={id} onPress={() => setSelectedCategories((values) => toggle(values, id))} style={[styles.sessionTag, selectedCategories.includes(id) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedCategories.includes(id) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
+      </ScrollView>
+      <Text style={styles.sessionFilterLabel}>Rabbis</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionTags}>
+        {rabbiOptions.map((name) => <Pressable key={name} onPress={() => setSelectedRabbis((values) => toggle(values, name))} style={[styles.sessionTag, selectedRabbis.includes(name) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedRabbis.includes(name) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
+      </ScrollView>
       {results.length > 0 && (
         <>
-          <Text style={styles.sessionResult}>Shiurim near {formatMinutesLabel(minutes)}</Text>
+          <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
+          <Text style={styles.sessionResult}>Shiurim in your {formatMinutesLabel(minutes)} session</Text>
           <View style={styles.timeFrameResults}>
             {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
           </View>
@@ -532,8 +533,6 @@ export function PublicHome() {
   const parshaRecordings = payload?.thisWeekParshaRecordings || [];
   const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
-  const topLevelCategories = homeCategories.filter((category) => !category.parentId);
-  const childCategories = (parentId: string) => homeCategories.filter((category) => category.parentId === parentId);
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
@@ -545,11 +544,7 @@ export function PublicHome() {
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
-      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Browse by category and subcategory</Text>{topLevelCategories.map((category) => {
-        const children = childCategories(category.id);
-        if (!children.length) return <HomeCategorySection key={category.id} category={category} recordings={recordings} />;
-        return <View key={category.id} style={styles.categoryGroup}><Link href={`/categories/${category.id}` as never}><Text style={styles.categoryGroupTitle}>{category.name}</Text></Link>{children.map((child) => <HomeCategorySection key={child.id} category={child} recordings={recordings} />)}</View>;
-      })}</View>
+      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Browse by category and subcategory</Text>{homeCategories.map((category) => <HomeCategorySection key={category.id} category={category} recordings={recordings} />)}</View>
       <Shelf title="Continue Where You Left Off" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
     </>}
@@ -663,6 +658,12 @@ const styles = StyleSheet.create({
   sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
   sessionDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 5 },
+  sessionFilterLabel: { color: '#142950', fontSize: 11, fontWeight: '800', marginTop: 14 },
+  sessionTags: { gap: 7, paddingVertical: 8 },
+  sessionTag: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 7 },
+  sessionTagSelected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  sessionTagText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
+  sessionTagTextSelected: { color: '#ffffff' },
   sessionOptions: { gap: 7, paddingVertical: 14 },
   sessionOption: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
   sessionOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
@@ -676,6 +677,7 @@ const styles = StyleSheet.create({
   timeFrameResults: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
   sessionItem: { color: '#415678', fontSize: 12, marginTop: 5 },
   sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  sessionPlayButton: { alignSelf: 'flex-start', backgroundColor: '#2d6cdf', borderRadius: 10, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
   sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
   sessionHint: { color: '#7d8ca3', fontSize: 12, marginTop: 12 },
   sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },

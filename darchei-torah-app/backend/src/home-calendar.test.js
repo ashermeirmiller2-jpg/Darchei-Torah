@@ -16,19 +16,19 @@ async function run() {
   const timeZone = 'America/New_York';
   const now = new Date('2026-10-15T16:00:00.000Z');
 
-  for (const offset of [-5, 5]) {
+  for (const offset of [-3, 0]) {
     const date = new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
     assert.equal(isRecordingNearCalendarDate({ recordingDate: date }, now, timeZone), true, `${date} is inclusive`);
   }
-  for (const offset of [-6, 6]) {
+  for (const offset of [-4, 1]) {
     const date = new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
     assert.equal(isRecordingNearCalendarDate({ recordingDate: date }, now, timeZone), false, `${date} is outside window`);
   }
   assert.equal(isRecordingNearCalendarDate({ name: 'No date or structured date.mp3' }, now, timeZone), false);
   assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 15' }, now, timeZone, 5, true), true);
   assert.equal(isRecordingNearCalendarDate({ title: 'Shiur 10/10' }, now, timeZone, 5, true), true);
-  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 9' }, now, timeZone, 5, true), false);
-  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 16' }, now, timeZone, 5, true), false);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 9' }, now, timeZone, 3, true), false);
+  assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Oct 16' }, now, timeZone, 3, true), false);
   assert.equal(titleDateParts({ title: 'Shiur 2026-10-15' }, now, timeZone).date, '2026-10-15');
   const newYear = new Date('2027-01-02T16:00:00.000Z');
   assert.equal(isRecordingNearCalendarDate({ title: 'Shiur Dec 31' }, newYear, timeZone, 5, true), true);
@@ -38,30 +38,30 @@ async function run() {
 
   const selected = getDateAwareFeaturedRecordings([
     { id: 'manual', featured: true, title: 'Admin choice' },
-    { id: 'date', recordingDate: '2026-10-20', title: 'Date match' },
-    { id: 'near-both', featured: true, recordingDate: '2026-10-20', title: 'Deduplicate me' },
-    { id: 'unrelated', recordingDate: '2026-10-22', title: 'Not a match' },
+    { id: 'date', recordingDate: '2026-10-14', title: 'Date match' },
+    { id: 'near-both', featured: true, recordingDate: '2026-10-14', title: 'Deduplicate me' },
+    { id: 'unrelated', recordingDate: '2026-10-20', title: 'Not a match' },
   ], ['manual', 'near-both'], now, timeZone);
   assert.deepEqual(selected.map((recording) => recording.id).sort(), ['date', 'manual', 'near-both']);
   assert.equal(new Set(selected.map((recording) => recording.id)).size, selected.length);
   assert.deepEqual(
     getHomepageFeaturedRecordings([
-      { id: 'featured-without-title', title: '', featured: true },
-      { id: 'readable-fallback', title: 'A real shiur title' },
-      { id: 'also-titleless', title: '' },
+      { id: 'featured-without-title', title: '', recordingDate: '2026-10-15', featured: true },
+      { id: 'readable-fallback', title: 'A real shiur title', recordingDate: '2026-10-14' },
+      { id: 'also-titleless', title: '', recordingDate: '2026-10-15' },
     ], ['featured-without-title'], now, timeZone).map((recording) => recording.id),
     ['readable-fallback'],
   );
   assert.deepEqual(
     getHomepageFeaturedRecordings([
-      { id: 'configured', title: 'Curated shiur', featured: true },
-      { id: 'fallback', title: 'Another shiur' },
+      { id: 'configured', title: 'Curated shiur', featured: true, recordingDate: '2026-10-15' },
+      { id: 'fallback', title: 'Another shiur', recordingDate: '2026-10-01' },
     ], ['configured'], now, timeZone).map((recording) => recording.id),
     ['configured'],
   );
   assert.equal(
     getHomepageFeaturedRecordings(
-      Array.from({ length: 15 }, (_, index) => ({ id: `fallback-${index}`, title: `Shiur ${index}` })),
+      Array.from({ length: 15 }, (_, index) => ({ id: `fallback-${index}`, title: `Shiur ${index}`, recordingDate: '2026-10-15' })),
       [],
       now,
       timeZone,
