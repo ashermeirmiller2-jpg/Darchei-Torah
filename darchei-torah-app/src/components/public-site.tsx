@@ -227,18 +227,18 @@ function RecordingCard({ recording }: { recording: Recording }) {
           <Pressable
             accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${title || 'recording'}`}
             onPress={() => play(recordingListener, [recordingListener])}
-            style={styles.cardPlay}
+            style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
           >
             <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
           </Pressable>
-          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={styles.cardSkip}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
-          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} onPress={() => toggleFavorite(recording.id)}>
+          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
+          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={({ pressed }) => [styles.cardActionButton, isFavorite(recording.id) && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
             <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
           </Pressable>
-          <Pressable accessibilityLabel="Add to queue" onPress={() => addToQueue(recordingListener)}>
+          <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <Text style={styles.queue}>＋</Text>
           </Pressable>
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, title)}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
@@ -786,11 +786,14 @@ const styles = StyleSheet.create({
   cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
   cardSkipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
-  cardActions: { alignItems: 'center', flexDirection: 'row', gap: 14 },
-  cardPlay: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 36, justifyContent: 'center', marginTop: 10, width: 36 },
-  favorite: { color: '#2d6cdf', fontSize: 22, marginTop: 9 },
-  queue: { color: '#4c688d', fontSize: 22, marginTop: 8 },
-  download: { color: '#1d4ea8', fontSize: 20, marginTop: 8 },
+  cardActions: { alignItems: 'center', flexDirection: 'row', gap: 7, marginTop: 10 },
+  cardActionButton: { alignItems: 'center', backgroundColor: '#f7f9fc', borderColor: '#d8e2ef', borderRadius: 999, borderWidth: 1, height: 34, justifyContent: 'center', width: 34 },
+  cardPlay: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
+  cardActionSelected: { backgroundColor: '#d8f3ef', borderColor: '#58b9ad' },
+  favorite: { color: '#1d4ea8', fontSize: 19 },
+  queue: { color: '#1d4ea8', fontSize: 20 },
+  download: { color: '#1d4ea8', fontSize: 18 },
   playIcon: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
   rabbiCard: {
     backgroundColor: '#ffffff',

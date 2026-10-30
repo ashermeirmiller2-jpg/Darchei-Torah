@@ -112,7 +112,6 @@ export function MiniPlayer() {
           <View style={styles.seekControls}>
             {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
           </View>
-          <SleepTimerControls compact />
           <View style={styles.volumeControl}>
             <Text style={styles.volumeLabel}>Volume</Text>
             <RangeSlider accessibilityLabel="Volume" value={volume} min={0} max={1} step={0.05} onChange={(value) => { setVolume(value); player.volume = value; }} formatter={(value) => `${Math.round(value * 100)}%`} showValue trackStyle={styles.volumeTrack} fillStyle={styles.volumeFill} thumbStyle={styles.volumeThumb} valueStyle={styles.volumeValue} />
@@ -159,9 +158,11 @@ export function MiniPlayer() {
               <Pressable onPress={previous} style={styles.controlButton}><Text style={styles.controlButtonText}>⏮</Text></Pressable>
               <Pressable onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><Text style={styles.primaryControlText}>{status.playing ? '⏸' : '▶'}</Text></Pressable>
               <Pressable onPress={next} style={styles.controlButton}><Text style={styles.controlButtonText}>⏭</Text></Pressable>
+              <Pressable accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'} onPress={toggleShuffle} style={[styles.controlButton, shuffle && styles.controlButtonActive]}><Text style={styles.controlButtonText}>⇄</Text></Pressable>
+              <Pressable accessibilityLabel={repeatMode === 'off' ? 'Enable repeat' : 'Disable repeat'} onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={[styles.controlButton, repeatMode !== 'off' && styles.controlButtonActive]}><Text style={styles.controlButtonText}>↻</Text></Pressable>
             </View>
             {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {formatTime(savedPosition)}</Text></Pressable>}
-            <SleepTimerControls />
+            <View style={styles.panelSleep}><Text style={styles.rateLabel}>Sleep</Text><SleepTimerControls compact /></View>
 
             <View style={styles.panelActionGrid}>
               <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
@@ -172,12 +173,6 @@ export function MiniPlayer() {
               </Pressable>
               <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>＋ Queue</Text>
-              </Pressable>
-              <Pressable onPress={toggleShuffle} style={styles.actionChip}>
-                <Text style={styles.actionChipText}>{shuffle ? 'Shuffle on' : 'Shuffle'}</Text>
-              </Pressable>
-              <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}>
-                <Text style={styles.actionChipText}>{repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text>
               </Pressable>
             </View>
 
@@ -220,7 +215,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     bottom: 0,
     alignItems: 'stretch',
-    minHeight: 118,
+    minHeight: 86,
     paddingHorizontal: 12,
     paddingTop: 9,
     position: 'absolute',
@@ -269,25 +264,27 @@ const styles = StyleSheet.create({
   closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
   closeText: { color: '#2d6cdf', fontWeight: '700' },
   panelArtWrap: { alignItems: 'center', marginBottom: 8 },
-  panelArt: { borderRadius: 12, height: 72, width: 72 },
-  panelLogo: { height: 52, resizeMode: 'contain', width: 52 },
-  panelRecordingTitle: { color: '#142950', fontSize: 15, fontWeight: '800', textAlign: 'center' },
-  panelSpeaker: { color: '#5b6e8d', fontSize: 12, marginTop: 3, textAlign: 'center' },
+  panelArt: { borderRadius: 10, height: 56, width: 56 },
+  panelLogo: { height: 44, resizeMode: 'contain', width: 44 },
+  panelRecordingTitle: { color: '#142950', fontSize: 16, fontWeight: '800', lineHeight: 21, textAlign: 'center' },
+  panelSpeaker: { color: '#5b6e8d', fontSize: 10, marginTop: 2, textAlign: 'center' },
   seekBar: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
   seekFill: { backgroundColor: '#2d6cdf', height: '100%' },
   timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   timeText: { color: '#5b6e8d', fontSize: 12 },
   skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
   skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
-  panelControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 10, gap: 14 },
+  panelControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 7, gap: 7 },
   controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
   controlButtonText: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },
+  controlButtonActive: { backgroundColor: '#d8f3ef', borderColor: '#58b9ad', borderWidth: 1 },
   primaryControl: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
   primaryControlText: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
   panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   actionChip: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
   actionChipText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
   rateRow: { alignItems: 'stretch', gap: 8, marginTop: 10, width: '100%' },
+  panelSleep: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8 },
   rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
   rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
   volumeControl: { alignItems: 'center', flexDirection: 'row', flex: 1, gap: 8, minWidth: 150 },
