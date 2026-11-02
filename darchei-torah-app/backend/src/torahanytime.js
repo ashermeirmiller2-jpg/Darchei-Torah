@@ -1,0 +1,64 @@
+const defaultApiBaseUrl = 'https://api.torahanytime.com';
+
+function normalizeTorahAnytimeLecture(lecture, speakerId) {
+  const id = Number(lecture?.id);
+  const audioUrl = String(lecture?.audio_url || lecture?.proxy_mp3_url || '').trim();
+  if (!Number.isSafeInteger(id) || id <= 0 || !/^https?:\/\//i.test(audioUrl)) return null;
+  const speakerName = 'Rabbi Pfeifer';
+  return {
+    id: `torahanytime-${id}`,
+    externalId: id,
+    title: String(lecture.title || '').trim() || `Rabbi Pfeifer Shiur ${id}`,
+    name: String(lecture.title || '').trim() || `Rabbi Pfeifer Shiur ${id}`,
+    description: lecture.desc ? String(lecture.desc) : null,
+    rabbiId: `torahanytime-speaker-${speakerId}`,
+    rabbiName: speakerName,
+    categoryId: `torahanytime-speaker-${speakerId}`,
+    category: speakerName,
+    categoryPath: [{ id: `torahanytime-speaker-${speakerId}`, name: speakerName }],
+    durationSeconds: Number.isFinite(Number(lecture.duration)) ? Number(lecture.duration) : null,
+    recordingDate: lecture.date_recorded || null,
+    recordedAt: lecture.date_recorded || lecture.date_to_show || lecture.date_created || null,
+    createdTime: lecture.date_created || null,
+    recordedDateLabel: lecture.date_recorded || null,
+    streamUrl: audioUrl,
+    coverUrl: lecture.thumbnail_url || null,
+    mimeType: 'audio/mpeg',
+    source: 'torahanytime',
+    visible: lecture.display_active !== false,
+  };
+}
+
+async function fetchTorahAnytimeRecordings({
+  speakerId = process.env.TORAHANYTIME_SPEAKER_ID || '1210',
+  apiBaseUrl = process.env.TORAHANYTIME_API_URL || defaultApiBaseUrl,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('Fetch is unavailable for TorahAnytime integration');
+  const normalizedSpeakerId = String(speakerId).trim();
+  if (!/^\d+$/.test(normalizedSpeakerId)) throw new Error('TORAHANYTIME_SPEAKER_ID must be numeric');
+  const baseUrl = String(apiBaseUrl).replace(/\/+$/, '');
+  const all = [];
+  const limit = 100;
+  for (let offset = 0; offset < 1000; offset += limit) {
+    const url = new URL(`/speakers/${normalizedSpeakerId}/lectures`, `${baseUrl}/`);
+    url.search = new URLSearchParams({
+      project_id: '1',
+      limit: String(limit),
+      offset: String(offset),
+      sortOption: 'newest',
+      isClip: 'false',
+      isShort: 'false',
+    }).toString();
+    const response = await fetchImpl(url, { headers: { Accept: 'application/json', Platform: 'web' } });
+    if (!response.ok) throw new Error(`TorahAnytime API returned HTTP ${response.status}`);
+    const payload = await response.json();
+    const lectures = Array.isArray(payload) ? payload : payload?.lecture;
+    if (!Array.isArray(lectures)) throw new Error('TorahAnytime API returned an invalid lecture list');
+    all.push(...lectures);
+    if (lectures.length < limit || all.length >= Number(payload?.resultsCount || 0)) break;
+  }
+  return all.map((lecture) => normalizeTorahAnytimeLecture(lecture, normalizedSpeakerId)).filter(Boolean);
+}
+
+module.exports = { fetchTorahAnytimeRecordings, normalizeTorahAnytimeLecture };

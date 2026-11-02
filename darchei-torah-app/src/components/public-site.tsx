@@ -35,10 +35,10 @@ async function trackPublicPage(pathname: string) {
   }
 }
 
-function triggerDownload(recordingId: string, title: string) {
+function triggerDownload(recordingUrl: string, title: string) {
   if (typeof document === 'undefined') return;
   const anchor = document.createElement('a');
-  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.href = apiUrl(/^https?:\/\//i.test(recordingUrl) ? recordingUrl : `/api/recordings/${encodeURIComponent(recordingUrl)}/download`);
   anchor.target = '_blank';
   anchor.rel = 'noopener';
   anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
@@ -238,7 +238,7 @@ function RecordingCard({ recording }: { recording: Recording }) {
           <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <Text style={styles.queue}>＋</Text>
           </Pressable>
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <Text style={styles.download}>↓</Text>
           </Pressable>
         </View>
@@ -662,8 +662,8 @@ const styles = StyleSheet.create({
   page: { backgroundColor: '#f4f8ff', flex: 1 },
   homePage: { backgroundColor: 'transparent' },
   homeBackdrop: { backgroundColor: '#edf4fb', flex: 1 },
-  homeBackdropBase: { ...StyleSheet.absoluteFillObject, backgroundColor: '#edf4fb' },
-  homeBackdropDark: { ...StyleSheet.absoluteFillObject, backgroundColor: '#102d58' },
+  homeBackdropBase: { ...StyleSheet.absoluteFill, backgroundColor: '#edf4fb' },
+  homeBackdropDark: { ...StyleSheet.absoluteFill, backgroundColor: '#102d58' },
   pageContent: { paddingBottom: 100 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
   shellMobile: { paddingHorizontal: 18 },

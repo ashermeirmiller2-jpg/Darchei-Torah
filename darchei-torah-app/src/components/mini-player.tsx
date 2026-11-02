@@ -18,10 +18,10 @@ function formatTime(value: number) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-function triggerDownload(recordingId: string, title: string) {
+function triggerDownload(recordingUrl: string, title: string) {
   if (typeof document === 'undefined') return;
   const anchor = document.createElement('a');
-  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
+  anchor.href = apiUrl(/^https?:\/\//i.test(recordingUrl) ? recordingUrl : `/api/recordings/${encodeURIComponent(recordingUrl)}/download`);
   anchor.target = '_blank';
   anchor.rel = 'noopener';
   anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
@@ -171,7 +171,7 @@ export function MiniPlayer() {
               <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
               </Pressable>
-              <Pressable onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
+              <Pressable onPress={() => triggerDownload(String(activeRecording.source), normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>↓ Download</Text>
               </Pressable>
               <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
