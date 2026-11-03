@@ -578,34 +578,6 @@ function mergeRabbis(content, folders = []) {
     assign(rabbi);
   }
 
-  async function getTorahAnytimeRecordings() {
-    if (torahAnytimeCache && torahAnytimeCache.expiresAt > Date.now()) return torahAnytimeCache.recordings;
-    if (torahAnytimePromise) return torahAnytimePromise;
-    torahAnytimePromise = fetchTorahAnytimeRecordings({ speakerId: torahAnytimeSpeakerId })
-      .then((recordings) => {
-        torahAnytimeCache = { recordings, expiresAt: Date.now() + 5 * 60 * 1000 };
-        return recordings;
-      })
-      .catch((error) => {
-        console.error('TorahAnytime discovery failed', error.message);
-        return [];
-      })
-      .finally(() => { torahAnytimePromise = null; });
-    return torahAnytimePromise;
-  }
-
-  function torahAnytimeRabbi() {
-    return {
-      id: `torahanytime-speaker-${torahAnytimeSpeakerId}`,
-      name: torahAnytimeSpeakerName,
-      description: `Explore ${torahAnytimeSpeakerName}'s shiurim`,
-      biography: '',
-      photoUrl: null,
-      featured: false,
-      enabled: true,
-      sortOrder: 0,
-    };
-  }
   for (const folder of folders) {
     if (!folder || !folder.id || !folder.name) continue;
     const savedRabbi = byId.get(folder.id) || byName.get(String(folder.name).trim().toLowerCase()) || {};
@@ -619,6 +591,35 @@ function mergeRabbis(content, folders = []) {
     merged.set(key, { ...(merged.get(key) || {}), ...rabbi, name: String(rabbi.name).trim() });
   }
   return [...merged.values()].filter((rabbi) => rabbi && rabbi.name).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name));
+}
+
+async function getTorahAnytimeRecordings() {
+  if (torahAnytimeCache && torahAnytimeCache.expiresAt > Date.now()) return torahAnytimeCache.recordings;
+  if (torahAnytimePromise) return torahAnytimePromise;
+  torahAnytimePromise = fetchTorahAnytimeRecordings({ speakerId: torahAnytimeSpeakerId })
+    .then((recordings) => {
+      torahAnytimeCache = { recordings, expiresAt: Date.now() + 5 * 60 * 1000 };
+      return recordings;
+    })
+    .catch((error) => {
+      console.error('TorahAnytime discovery failed', error.message);
+      return [];
+    })
+    .finally(() => { torahAnytimePromise = null; });
+  return torahAnytimePromise;
+}
+
+function torahAnytimeRabbi() {
+  return {
+    id: `torahanytime-speaker-${torahAnytimeSpeakerId}`,
+    name: torahAnytimeSpeakerName,
+    description: `Explore ${torahAnytimeSpeakerName}'s shiurim`,
+    biography: '',
+    photoUrl: null,
+    featured: false,
+    enabled: true,
+    sortOrder: 0,
+  };
 }
 
 function sign(value) { return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(value).digest('base64url'); }
@@ -1371,11 +1372,15 @@ function startDurationHydrationWorker() {
   setInterval(refresh, durationHydrationRefreshMs).unref();
 }
 
-app.listen(port, () => {
-  console.log(`Shivti backend listening on ${port}`);
-  startDurationHydrationWorker();
-});
+if (require.main === module) {
+  app.listen(port, () => {
+    console.log(`Shivti backend listening on ${port}`);
+    startDurationHydrationWorker();
+  });
 
-Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).catch((error) => {
-  console.error('Unable to initialize recording calendar', error?.message || error);
-});
+  Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).catch((error) => {
+    console.error('Unable to initialize recording calendar', error?.message || error);
+  });
+}
+
+module.exports = { app, getTorahAnytimeRecordings };

@@ -1,0 +1,112 @@
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { google } = require('googleapis');
+const { initializeRecordingCalendar } = require('./recording-date');
+const { initializeHomeCalendar } = require('./home-calendar');
+
+const originalGoogleAuth = google.auth.GoogleAuth;
+const originalDrive = google.drive;
+const driveFile = {
+  id: 'drive-recording-1',
+  name: 'Drive Shiur 2026-11-03.mp3',
+  mimeType: 'audio/mpeg',
+  size: '1234',
+  createdTime: '2026-11-03T12:00:00.000Z',
+  modifiedTime: '2026-11-03T12:00:00.000Z',
+  videoMediaMetadata: { durationMillis: '600000' },
+};
+let torahAnytimeAvailable = true;
+let torahAnytimeServer;
+let appServer;
+let temporaryDirectory;
+
+function startServer(server) {
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+}
+
+function serverUrl(server) {
+  const address = server.address();
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function request(pathname) {
+  const response = await fetch(`${serverUrl(appServer)}${pathname}`);
+  return { response, body: await response.json() };
+}
+
+(async () => {
+  temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'shivti-server-test-'));
+  process.env.DARCHEI_TORAH_DATA_DIR = temporaryDirectory;
+  process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: 'test@example.com', private_key: 'test', project_id: 'test-project' });
+  process.env.RECORDINGS_FOLDER_ID = 'root-folder-123';
+  process.env.TORAHANYTIME_SPEAKER_ID = '1210';
+
+  google.auth.GoogleAuth = class {
+    async getAccessToken() { return 'test-access-token'; }
+  };
+  google.drive = () => ({
+    files: {
+      list: async () => ({ data: { files: [driveFile] } }),
+    },
+  });
+
+  torahAnytimeServer = http.createServer((_request, response) => {
+    if (!torahAnytimeAvailable) {
+      response.statusCode = 503;
+      return response.end('unavailable');
+    }
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({
+      resultsCount: 1,
+      lecture: [{
+        id: 1210,
+        title: 'Pfeifer Shiur',
+        audio_url: 'https://audio.example/pfeifer.mp3',
+        duration: 600,
+        date_recorded: '2026-11-03',
+      }],
+    }));
+  });
+  await startServer(torahAnytimeServer);
+  process.env.TORAHANYTIME_API_URL = `${serverUrl(torahAnytimeServer)}`;
+
+  await initializeRecordingCalendar();
+  await initializeHomeCalendar();
+  ({ app } = require('./server'));
+  appServer = http.createServer(app);
+  await startServer(appServer);
+
+  torahAnytimeAvailable = false;
+  let result = await request('/api/home');
+  assert.equal(result.response.status, 200);
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
+  assert.ok(!result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'));
+  result = await request('/api/recordings');
+  assert.equal(result.response.status, 200);
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
+
+  torahAnytimeAvailable = true;
+  result = await request('/api/home');
+  assert.equal(result.response.status, 200);
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'));
+  result = await request('/api/recordings');
+  assert.equal(result.response.status, 200);
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'));
+
+  console.log('Server endpoint and TorahAnytime fallback tests passed');
+})()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    google.auth.GoogleAuth = originalGoogleAuth;
+    google.drive = originalDrive;
+    if (appServer) await new Promise((resolve) => appServer.close(resolve));
+    if (torahAnytimeServer) await new Promise((resolve) => torahAnytimeServer.close(resolve));
+    if (temporaryDirectory) await fs.rm(temporaryDirectory, { recursive: true, force: true });
+  });
