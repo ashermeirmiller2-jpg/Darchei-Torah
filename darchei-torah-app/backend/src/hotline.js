@@ -1,18 +1,26 @@
 const crypto = require('node:crypto');
+const { RestClient } = require('@signalwire/compatibility-api');
 
 const maxMenuItems = 9;
 const tokenLifetimeSeconds = 15 * 60;
 
 function isHotlineEnabled(env = process.env) {
   let baseUrl;
+  let voiceUrl;
+  let gatherUrl;
   try {
     baseUrl = new URL(String(env.HOTLINE_PUBLIC_BASE_URL || '').trim());
+    voiceUrl = new URL(String(env.SIGNALWIRE_VOICE_WEBHOOK_URL || '').trim());
+    gatherUrl = new URL(String(env.SIGNALWIRE_GATHER_WEBHOOK_URL || '').trim());
   } catch {
     return false;
   }
+  const secure = (url) => url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname);
   return env.HOTLINE_ENABLED === 'true'
-    && Boolean(String(env.TWILIO_AUTH_TOKEN || '').trim())
-    && (baseUrl.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(baseUrl.hostname));
+    && Boolean(String(env.SIGNALWIRE_SIGNING_KEY || '').trim())
+    && Boolean(String(env.SIGNALWIRE_VOICE_WEBHOOK_URL || '').trim())
+    && Boolean(String(env.SIGNALWIRE_GATHER_WEBHOOK_URL || '').trim())
+    && secure(baseUrl) && secure(voiceUrl) && secure(gatherUrl);
 }
 
 function xmlEscape(value) {
@@ -62,13 +70,21 @@ function decodeToken(token, secret, now = Date.now()) {
   }
 }
 
-function verifyTwilioSignature({ signature, authToken, url, params = {} }) {
-  if (!signature || !authToken || !url) return false;
-  const data = Object.keys(params).sort().reduce((result, key) => `${result}${key}${params[key]}`, url);
-  const expected = crypto.createHmac('sha1', authToken).update(data).digest('base64');
-  const left = Buffer.from(String(signature));
-  const right = Buffer.from(expected);
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
+function verifySignalWireSignature({ signature, signingKey, url, params = {} }) {
+  if (!signature || !signingKey || !url || !params || typeof params !== 'object') return false;
+  return RestClient.validateRequest(signingKey, signature, url, params);
+}
+
+function exactWebhookUrl(configuredUrl, requestUrl) {
+  try {
+    const configured = new URL(String(configuredUrl || ''));
+    const request = new URL(String(requestUrl || ''), configured.origin);
+    if (request.pathname !== configured.pathname) return null;
+    configured.search = request.search;
+    return configured.toString();
+  } catch {
+    return null;
+  }
 }
 
 function recordingLabel(recording) {
@@ -151,6 +167,7 @@ module.exports = {
   controlForDigit,
   decodeToken,
   encodeToken,
+  exactWebhookUrl,
   gather,
   isHotlineEnabled,
   maxMenuItems,
@@ -163,6 +180,6 @@ module.exports = {
   selectionPrompt,
   say,
   twiml,
-  verifyTwilioSignature,
+  verifySignalWireSignature,
   xmlEscape,
 };

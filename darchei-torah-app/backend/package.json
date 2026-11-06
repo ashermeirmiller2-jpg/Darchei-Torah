@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@hebcal/core": "^6.13.0",
+    "@signalwire/compatibility-api": "^3.2.1",
     "express": "^5.1.0",
     "googleapis": "^176.0.0",
     "multer": "^2.0.2"

@@ -20,25 +20,26 @@ Never expose server variables through `EXPO_PUBLIC_*` variables. With GitHub con
 
 When a Drive-backed public route fails, the server writes a structured `[drive-error]` entry to its logs. It includes only the route operation, HTTP status, Google API code, permission reason, and sanitized message; credentials, tokens, private keys, and passwords are redacted. Use the `operation`, `status`, `code`, `reason`, and `message` fields from that entry to diagnose the Render configuration. Do not copy or share the service-account JSON or any token from Render.
 
-## Shivti Torah telephone hotline
+## Shivti Torah SignalWire telephone hotline
 
-The optional Twilio Programmable Voice hotline is disabled unless `HOTLINE_ENABLED=true`, `TWILIO_AUTH_TOKEN`, and `HOTLINE_PUBLIC_BASE_URL` are all set. It uses the existing Drive discovery, homepage selections, and TorahAnytime Rabbi Pfeifer recordings; it does not copy audio or store call state in a database.
+The optional SignalWire Compatibility API hotline is disabled unless `HOTLINE_ENABLED=true`, `SIGNALWIRE_SIGNING_KEY`, both exact webhook URLs, and `HOTLINE_PUBLIC_BASE_URL` are all set. It uses the existing Drive discovery, homepage selections, and TorahAnytime Rabbi Pfeifer recordings; it does not copy audio or store call state in a database.
 
 Set these Render environment variables on the existing Darchei backend service:
 
 - `HOTLINE_ENABLED=true` only after testing
-- `TWILIO_AUTH_TOKEN`: the Twilio Auth Token, server-side only
-- `HOTLINE_PUBLIC_BASE_URL`: the exact HTTPS origin Twilio can reach, for example `https://darchei-torah.onrender.com`
-- `HOTLINE_STATE_SECRET`: optional separate random secret; if omitted, the Twilio Auth Token signs short-lived menu/audio state
-- `HOTLINE_TWILIO_NUMBER`: optional documentation value for the configured local US number
+- `SIGNALWIRE_SIGNING_KEY`: the SignalWire Signing Key, server-side only; this is not the API token
+- `HOTLINE_PUBLIC_BASE_URL`: the exact HTTPS origin SignalWire can reach, for example `https://darchei-torah.onrender.com`
+- `HOTLINE_STATE_SECRET`: optional separate random secret; if omitted, the Signing Key signs short-lived menu/audio state
+- `SIGNALWIRE_VOICE_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/voice`
+- `SIGNALWIRE_GATHER_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/gather`
 
-In Twilio Console, set the existing number's **Voice configuration** to **A call comes in → Webhook → POST**:
+In the SignalWire Space, configure the existing local US number's voice webhook as **POST**:
 
 `https://darchei-torah.onrender.com/api/hotline/voice`
 
-Do not buy another number or put the Auth Token in the Expo app. Twilio webhook signatures are checked before menu processing. Drive audio is served through a short-lived signed hotline URL, and the hotline proxies authorized TorahAnytime audio without exposing Drive credentials. The hotline is stateless and supports multiple callers. Replay, next, previous, and return-to-menu are implemented; Twilio's basic `<Play>` verb cannot seek or pause an already-playing file, so those controls announce that limitation rather than pretending they work.
+Set the gather callback base to `https://darchei-torah.onrender.com/api/hotline/gather`. The backend uses SignalWire's official `RestClient.validateRequest` implementation with `X-SignalWire-Signature` (and accepts `X-Twilio-Signature` as a Compatibility API fallback). It validates the exact configured public URL and preserves query strings used for caller state. Do not buy another number or put the Signing Key in the Expo app. Drive audio is served through a short-lived signed hotline URL, and the hotline proxies authorized TorahAnytime audio without exposing Drive credentials. The hotline is stateless and supports multiple callers. Replay, next, previous, and return-to-menu are implemented; the Compatibility API `<Play>` verb cannot seek or pause an already-playing file, so those controls announce that limitation rather than pretending they work.
 
-Before enabling publicly, send a test call with the variable unset (it should receive a 404), then configure the variables, redeploy, enable the hotline, and call the number. Check Render logs for `hotline menu failed` or `hotline audio failed` without sharing credentials. Disable it immediately with `HOTLINE_ENABLED=false` if the test is unsuccessful.
+Before enabling publicly, send a test request with the variables unset (it should receive a 404), then configure the variables, redeploy, enable the hotline, and call the number. Check Render logs for `hotline menu failed` or `hotline audio failed` without sharing credentials. Disable it immediately with `HOTLINE_ENABLED=false` if the test is unsuccessful.
 
 The web Home page requests `/api/home?summary=1` first, then `/api/home/calendar` for date-aware Featured Shiurim and this week's Parsha. Calendar results refresh automatically once a minute. This uses the same cached recursive Drive metadata as the other library routes. Date-based Featured entries parse dates from recording titles/friendly titles and include only today or the preceding four calendar dates; explicit Admin selections are also retained and IDs are deduplicated. The Parsha shelf is selected from the current Shabbat reading for `HEBCAL_LOCATION`, excludes holiday readings, and is restricted to the configured `settings.weeklyParshaCategoryId` subtree (falling back to a category named `Shmuzin`). Recordings match explicit parsha metadata first and then title tokens in common transliterations or Hebrew.
 

@@ -4,14 +4,16 @@ const {
   controlForDigit,
   decodeToken,
   encodeToken,
+  exactWebhookUrl,
   isHotlineEnabled,
   menuPrompt,
   normalizeCatalog,
   playbackPrompt,
   selectionForDigit,
   selectionPrompt,
-  verifyTwilioSignature,
+  verifySignalWireSignature,
 } = require('./hotline');
+const { RestClient } = require('@signalwire/compatibility-api');
 
 const secret = 'test-secret';
 const recordings = [
@@ -21,9 +23,17 @@ const recordings = [
 ];
 
 function run() {
-  assert.equal(isHotlineEnabled({ HOTLINE_ENABLED: 'false', TWILIO_AUTH_TOKEN: 'token', HOTLINE_PUBLIC_BASE_URL: 'https://example.com' }), false);
-  assert.equal(isHotlineEnabled({ HOTLINE_ENABLED: 'true', TWILIO_AUTH_TOKEN: 'token', HOTLINE_PUBLIC_BASE_URL: 'https://example.com' }), true);
-  assert.equal(isHotlineEnabled({ HOTLINE_ENABLED: 'true', TWILIO_AUTH_TOKEN: 'token', HOTLINE_PUBLIC_BASE_URL: 'http://example.com' }), false);
+  const enabledEnv = {
+    HOTLINE_ENABLED: 'true',
+    SIGNALWIRE_SIGNING_KEY: secret,
+    HOTLINE_PUBLIC_BASE_URL: 'https://example.com',
+    SIGNALWIRE_VOICE_WEBHOOK_URL: 'https://example.com/api/hotline/voice',
+    SIGNALWIRE_GATHER_WEBHOOK_URL: 'https://example.com/api/hotline/gather',
+  };
+  assert.equal(isHotlineEnabled({ ...enabledEnv, HOTLINE_ENABLED: 'false' }), false);
+  assert.equal(isHotlineEnabled(enabledEnv), true);
+  assert.equal(isHotlineEnabled({ ...enabledEnv, SIGNALWIRE_SIGNING_KEY: '' }), false);
+  assert.equal(isHotlineEnabled({ ...enabledEnv, SIGNALWIRE_VOICE_WEBHOOK_URL: 'http://example.com/api/hotline/voice' }), false);
 
   const token = encodeToken({ id: 'drive-1' }, secret, 1_000_000);
   assert.deepEqual(decodeToken(token, secret, 1_000_001), { id: 'drive-1', exp: 1_900 });
@@ -53,9 +63,13 @@ function run() {
   const url = 'https://example.com/api/hotline/voice';
   const params = { CallSid: 'CA123', Digits: '1' };
   const crypto = require('node:crypto');
-  const signature = crypto.createHmac('sha1', secret).update(`${url}CallSidCA123Digits1`).digest('base64');
-  assert.equal(verifyTwilioSignature({ signature, authToken: secret, url, params }), true);
-  assert.equal(verifyTwilioSignature({ signature: 'bad', authToken: secret, url, params }), false);
+  const signatureData = Object.keys(params).sort().reduce((result, key) => `${result}${key}${params[key]}`, url);
+  const signature = crypto.createHmac('sha1', secret).update(signatureData).digest('base64');
+  assert.equal(verifySignalWireSignature({ signature, signingKey: secret, url, params }), true);
+  assert.equal(verifySignalWireSignature({ signature: 'bad', signingKey: secret, url, params }), false);
+  assert.equal(verifySignalWireSignature({ signature: undefined, signingKey: secret, url, params }), false);
+  assert.equal(exactWebhookUrl('https://example.com/api/hotline/gather', '/api/hotline/gather?state=abc'), 'https://example.com/api/hotline/gather?state=abc');
+  assert.equal(exactWebhookUrl('https://example.com/api/hotline/gather', '/api/hotline/voice?state=abc'), null);
 
   assert.match(audioTokenFor(recordings[0], secret), /^ey/);
   assert.deepEqual(decodeToken(audioTokenFor(recordings[2], secret), secret).kind, 'external');

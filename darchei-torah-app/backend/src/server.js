@@ -16,7 +16,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, controlForDigit, decodeToken, encodeToken, gather, isHotlineEnabled, menuPrompt, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifyTwilioSignature, twiml, say } = require('./hotline');
+const { audioTokenFor, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -996,21 +996,34 @@ let hotlineCatalogPromise = null;
 function hotlineBaseUrl() {
   return String(process.env.HOTLINE_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
 }
+function hotlineWebhookUrl(kind, req) {
+  const configured = kind === 'voice'
+    ? process.env.SIGNALWIRE_VOICE_WEBHOOK_URL
+    : process.env.SIGNALWIRE_GATHER_WEBHOOK_URL;
+  if (!configured) return null;
+  return exactWebhookUrl(configured, req.originalUrl);
+}
 function hotlineSecret() {
-  return String(process.env.HOTLINE_STATE_SECRET || process.env.TWILIO_AUTH_TOKEN || '').trim();
+  return String(process.env.HOTLINE_STATE_SECRET || process.env.SIGNALWIRE_SIGNING_KEY || '').trim();
 }
 function hotlineUrl(pathname, state) {
-  const url = `${hotlineBaseUrl()}${pathname}`;
+  const configured = pathname.endsWith('/voice')
+    ? process.env.SIGNALWIRE_VOICE_WEBHOOK_URL
+    : process.env.SIGNALWIRE_GATHER_WEBHOOK_URL;
+  const url = String(configured || `${hotlineBaseUrl()}${pathname}`).replace(/\/+$/, '');
   if (!state) return url;
   const token = encodeToken(state, hotlineSecret());
   return `${url}?state=${encodeURIComponent(token)}`;
 }
 function hotlineRequestIsValid(req) {
+  const kind = req.path === '/voice' ? 'voice' : 'gather';
+  const url = hotlineWebhookUrl(kind, req);
   return isHotlineEnabled()
-    && verifyTwilioSignature({
-      signature: req.get('x-twilio-signature'),
-      authToken: process.env.TWILIO_AUTH_TOKEN,
-      url: `${hotlineBaseUrl()}${req.originalUrl}`,
+    && Boolean(url)
+    && verifySignalWireSignature({
+      signature: req.get('x-signalwire-signature') || req.get('x-twilio-signature'),
+      signingKey: process.env.SIGNALWIRE_SIGNING_KEY,
+      url,
       params: req.body || {},
     });
 }
