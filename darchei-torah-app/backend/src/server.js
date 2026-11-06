@@ -3,6 +3,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const express = require('express');
 const multer = require('multer');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
@@ -15,6 +16,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
+const { audioTokenFor, controlForDigit, decodeToken, encodeToken, gather, isHotlineEnabled, menuPrompt, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifyTwilioSignature, twiml, say } = require('./hotline');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -986,7 +988,173 @@ async function buildHomeSummary() {
 }
 
 app.use(express.json({ limit: '32kb' }));
+app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
+
+let hotlineCatalogCache = null;
+let hotlineCatalogPromise = null;
+function hotlineBaseUrl() {
+  return String(process.env.HOTLINE_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+}
+function hotlineSecret() {
+  return String(process.env.HOTLINE_STATE_SECRET || process.env.TWILIO_AUTH_TOKEN || '').trim();
+}
+function hotlineUrl(pathname, state) {
+  const url = `${hotlineBaseUrl()}${pathname}`;
+  if (!state) return url;
+  const token = encodeToken(state, hotlineSecret());
+  return `${url}?state=${encodeURIComponent(token)}`;
+}
+function hotlineRequestIsValid(req) {
+  return isHotlineEnabled()
+    && verifyTwilioSignature({
+      signature: req.get('x-twilio-signature'),
+      authToken: process.env.TWILIO_AUTH_TOKEN,
+      url: `${hotlineBaseUrl()}${req.originalUrl}`,
+      params: req.body || {},
+    });
+}
+async function getHotlineCatalog() {
+  if (hotlineCatalogCache && hotlineCatalogCache.expiresAt > Date.now()) return hotlineCatalogCache.value;
+  if (hotlineCatalogPromise) return hotlineCatalogPromise;
+  hotlineCatalogPromise = Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings().catch((error) => {
+    console.error('hotline TorahAnytime catalog unavailable', safeErrorCode(error));
+    return [];
+  })]).then(([content, covers, discovery, externalRecordings]) => {
+    const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
+    const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings);
+    const value = normalizeCatalog({
+      recordings: home.recordings,
+      featured: home.featuredShiurim,
+      parsha: home.thisWeekParshaRecordings,
+    });
+    hotlineCatalogCache = { value, expiresAt: Date.now() + 30_000 };
+    return value;
+  }).finally(() => { hotlineCatalogPromise = null; });
+  return hotlineCatalogPromise;
+}
+function hotlineRecordingMap(catalog) {
+  return new Map([
+    ...catalog.latest,
+    ...catalog.featured,
+    ...catalog.parsha,
+    ...catalog.pfeifer,
+    ...catalog.rabbis.flatMap((rabbi) => rabbi.recordings),
+  ].map((recording) => [String(recording.id), recording]));
+}
+function hotlineStateRecordings(catalog, state) {
+  const all = hotlineRecordingMap(catalog);
+  return (state?.ids || []).map((id) => all.get(String(id))).filter(Boolean);
+}
+function hotlineResponse(res, body) {
+  res.type('text/xml').set('Cache-Control', 'no-store').send(body);
+}
+function hotlineUnavailable(res) {
+  return res.status(404).type('text/plain').send('Hotline is not configured');
+}
+function hotlineForbidden(res) {
+  return res.status(403).type('text/plain').send('Forbidden');
+}
+app.post('/api/hotline/voice', async (req, res) => {
+  if (!isHotlineEnabled()) return hotlineUnavailable(res);
+  if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
+  hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+});
+app.post('/api/hotline/gather', async (req, res) => {
+  if (!isHotlineEnabled()) return hotlineUnavailable(res);
+  if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
+  try {
+    const catalog = await getHotlineCatalog();
+    const digit = String(req.body?.Digits || '').trim();
+    const encodedState = String(req.query?.state || '').trim();
+    const state = encodedState ? decodeToken(encodedState, hotlineSecret()) : null;
+    if (encodedState && !state) return hotlineResponse(res, twiml([say('This menu has expired. Goodbye.')]));
+    if (!state) {
+      if (digit === '9' || digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+      const sections = { '1': ['Latest shiurim', catalog.latest], '3': ["This week's Parsha", catalog.parsha], '4': ['Featured shiurim', catalog.featured], '5': ['Rabbi Pfeifer', catalog.pfeifer] };
+      if (digit === '2') {
+        const stateToken = { mode: 'rabbis', ids: catalog.rabbis.map((rabbi) => rabbi.id) };
+        return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
+      }
+      const section = sections[digit];
+      if (!section || !section[1].length) return hotlineResponse(res, twiml([say('That selection is unavailable. Press 9 to repeat the menu.'), gather(hotlineUrl('/api/hotline/gather'), say('Enter a menu choice.'))]));
+      const stateToken = { mode: 'recordings', ids: section[1].map((recording) => recording.id) };
+      return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(section[1], `${section[0]}.`))]));
+    }
+    if (digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+    if (state.mode === 'rabbis') {
+      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
+      const rabbi = selectionForDigit(catalog.rabbis, digit);
+      if (!rabbi) return hotlineResponse(res, twiml([say('Invalid Rabbi selection.'), redirect(hotlineUrl('/api/hotline/gather'))]));
+      const nextState = { mode: 'recordings', ids: rabbi.recordings.map((recording) => recording.id) };
+      return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', nextState), selectionPrompt(rabbi.recordings, `${rabbi.name}.`))]));
+    }
+    if (state.mode === 'recordings') {
+      const recordings = hotlineStateRecordings(catalog, state);
+      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(recordings, 'Please choose a shiur.'))]));
+      const selected = selectionForDigit(recordings, digit);
+      if (!selected) return hotlineResponse(res, twiml([say('Invalid shiur selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
+      const nextState = { mode: 'playback', ids: recordings.map((recording) => recording.id), index: recordings.indexOf(selected) };
+      const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(selected, hotlineSecret()))}`;
+      return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', nextState), selected, audioUrl));
+    }
+    if (state.mode === 'playback') {
+      const recordings = hotlineStateRecordings(catalog, state);
+      const currentIndex = Math.max(0, Math.min(Number(state.index) || 0, recordings.length - 1));
+      if (digit === '9') {
+        const recording = recordings[currentIndex];
+        if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+        const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(recording, hotlineSecret()))}`;
+        return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }), recording, audioUrl));
+      }
+      const control = controlForDigit(digit);
+      if (control === 'menu') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+      if (control === 'next' || control === 'previous') {
+        const nextIndex = currentIndex + (control === 'next' ? 1 : -1);
+        if (nextIndex < 0 || nextIndex >= recordings.length) return hotlineResponse(res, twiml([say(`There is no ${control === 'next' ? 'next' : 'previous'} shiur.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
+        state.index = nextIndex;
+      } else if (control === 'rewind' || control === 'forward' || control === 'pause') {
+        return hotlineResponse(res, twiml([say(`${control === 'pause' ? 'Pause and resume' : control === 'rewind' ? 'Rewind' : 'Forward'} is not available during telephone playback. Press 1 to replay or 4 for the menu.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
+      }
+      const recording = recordings[state.index];
+      if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+      const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(recording, hotlineSecret()))}`;
+      return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', { ...state, index: Number(state.index) || 0 }), recording, audioUrl));
+    }
+    return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+  } catch (error) {
+    console.error('hotline menu failed', safeErrorCode(error));
+    hotlineResponse(res, twiml([say('The Shivti library is temporarily unavailable. Please try again later.')]));
+  }
+});
+app.get('/api/hotline/audio/:token', async (req, res) => {
+  if (!isHotlineEnabled()) return hotlineUnavailable(res);
+  const token = decodeToken(req.params.token, hotlineSecret());
+  if (!token) return res.status(404).type('text/plain').send('Audio link expired');
+  try {
+    if (token.kind === 'external') {
+      const response = await fetch(String(token.url));
+      if (!response.ok || !response.body) return res.status(404).end();
+      res.status(response.status).set({ 'Cache-Control': 'no-store', 'Content-Type': response.headers.get('content-type') || 'audio/mpeg' });
+      if (response.headers.get('content-length')) res.set('Content-Length', response.headers.get('content-length'));
+      return Readable.fromWeb(response.body).pipe(res);
+    }
+    if (token.kind !== 'drive' || !validId(token.id)) return res.status(404).end();
+    const drive = await getDrive();
+    const metadata = await getRecordingMetadata(drive, token.id);
+    const contentType = audioContentType(metadata);
+    if (!contentType) return res.status(404).end();
+    const range = req.get('range');
+    const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: range } : undefined });
+    res.status(response.status === 206 ? 206 : 200).set({ 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Type': contentType });
+    if (response.headers['content-length']) res.set('Content-Length', String(response.headers['content-length']));
+    if (response.headers['content-range']) res.set('Content-Range', String(response.headers['content-range']));
+    return response.data.pipe(res);
+  } catch (error) {
+    console.error('hotline audio failed', driveErrorDetails(error));
+    return res.status(404).end();
+  }
+});
 app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
 app.post('/api/analytics/pageview', async (req, res) => {
   const visitorId = String(req.body?.visitorId || '').trim();

@@ -1,0 +1,168 @@
+const crypto = require('node:crypto');
+
+const maxMenuItems = 9;
+const tokenLifetimeSeconds = 15 * 60;
+
+function isHotlineEnabled(env = process.env) {
+  let baseUrl;
+  try {
+    baseUrl = new URL(String(env.HOTLINE_PUBLIC_BASE_URL || '').trim());
+  } catch {
+    return false;
+  }
+  return env.HOTLINE_ENABLED === 'true'
+    && Boolean(String(env.TWILIO_AUTH_TOKEN || '').trim())
+    && (baseUrl.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(baseUrl.hostname));
+}
+
+function xmlEscape(value) {
+  return String(value || '').replace(/[<>&'"]/g, (character) => ({
+    '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;',
+  }[character]));
+}
+
+function twiml(parts) {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${parts.join('')}</Response>`;
+}
+
+function say(text, options = {}) {
+  const voice = options.voice ? ` voice="${xmlEscape(options.voice)}"` : '';
+  return `<Say${voice}>${xmlEscape(text)}</Say>`;
+}
+
+function gather(action, prompt, options = {}) {
+  const digits = options.digits || 1;
+  const timeout = options.timeout || 4;
+  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST">${prompt}</Gather>`;
+}
+
+function redirect(url) {
+  return `<Redirect method="POST">${xmlEscape(url)}</Redirect>`;
+}
+
+function tokenSignature(value, secret) {
+  return crypto.createHmac('sha256', secret).update(value).digest('base64url');
+}
+
+function encodeToken(payload, secret, now = Date.now()) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(now / 1000) + tokenLifetimeSeconds })).toString('base64url');
+  return `${body}.${tokenSignature(body, secret)}`;
+}
+
+function decodeToken(token, secret, now = Date.now()) {
+  const [body, signature] = String(token || '').split('.');
+  if (!body || !signature || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]+$/.test(signature)) return null;
+  const expected = tokenSignature(body, secret);
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return Number(payload.exp) >= Math.floor(now / 1000) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyTwilioSignature({ signature, authToken, url, params = {} }) {
+  if (!signature || !authToken || !url) return false;
+  const data = Object.keys(params).sort().reduce((result, key) => `${result}${key}${params[key]}`, url);
+  const expected = crypto.createHmac('sha1', authToken).update(data).digest('base64');
+  const left = Buffer.from(String(signature));
+  const right = Buffer.from(expected);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function recordingLabel(recording) {
+  const title = String(recording?.title || recording?.name || '').trim();
+  return title || 'Untitled shiur';
+}
+
+function selectionPrompt(items, intro) {
+  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${recordingLabel(item)}`);
+  return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
+}
+
+function menuPrompt(actionUrl) {
+  return twiml([
+    say('Welcome to Shivti Torah.'),
+    gather(actionUrl, [
+      say('Press 1 for the latest shiurim.'),
+      say('Press 2 to browse by Rabbi.'),
+      say("Press 3 for this week's Parsha."),
+      say('Press 4 for featured shiurim.'),
+      say('Press 5 for Rabbi Pfeifer.'),
+      say('Press 9 to repeat this menu, or 0 for the main menu.'),
+    ].join('')),
+  ]);
+}
+
+function playbackPrompt(actionUrl, recording, audioUrl) {
+  return twiml([
+    say(`Now playing: ${recordingLabel(recording)}.`),
+    `<Play>${xmlEscape(audioUrl)}</Play>`,
+    gather(actionUrl, [
+      say('Press 1 to replay.'),
+      say('Press 2 for the next shiur.'),
+      say('Press 3 for the previous shiur.'),
+      say('Press 4 to return to the menu.'),
+      say('Press 5 to pause or resume where supported.'),
+      say('Press 6 to rewind 30 seconds where supported.'),
+      say('Press 7 to forward 30 seconds where supported.'),
+    ].join('')),
+  ]);
+}
+
+function normalizeCatalog(catalog) {
+  const recordings = Array.isArray(catalog?.recordings) ? catalog.recordings.filter((recording) => recording?.id && recording?.streamUrl) : [];
+  return {
+    latest: recordings.slice(0, maxMenuItems),
+    featured: (catalog?.featured || recordings.filter((recording) => recording.featured)).slice(0, maxMenuItems),
+    parsha: (catalog?.parsha || []).slice(0, maxMenuItems),
+    pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
+    rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id).slice(0, maxMenuItems) })).filter((rabbi) => rabbi.recordings.length),
+  };
+}
+
+function selectionForDigit(items, digit) {
+  const index = Number(digit) - 1;
+  return Number.isInteger(index) && index >= 0 && index < items.length ? items[index] : null;
+}
+
+function controlForDigit(digit) {
+  return ({
+    '1': 'replay',
+    '2': 'next',
+    '3': 'previous',
+    '4': 'menu',
+    '5': 'pause',
+    '6': 'rewind',
+    '7': 'forward',
+  })[String(digit)] || null;
+}
+
+function audioTokenFor(recording, secret) {
+  if (recording.source === 'torahanytime' && /^https?:\/\//i.test(String(recording.streamUrl))) {
+    return encodeToken({ kind: 'external', url: recording.streamUrl }, secret);
+  }
+  return encodeToken({ kind: 'drive', id: recording.id }, secret);
+}
+
+module.exports = {
+  audioTokenFor,
+  controlForDigit,
+  decodeToken,
+  encodeToken,
+  gather,
+  isHotlineEnabled,
+  maxMenuItems,
+  menuPrompt,
+  normalizeCatalog,
+  playbackPrompt,
+  recordingLabel,
+  redirect,
+  selectionForDigit,
+  selectionPrompt,
+  say,
+  twiml,
+  verifyTwilioSignature,
+  xmlEscape,
+};

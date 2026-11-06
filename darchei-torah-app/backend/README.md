@@ -20,6 +20,26 @@ Never expose server variables through `EXPO_PUBLIC_*` variables. With GitHub con
 
 When a Drive-backed public route fails, the server writes a structured `[drive-error]` entry to its logs. It includes only the route operation, HTTP status, Google API code, permission reason, and sanitized message; credentials, tokens, private keys, and passwords are redacted. Use the `operation`, `status`, `code`, `reason`, and `message` fields from that entry to diagnose the Render configuration. Do not copy or share the service-account JSON or any token from Render.
 
+## Shivti Torah telephone hotline
+
+The optional Twilio Programmable Voice hotline is disabled unless `HOTLINE_ENABLED=true`, `TWILIO_AUTH_TOKEN`, and `HOTLINE_PUBLIC_BASE_URL` are all set. It uses the existing Drive discovery, homepage selections, and TorahAnytime Rabbi Pfeifer recordings; it does not copy audio or store call state in a database.
+
+Set these Render environment variables on the existing Darchei backend service:
+
+- `HOTLINE_ENABLED=true` only after testing
+- `TWILIO_AUTH_TOKEN`: the Twilio Auth Token, server-side only
+- `HOTLINE_PUBLIC_BASE_URL`: the exact HTTPS origin Twilio can reach, for example `https://darchei-torah.onrender.com`
+- `HOTLINE_STATE_SECRET`: optional separate random secret; if omitted, the Twilio Auth Token signs short-lived menu/audio state
+- `HOTLINE_TWILIO_NUMBER`: optional documentation value for the configured local US number
+
+In Twilio Console, set the existing number's **Voice configuration** to **A call comes in → Webhook → POST**:
+
+`https://darchei-torah.onrender.com/api/hotline/voice`
+
+Do not buy another number or put the Auth Token in the Expo app. Twilio webhook signatures are checked before menu processing. Drive audio is served through a short-lived signed hotline URL, and the hotline proxies authorized TorahAnytime audio without exposing Drive credentials. The hotline is stateless and supports multiple callers. Replay, next, previous, and return-to-menu are implemented; Twilio's basic `<Play>` verb cannot seek or pause an already-playing file, so those controls announce that limitation rather than pretending they work.
+
+Before enabling publicly, send a test call with the variable unset (it should receive a 404), then configure the variables, redeploy, enable the hotline, and call the number. Check Render logs for `hotline menu failed` or `hotline audio failed` without sharing credentials. Disable it immediately with `HOTLINE_ENABLED=false` if the test is unsuccessful.
+
 The web Home page requests `/api/home?summary=1` first, then `/api/home/calendar` for date-aware Featured Shiurim and this week's Parsha. Calendar results refresh automatically once a minute. This uses the same cached recursive Drive metadata as the other library routes. Date-based Featured entries parse dates from recording titles/friendly titles and include only today or the preceding four calendar dates; explicit Admin selections are also retained and IDs are deduplicated. The Parsha shelf is selected from the current Shabbat reading for `HEBCAL_LOCATION`, excludes holiday readings, and is restricted to the configured `settings.weeklyParshaCategoryId` subtree (falling back to a category named `Shmuzin`). Recordings match explicit parsha metadata first and then title tokens in common transliterations or Hebrew.
 
 Categories are stored as a backward-compatible flat array with optional `parentId` links, enabling arbitrarily nested application-level folders without touching Google Drive. `folderIds` may reference any Drive folder under the recordings root; Admin browses those folders lazily through `/api/admin/drive/folders`, and recursive discovery applies assignments to descendants without sibling leakage. Per-category `calendarDate`, `calendarTime`, and `timeZone` values are independent. Category pages filter their own assigned recordings by duration with a ±1-minute tolerance. Existing category records need no data migration: absent schedule values remain unset and use `RECORDING_TIME_ZONE` as the time-zone default. No prior shared category date/time setting exists in the current source, so there is no legacy global value to migrate.
