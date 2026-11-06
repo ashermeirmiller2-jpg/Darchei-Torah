@@ -41,6 +41,28 @@ Set the gather callback base to `https://darchei-torah.onrender.com/api/hotline/
 
 Before enabling publicly, send a test request with the variables unset (it should receive a 404), then configure the variables, redeploy, enable the hotline, and call the number. Check Render logs for `hotline menu failed` or `hotline audio failed` without sharing credentials. Disable it immediately with `HOTLINE_ENABLED=false` if the test is unsuccessful.
 
+### Connect a SignalWire number
+
+The repository includes a local setup helper for creating and assigning a Fabric cXML Webhook. It uses SignalWire's documented Basic authentication (`Project ID` as the username and `API token` as the password), prompts for missing credentials with the API token hidden, reuses an existing matching webhook, creates one only when needed, and verifies both operations before and after assignment. It never creates or purchases a phone number and never changes Render settings.
+
+Run it from this backend directory with credentials supplied only to the local shell:
+
+```bash
+export SIGNALWIRE_SPACE_URL='https://shivti.signalwire.com'
+export SIGNALWIRE_PHONE_NUMBER='+12097744884'
+npm run signalwire:setup
+```
+
+The script prompts for `SIGNALWIRE_PROJECT_ID` and hides `SIGNALWIRE_API_TOKEN` when they are not already set in the local shell. It then prompts before creating a new webhook (an existing matching webhook is reused) and again before assigning the existing number. For a non-interactive run, provide the variables through a local secret manager and add `-- --yes`. Do not put these variables in `.env`, GitHub, Render, shell history, or chat; use a local secret manager or an environment injected by your terminal. The script prints only resource IDs and non-secret configuration.
+
+The API calls are:
+
+1. `POST /api/fabric/resources/cxml_webhooks` with the Render voice URL, `POST`, and `calling`.
+2. `POST /api/fabric/resources/{resource_id}/phone_routes` with the existing phone number ID and `handler: calling`.
+3. Verification through the resource and phone-number endpoints.
+
+After the script succeeds, configure the Render hotline variables documented above, leave `HOTLINE_ENABLED=false` while checking signature verification, then enable it only after an actual incoming call succeeds. The script does not perform or claim a phone-call test.
+
 The web Home page requests `/api/home?summary=1` first, then `/api/home/calendar` for date-aware Featured Shiurim and this week's Parsha. Calendar results refresh automatically once a minute. This uses the same cached recursive Drive metadata as the other library routes. Date-based Featured entries parse dates from recording titles/friendly titles and include only today or the preceding four calendar dates; explicit Admin selections are also retained and IDs are deduplicated. The Parsha shelf is selected from the current Shabbat reading for `HEBCAL_LOCATION`, excludes holiday readings, and is restricted to the configured `settings.weeklyParshaCategoryId` subtree (falling back to a category named `Shmuzin`). Recordings match explicit parsha metadata first and then title tokens in common transliterations or Hebrew.
 
 Categories are stored as a backward-compatible flat array with optional `parentId` links, enabling arbitrarily nested application-level folders without touching Google Drive. `folderIds` may reference any Drive folder under the recordings root; Admin browses those folders lazily through `/api/admin/drive/folders`, and recursive discovery applies assignments to descendants without sibling leakage. Per-category `calendarDate`, `calendarTime`, and `timeZone` values are independent. Category pages filter their own assigned recordings by duration with a ±1-minute tolerance. Existing category records need no data migration: absent schedule values remain unset and use `RECORDING_TIME_ZONE` as the time-zone default. No prior shared category date/time setting exists in the current source, so there is no legacy global value to migrate.
