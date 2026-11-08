@@ -1089,6 +1089,23 @@ async function getHotlineCatalog() {
 function hotlineRecordingMap(catalog) {
   return new Map(catalog.recordings.map((recording) => [String(recording.id), recording]));
 }
+async function getHotlineCatalogForCall() {
+  let timer;
+  try {
+    return await Promise.race([
+      getHotlineCatalog(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Hotline catalog timed out')), 8000);
+      }),
+    ]);
+  } catch (error) {
+    // A previously loaded catalog keeps browsing available during a source outage.
+    if (hotlineCatalogCache?.value) return hotlineCatalogCache.value;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function hotlineStateRecordings(catalog, state) {
   const all = hotlineRecordingMap(catalog);
   return (state?.ids || []).map((id) => all.get(String(id))).filter(Boolean);
@@ -1131,11 +1148,15 @@ app.post('/api/hotline/gather', async (req, res) => {
   if (!isHotlineEnabled()) return hotlineUnavailable(res);
   if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
   try {
-    const catalog = await getHotlineCatalog();
     const digit = String(req.body?.Digits || '').trim();
     const encodedState = String(req.query?.state || '').trim();
     const state = encodedState ? decodeToken(encodedState, hotlineSecret()) : null;
     if (encodedState && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+    // Main-menu recovery must not depend on Google Drive or TorahAnytime responding.
+    if (digit === '0' || (!state && (!digit || digit === '*' || digit === '9'))) {
+      return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+    }
+    const catalog = await getHotlineCatalogForCall();
     // A Gather timeout redirects here without Digits; render the current menu again.
     if (!digit && state?.mode === 'playback') return hotlineResponse(res, hotlineReturnMenuResponse(catalog, state.returnMenu));
     if ((!digit || digit === '*') && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
@@ -1225,7 +1246,10 @@ app.post('/api/hotline/gather', async (req, res) => {
     return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
   } catch (error) {
     console.error('hotline menu failed', safeErrorCode(error));
-    hotlineResponse(res, twiml([say('The Shivti library is temporarily unavailable. Please try again later.')]));
+    hotlineResponse(res, twiml([
+      say('The library is taking longer than expected. Please try your selection again.'),
+      gather(hotlineUrl('/api/hotline/gather'), say('Press 1 for featured shiurim, 2 for Rabbis, 3 for categories, or 4 for this week\'s Parsha.')),
+    ]));
   }
 });
 app.get('/api/hotline/audio/:token', async (req, res) => {

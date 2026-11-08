@@ -161,6 +161,9 @@ async function runNavigation() {
   const mixed = { ...catalog, recordings: [...catalog.recordings, { ...recordings[0], categoryId: 'kiddushin' }] };
   assert.equal(hotline.categoryMenuItems(mixed, 'kiddushin').at(-1).recordingsOnly, true);
   const routes = new Map();
+  let catalogFailure = false;
+  let catalogStall = false;
+  const cache = { value: null };
   const url = (pathname, state) => `https://example.com${pathname}${state ? `?state=${encodeToken(state, secret)}` : ''}`;
   const source = fs.readFileSync(require.resolve('./server'), 'utf8');
   vm.runInNewContext(source.slice(source.indexOf('function hotlineRecordingMap'), source.indexOf("app.get('/api/hotline/audio/:token'")), {
@@ -173,14 +176,30 @@ async function runNavigation() {
     hotlineSecret: () => secret,
     hotlineRequestIsValid: () => true,
     isHotlineEnabled: () => true,
-    getHotlineCatalog: async () => catalog,
+    getHotlineCatalog: async () => {
+      if (catalogFailure) throw new Error('Drive unavailable');
+      if (catalogStall) return new Promise(() => {});
+      return catalog;
+    },
+    hotlineCatalogCache: cache,
+    setTimeout: (callback, delay) => {
+      assert.equal(delay, 8000);
+      return setTimeout(callback, catalogStall ? 0 : delay);
+    },
+    clearTimeout,
     safeErrorCode: (error) => error.message,
   });
-  async function choose(action, digit) {
+  async function choose(action, digit, redirects = 0) {
     const parsed = new URL(action.replace(/&amp;/g, '&'));
     let xml;
     const response = { type() { return this; }, set() { return this; }, send(body) { xml = body; } };
     await routes.get(parsed.pathname)({ body: digit === undefined ? {} : { Digits: digit }, query: Object.fromEntries(parsed.searchParams) }, response);
+    if (!xml.includes('<Gather')) {
+      const redirect = xml.match(/<Redirect method="POST">([^<]+)<\/Redirect>/);
+      assert.ok(redirect, 'Every call response must listen or redirect to a menu');
+      assert.ok(redirects < 3, 'Menu recovery must not loop through redirects');
+      return choose(redirect[1], undefined, redirects + 1);
+    }
     assert.match(xml, /<Gather/);
     assert.match(xml, /timeout="15"/);
     assert.match(xml, /<\/Gather><Redirect method="POST">/);
@@ -210,6 +229,26 @@ async function runNavigation() {
   assert.match(await choose(action(root), '8'), /1\. Kiddushin/);
   const expired = url('/api/hotline/gather', { mode: 'categories' }).replace(/state=.*/, `state=${encodeToken({ mode: 'categories' }, secret, 0)}`);
   assert.match(await choose(expired, '1'), /Welcome to Shivti Torah/);
+  // Every invalid input and repeated timeout must retain a listening menu.
+  for (const xml of [main, root, children, list, rabbis, playing]) {
+    for (const digit of ['#', '5', '0', '9', undefined]) {
+      await choose(action(xml), digit);
+    }
+  }
+  let waiting = children;
+  for (let count = 0; count < 25; count += 1) waiting = await choose(action(waiting));
+  catalogFailure = true;
+  assert.match(await choose(action(main), '3'), /try your selection again/);
+  assert.match(await choose(action(main), '0'), /Welcome to Shivti Torah/);
+  assert.match(await choose(action(main)), /Welcome to Shivti Torah/);
+  cache.value = catalog;
+  assert.match(await choose(action(main), '3'), /1\. Kiddushin/);
+  cache.value = null;
+  catalogFailure = false;
+  catalogStall = true;
+  assert.match(await choose(action(main), '3'), /try your selection again/);
+  catalogStall = false;
+  assert.match(await choose(action(main), '3'), /1\. Kiddushin/);
   console.log('hotline timeout recovery and nested category navigation tests passed');
 }
 runNavigation().catch((error) => { console.error(error); process.exitCode = 1; });
