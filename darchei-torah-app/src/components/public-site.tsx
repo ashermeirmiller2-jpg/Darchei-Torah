@@ -10,6 +10,7 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { buildListeningSession } from '@/lib/listening-session';
+import { groupParshaRecordings } from '@/lib/parsha-groups';
 
 const Link: any = RouterLink;
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
@@ -191,7 +192,7 @@ export function LibraryLoadingState() {
   );
 }
 
-function RecordingCard({ recording }: { recording: Recording }) {
+function RecordingCard({ recording, compact = false }: { recording: Recording; compact?: boolean }) {
   const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
   const active = activeRecording?.id === recording.id;
   const title = normalizeRecordingTitle(recording.title);
@@ -208,21 +209,21 @@ function RecordingCard({ recording }: { recording: Recording }) {
   };
 
   return (
-    <View style={styles.recordingCard}>
-      <Link href={`/recordings/${recording.id}` as never} asChild>
+    <View style={[styles.recordingCard, compact && styles.recordingCardCompact]}>
+      {!compact && <Link href={`/recordings/${recording.id}` as never} asChild>
         <Pressable>
           <Cover recording={recording} />
         </Pressable>
-      </Link>
+      </Link>}
 
-      <View style={styles.cardBody}>
+      <View style={[styles.cardBody, compact && styles.cardBodyCompact]}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Link href={`/recordings/${recording.id}` as never} asChild>
           <Pressable accessibilityRole="link">
             <Text style={styles.cardTitle}>{title}</Text>
           </Pressable>
         </Link>
-        <Text numberOfLines={1} style={styles.cardMeta}>{recording.rabbiName || 'Shivti'}{recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text>
+        <Text numberOfLines={1} style={styles.cardMeta}>{compact ? (recording.durationSeconds ? formatDuration(recording.durationSeconds) : '') : `${recording.rabbiName || 'Shivti'}${recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}`}</Text>
         <View style={styles.cardActions}>
           <Pressable
             accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${title || 'recording'}`}
@@ -338,9 +339,47 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   );
 }
 
-function Shelf({ title, recordings, link, prominent = false, subtitle }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean; subtitle?: string }) {
+function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const first = recordings[0];
+  const rabbiName = first.rabbiName || 'this Rabbi';
+  return <View style={styles.parshaStack}>
+    <View pointerEvents="none" style={styles.stackBackLayer} />
+    <View pointerEvents="none" style={styles.stackMiddleLayer} />
+    <View style={styles.stackContent}>
+      <View style={styles.stackHeading}>
+        <Text style={styles.stackRabbiName}>{rabbiName}</Text>
+        <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
+      </View>
+      <Cover recording={first} />
+      <RecordingCard recording={first} compact />
+      {expanded && recordings.slice(1).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${expanded ? 'Collapse' : `Show all ${recordings.length} shiurim by`} ${rabbiName}`}
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+        style={({ pressed }) => [styles.stackToggle, pressed && styles.cardActionPressed]}>
+        <Text style={styles.stackToggleText}>{expanded ? 'Show less' : `View all ${recordings.length} shiurim`}</Text>
+        <Text style={styles.stackToggleIcon}>{expanded ? '−' : '+'}</Text>
+      </Pressable>
+    </View>
+  </View>;
+}
+
+function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRabbi = false }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean; subtitle?: string; groupByRabbi?: boolean }) {
+  const groups = useMemo(() => groupByRabbi ? groupParshaRecordings(recordings) : [], [groupByRabbi, recordings]);
   if (!recordings.length) return null;
-  return <View style={[styles.section, prominent && styles.featuredSection]}><SectionTitle title={title} link={link} />{subtitle && <Text style={styles.sessionHint}>{subtitle}</Text>}<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView></View>;
+  return <View style={[styles.section, prominent && styles.featuredSection]}>
+    <SectionTitle title={title} link={link} />
+    {subtitle && <View style={styles.shelfSubtitleRow}><Text style={styles.shelfSubtitle}>{subtitle}</Text>{groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}</View>}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.shelf, groupByRabbi && styles.parshaShelf]}>
+      {groupByRabbi ? groups.map((group) => group.recordings.length > 1
+        ? <ParshaRabbiStack key={group.key} recordings={group.recordings} />
+        : <RecordingCard key={group.key} recording={group.recordings[0]} />)
+        : recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
+    </ScrollView>
+  </View>;
 }
 
 function useCountdownLabel(countdownAt?: string | null) {
@@ -500,6 +539,33 @@ function PublicFolderView({ folderId }: { folderId: string }) {
 
 const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: '#1d4ea8', fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: '#2d6cdf', fontSize: 22, fontWeight: '800' }, folderName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: '#6a7e9b', fontSize: 12, marginTop: 6 } });
 
+export function PublicBrowse() {
+  const [query, setQuery] = useState('');
+  const { width } = useWindowDimensions();
+  const destinations = [
+    { title: 'Rabbis', href: '/rabbis', description: 'Learn from familiar voices and discover a new teacher.' },
+    { title: 'Categories', href: '/categories', description: 'Find your next shiur by subject and subcategory.' },
+    { title: 'Collections', href: '/collections', description: 'Explore curated paths through the Torah library.' },
+    { title: 'Your Library', href: '/favorites', description: 'Return to the shiurim and playlists you have saved.' },
+    { title: 'Privacy Policy', href: '/privacy', description: 'Read how Shivti handles listening and app data.' },
+  ];
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
+    <View style={[styles.shell, width < 600 && styles.shellMobile]}>
+      <PublicHeader query={query} setQuery={setQuery} />
+      <Text style={styles.pageEyebrow}>THE SHIVTI LIBRARY</Text>
+      <Text style={styles.pageTitle}>Find your next shiur</Text>
+      <Text style={styles.pageDescription}>Browse shiurim by Rabbi, topic, or collection, and return to your saved favorites.</Text>
+      <View style={styles.browseGrid}>{destinations.map((item) => <Link key={item.href} href={item.href as never} asChild>
+        <Pressable style={({ pressed }) => [styles.browseCard, pressed && styles.cardActionPressed]}>
+          <Text style={styles.categoryName}>{item.title}</Text>
+          <Text style={styles.browseDescription}>{item.description}</Text>
+          <Text style={styles.browseArrow}>Explore →</Text>
+        </Pressable>
+      </Link>)}</View>
+    </View>
+  </ScrollView>;
+}
+
 export function PublicHome() {
   const [payload, setPayload] = useState<HomePayload | null>(null);
   const [query, setQuery] = useState('');
@@ -541,7 +607,7 @@ export function PublicHome() {
     {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       <ContentCarousel items={payload?.carousel || []} />
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
-      {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} />}
+      {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       {/* MIDDLE: Rabbis, then Time Frame */}
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
@@ -659,10 +725,10 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: '#f4f8ff', flex: 1 },
+  page: { backgroundColor: '#f5f8fc', flex: 1 },
   homePage: { backgroundColor: 'transparent' },
   homeBackdrop: { backgroundColor: '#edf4fb', flex: 1 },
-  homeBackdropBase: { ...StyleSheet.absoluteFill, backgroundColor: '#edf4fb' },
+  homeBackdropBase: { ...StyleSheet.absoluteFill, backgroundColor: '#f5f8fc' },
   homeBackdropDark: { ...StyleSheet.absoluteFill, backgroundColor: '#102d58' },
   pageContent: { paddingBottom: 100 },
   shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
@@ -740,7 +806,7 @@ const styles = StyleSheet.create({
   logo: { color: '#142950', fontSize: 22, fontWeight: '800', letterSpacing: 0.2 },
   tagline: { color: '#7d8ca3', fontSize: 11, marginTop: 2 },
   nav: { alignItems: 'center', flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginHorizontal: 8 },
-  navItem: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  navItem: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9 },
   navItemActive: { backgroundColor: '#eaf3ff' },
   navText: { color: '#415678', fontSize: 13, fontWeight: '600' },
   navTextActive: { color: '#1d4ea8', fontWeight: '700' },
@@ -774,7 +840,7 @@ const styles = StyleSheet.create({
   featuredPlay: { alignSelf: 'flex-start', backgroundColor: '#142950', borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   featuredPlayText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: '#dfeaf7', borderRadius: 14, height: 154, overflow: 'hidden', width: 154 },
+  cover: { backgroundColor: '#e8eff8', height: 168, overflow: 'hidden', width: '100%' },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
   coverImage: { ...StyleSheet.absoluteFill },
@@ -793,30 +859,46 @@ const styles = StyleSheet.create({
   heroAction: { marginTop: 20 },
   section: { marginTop: 42 },
   featuredSection: { backgroundColor: '#eaf3ff', borderColor: '#c9dcf6', borderRadius: 22, borderWidth: 1, marginTop: 28, padding: 18 },
-  sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  sectionTitle: { color: '#142950', fontSize: 25, fontWeight: '800' },
+  sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', marginBottom: 16 },
+  sectionTitle: { color: '#142950', fontSize: 24, fontWeight: '700', letterSpacing: -0.5 },
   viewAll: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
-  shelf: { gap: 16, paddingVertical: 6 },
+  shelf: { alignItems: 'flex-start', gap: 20, paddingBottom: 18, paddingTop: 8 },
+  shelfSubtitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
+  shelfSubtitle: { backgroundColor: '#e5edf9', borderRadius: 999, color: '#244c83', fontSize: 12, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 6 },
+  shelfDescription: { color: '#62748e', fontSize: 12 },
+  parshaShelf: { paddingTop: 16 },
+  parshaStack: { paddingTop: 10, width: 252 },
+  stackBackLayer: { backgroundColor: '#dce8f8', borderColor: '#c6d8ef', borderRadius: 18, borderWidth: 1, height: 70, left: 12, position: 'absolute', right: 12, top: 0 },
+  stackMiddleLayer: { backgroundColor: '#edf3fc', borderColor: '#d4e1f2', borderRadius: 18, borderWidth: 1, height: 70, left: 6, position: 'absolute', right: 6, top: 5 },
+  stackContent: { backgroundColor: '#fff', borderColor: '#d4e1f2', borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  stackHeading: { alignItems: 'center', backgroundColor: '#f4f8fe', borderBottomColor: '#e3ebf6', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', padding: 14 },
+  stackRabbiName: { color: '#183c6c', flexShrink: 1, fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  stackCount: { color: '#214f94', fontSize: 11, fontWeight: '700' },
+  recordingCardCompact: { borderColor: '#e7edf5', borderRadius: 0, borderWidth: 0, borderBottomWidth: 1, shadowOpacity: 0, width: '100%' },
+  cardBodyCompact: { minHeight: 0, padding: 16 },
+  stackToggle: { alignItems: 'center', backgroundColor: '#f4f8fe', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 16 },
+  stackToggleText: { color: '#24559a', fontSize: 12, fontWeight: '700' },
+  stackToggleIcon: { color: '#24559a', fontSize: 20 },
   recordingCard: {
     backgroundColor: '#ffffff',
     borderColor: '#dfeaf7',
     borderRadius: 18,
     borderWidth: 1,
     overflow: 'hidden',
-    width: 220,
-    shadowColor: '#b9cfe8',
+    width: 252,
+    shadowColor: '#284b73',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.06,
     shadowRadius: 16,
   },
-  cardBody: { minHeight: 138, padding: 14 },
+  cardBody: { minHeight: 154, padding: 16 },
   cardCategory: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
   cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
   cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
   cardSkipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
-  cardActions: { alignItems: 'center', flexDirection: 'row', gap: 7, marginTop: 10 },
+  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   cardActionButton: { alignItems: 'center', backgroundColor: '#f7f9fc', borderColor: '#d8e2ef', borderRadius: 999, borderWidth: 1, height: 34, justifyContent: 'center', width: 34 },
   cardPlay: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
@@ -837,16 +919,20 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 12,
   },
-  rabbiPhoto: { backgroundColor: '#dfeaf7', height: 142, width: '100%' },
+  rabbiPhoto: { backgroundColor: '#e8eff8', borderRadius: 12, height: 142, width: '100%' },
   rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
   rabbiInitials: { color: '#2d6cdf', fontSize: 38, fontWeight: '800' },
   rabbiName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 11 },
   rabbiDescription: { color: '#6a7e9b', fontSize: 12, lineHeight: 17, marginTop: 4 },
   rabbiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
+  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, marginTop: 32 },
+  browseCard: { backgroundColor: '#fff', borderColor: '#dfe7f1', borderRadius: 20, borderWidth: 1, flexBasis: 260, flexGrow: 1, minHeight: 185, padding: 24 },
+  browseDescription: { color: '#5b6e8d', fontSize: 14, lineHeight: 22, marginTop: 12, maxWidth: 280 },
+  browseArrow: { color: '#2d6cdf', fontSize: 12, fontWeight: '700', marginTop: 24 },
   categoryCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderLeftColor: '#2d6cdf', borderLeftWidth: 3, borderRadius: 16, borderWidth: 1, minHeight: 88, padding: 16, width: 220 },
   categoryName: { color: '#142950', fontSize: 18, fontWeight: '700' },
-  categoryDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 8 },
+  categoryDescription: { color: '#5b6e8d', fontSize: 12, lineHeight: 19, marginTop: 8 },
   recordingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 28 },
   pageEyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7, marginTop: 44 },
   pageTitle: { color: '#142950', fontSize: 42, fontWeight: '800', marginTop: 8 },
