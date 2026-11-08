@@ -2,6 +2,8 @@ import { Image } from 'expo-image';
 import { publicDesign } from '@/constants/public-design';
 
 const paths = {
+  previous: '<path d="M5 5v14m14-14L8 12l11 7Z"/>',
+  next: '<path d="M19 5v14M5 5l11 7-11 7Z"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
@@ -19,3 +21,4 @@ export function PublicIcon({ name, color = publicDesign.colors.accentInk, size =
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${filled ? color : 'none'}" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
   return <Image accessible={false} source={{ uri: `data:image/svg+xml,${encodeURIComponent(svg)}` }} style={{ height: size, width: size }} />;
 }
+

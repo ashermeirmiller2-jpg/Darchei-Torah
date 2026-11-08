@@ -1,3 +1,4 @@
+import '@/global.css';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
@@ -23,3 +24,4 @@ export default function TabLayout() {
     </ThemeProvider>
   );
 }
+

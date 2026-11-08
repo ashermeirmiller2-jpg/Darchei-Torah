@@ -6,9 +6,10 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
-import { getShiurSkipSeconds, PLAYBACK_RATES, useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
+import { PublicIcon } from '@/components/public-icon';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
@@ -61,6 +62,14 @@ export function MiniPlayer() {
   const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [dockHeight, setDockHeight] = useState(164);
+
+  useEffect(() => {
+    if (!expanded || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setExpanded(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [expanded]);
   const [volume, setVolume] = useState(1);
 
   useEffect(() => setHydrated(true), []);
@@ -92,49 +101,51 @@ export function MiniPlayer() {
 
   return (
     <>
-      <View style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
+      <View onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)} testID="listening-dock" style={[styles.container, { paddingBottom: Math.max(10, insets.bottom) }]}>
         <View style={styles.topRow}>
-          <Pressable onPress={openPanel} style={styles.identity}>
+          <Pressable accessibilityRole="button" onPress={openPanel} style={styles.identity}>
             <View style={styles.art}>
               {activeRecording.coverUrl ? <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} /> : <Image source={neutralCover} style={styles.mark} />}
             </View>
             <View style={styles.copy}>
-              <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
+              <Text style={styles.dockEyebrow}>SHIVTI · {status.playing ? 'LISTENING' : 'PAUSED'}</Text>
+              <Text style={styles.title} numberOfLines={1}>{normalizeRecordingTitle(activeRecording.title)}</Text>
               <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
             </View>
           </Pressable>
           <View style={styles.rightControls}>
-            <Pressable accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
-              <Text style={styles.playText}>{status.playing ? 'Ⅱ' : '▶'}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
+              <PublicIcon name={status.playing ? 'pause' : 'play'} color="#fff" size={22} filled={!status.playing} />
             </Pressable>
             {isDesktop && (
-              <Pressable onPress={() => setExpanded((current) => !current)} style={styles.expand}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((current) => !current)} style={styles.expand}>
                 <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
               </Pressable>
             )}
           </View>
         </View>
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
+        <View style={styles.dockTimes}><Text style={styles.dockTime}>{formatTime(status.currentTime)}</Text><Text style={styles.dockTime}>{formatTime(status.duration)}</Text></View>
         <View style={styles.secondaryControls}>
           <View style={styles.seekControls}>
-            {[-30, -15, 15, 30].map((seconds) => <Pressable key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+            {[-30, -15, 15, 30].map((seconds) => <Pressable accessibilityRole="button" key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
           </View>
-          <Pressable accessibilityLabel={`Volume ${Math.round(volume * 100)} percent. Press to change volume.`} onPress={cycleVolume} style={styles.compactVolume}><Text style={styles.compactVolumeIcon}>{volume === 0 ? '🔇' : '🔊'}</Text><Text style={styles.compactVolumeText}>{Math.round(volume * 100)}%</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Volume ${Math.round(volume * 100)} percent. Press to change volume.`} onPress={cycleVolume} style={styles.compactVolume}><Text style={styles.compactVolumeIcon}>{volume === 0 ? '🔇' : '🔊'}</Text><Text style={styles.compactVolumeText}>{Math.round(volume * 100)}%</Text></Pressable>
           <View style={styles.speedOptions}>
             <Text style={styles.compactVolumeLabel}>Speed</Text>
-            {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, styles.compactSpeedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, styles.compactSpeedText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
+            {[1, 1.25, 1.5, 2].map((rate) => <Pressable accessibilityRole="button" key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, styles.compactSpeedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, styles.compactSpeedText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
           </View>
-          {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
+          {canContinue && <Pressable accessibilityRole="button" accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
         </View>
       </View>
 
       {isDesktop && expanded && (
-        <View pointerEvents="box-none" style={styles.panelAnchor}>
-          <ScrollView style={[styles.panel, { maxHeight: Math.max(220, height - 190) }]} contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
+        <View pointerEvents="box-none" style={[styles.panelAnchor, { bottom: dockHeight + 28 }]}>
+          <ScrollView testID="now-playing-panel" style={[styles.panel, { maxHeight: Math.max(220, height - dockHeight - 52) }]} contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
             <View style={styles.panelHeader}>
-              <Text style={styles.panelTitle}>Now Playing</Text>
-              <Pressable onPress={() => setExpanded(false)} style={styles.closeButton}>
-                <Text style={styles.closeText}>Close</Text>
+              <View><Text style={styles.panelEyebrow}>YOUR LISTENING SPACE</Text><Text style={styles.panelTitle}>Now Playing</Text></View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close Now Playing" onPress={() => setExpanded(false)} style={styles.closeButton}>
+                <Text style={styles.closeText}>×</Text>
               </Pressable>
             </View>
 
@@ -153,52 +164,52 @@ export function MiniPlayer() {
             </View>
 
             {showSkipToShiur && (
-              <Pressable accessibilityLabel={`Skip to shiur at ${formatTime(shiurSkipSeconds)}`} onPress={() => { player.seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Skip to shiur at ${formatTime(shiurSkipSeconds)}`} onPress={() => { player.seekTo(shiurSkipSeconds); if (!status.playing) player.play(); }} style={styles.skipButton}>
                 <Text style={styles.skipButtonText}>{`Skip to Shiur · ${formatTime(shiurSkipSeconds)}`}</Text>
               </Pressable>
             )}
 
             <View style={styles.panelControls}>
-              <Pressable onPress={previous} style={styles.controlButton}><Text style={styles.controlButtonText}>⏮</Text></Pressable>
-              <Pressable onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><Text style={styles.primaryControlText}>{status.playing ? '⏸' : '▶'}</Text></Pressable>
-              <Pressable onPress={next} style={styles.controlButton}><Text style={styles.controlButtonText}>⏭</Text></Pressable>
-              <Pressable accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'} onPress={toggleShuffle} style={[styles.controlButton, shuffle && styles.controlButtonActive]}><Text style={styles.controlButtonText}>⇄</Text></Pressable>
-              <Pressable accessibilityLabel={repeatMode === 'off' ? 'Enable repeat' : 'Disable repeat'} onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={[styles.controlButton, repeatMode !== 'off' && styles.controlButtonActive]}><Text style={styles.controlButtonText}>↻</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Previous recording" onPress={previous} style={styles.controlButton}><PublicIcon name="previous" /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.primaryControl}><PublicIcon name={status.playing ? 'pause' : 'play'} color="#fff" size={26} filled={!status.playing} /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Next recording" onPress={next} style={styles.controlButton}><PublicIcon name="next" /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={shuffle ? 'Disable shuffle' : 'Enable shuffle'} onPress={toggleShuffle} style={[styles.controlButton, shuffle && styles.controlButtonActive]}><Text style={styles.controlButtonText}>⇄</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={repeatMode === 'off' ? 'Enable repeat' : 'Disable repeat'} onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={[styles.controlButton, repeatMode !== 'off' && styles.controlButtonActive]}><Text style={styles.controlButtonText}>↻</Text></Pressable>
             </View>
-            {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {formatTime(savedPosition)}</Text></Pressable>}
+            {canContinue && <Pressable accessibilityRole="button" accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue where you left off · {formatTime(savedPosition)}</Text></Pressable>}
             <View style={styles.panelSleep}><Text style={styles.rateLabel}>Sleep</Text><SleepTimerControls compact /></View>
 
             <View style={styles.panelActionGrid}>
-              <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
+              <Pressable accessibilityRole="button" onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
               </Pressable>
-              <Pressable onPress={() => triggerDownload(String(activeRecording.source), normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
+              <Pressable accessibilityRole="button" onPress={() => triggerDownload(String(activeRecording.source), normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>↓ Download</Text>
               </Pressable>
-              <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
+              <Pressable accessibilityRole="button" onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>＋ Queue</Text>
               </Pressable>
             </View>
 
             <View style={styles.rateRow}>
               <Text style={styles.rateLabel}>Speed</Text>
-              <View style={styles.speedOptions}>{[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}</View>
+              <View style={styles.speedOptions}>{[1, 1.25, 1.5, 2].map((rate) => <Pressable accessibilityRole="button" key={rate} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}</View>
             </View>
 
             <View style={styles.queueSectionHeader}>
               <Text style={styles.queueSectionTitle}>Up Next</Text>
-              {queue.length > 1 && <Pressable onPress={clearQueue}><Text style={styles.clearQueueText}>Clear</Text></Pressable>}
+              {queue.length > 1 && <Pressable accessibilityRole="button" onPress={clearQueue}><Text style={styles.clearQueueText}>Clear</Text></Pressable>}
             </View>
 
             {upNext.length ? (
               <ScrollView style={styles.queueList} showsVerticalScrollIndicator={false}>
                 {upNext.map((recording) => (
                   <View key={recording.id} style={styles.queueItem}>
-                    <Pressable onPress={() => play(recording, queue)} style={styles.queueInfo}>
+                    <Pressable accessibilityRole="button" onPress={() => play(recording, queue)} style={styles.queueInfo}>
                       <Text style={styles.queueTitle}>{normalizeRecordingTitle(recording.title)}</Text>
                       <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
                     </Pressable>
-                    <Pressable onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>
                   </View>
                 ))}
               </ScrollView>
@@ -213,41 +224,26 @@ export function MiniPlayer() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: design.colors.navy,
-    borderColor: design.colors.navyRaised,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignSelf: 'center',
-    bottom: 12,
-    alignItems: 'stretch',
-    minHeight: 86,
-    paddingHorizontal: 18,
-    paddingTop: 13,
-    position: 'absolute',
-    maxWidth: 1180,
-    width: '96%',
-    zIndex: 12,
-    shadowColor: design.colors.navy,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.2,
-    shadowRadius: 28,
-  },
+  dockEyebrow: { color: '#b8dcd4', fontSize: 9, fontWeight: '700', letterSpacing: 1.8, marginBottom: 4 },
+  panelEyebrow: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.7 },
+  dockTimes: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 5 },
+  dockTime: { color: design.colors.onNavy, fontSize: 10, fontVariant: ['tabular-nums'] },
+  container: { backgroundColor: '#102b45', borderColor: '#3b5668', borderRadius: 26, borderWidth: 1, alignSelf: 'center', bottom: 16, alignItems: 'stretch', paddingHorizontal: 20, paddingTop: 14, position: 'absolute', maxWidth: 1180, width: '96%', zIndex: 12, shadowColor: '#071c30', shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.28, shadowRadius: 32 },
   topRow: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 46, width: '100%' },
   identity: { alignItems: 'center', flex: 1, flexDirection: 'row' },
-  art: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
+  art: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 14, height: 52, justifyContent: 'center', overflow: 'hidden', width: 52 },
   mark: { height: 30, resizeMode: 'contain', width: 30 },
-  copy: { flex: 1, marginLeft: 10 },
+  copy: { flex: 1, minWidth: 0, marginLeft: 14 },
   title: { color: '#f5f8ff', fontSize: 13, fontWeight: '700' },
   speaker: { color: design.colors.onNavy, fontSize: 11, marginTop: 3 },
   rightControls: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
+  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderColor: '#49b4af', borderWidth: 1, borderRadius: 999, height: 48, justifyContent: 'center', width: 48 },
   playText: { color: design.colors.surface, fontWeight: '800' },
   expand: { backgroundColor: design.colors.navyRaised, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
   expandText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '700' },
-  progress: { backgroundColor: design.colors.navyRaised, bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
+  progress: { backgroundColor: '#345065', borderRadius: 999, height: 6, marginTop: 12, width: '100%' },
   fill: { backgroundColor: design.colors.accent, height: 3 },
-  secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8, paddingTop: 7, width: '100%' },
+  secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 2, paddingTop: 8, width: '100%' },
   seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
   seekControl: { backgroundColor: design.colors.navyRaised, borderColor: design.colors.navyRaised, borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
   seekControlText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '800' },
@@ -256,44 +252,34 @@ const styles = StyleSheet.create({
   compactVolumeText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '800' },
   resumeButton: { alignSelf: 'center', backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
   resumeText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '800' },
-  panelAnchor: { position: 'absolute', right: 24, bottom: 152, zIndex: 20 },
-  panel: {
-    backgroundColor: design.colors.surface,
-    borderColor: design.colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    width: 320,
-    shadowColor: '#6d8fc0',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 18,
-  },
-  panelContent: { padding: 20 },
-  panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  panelTitle: { color: design.colors.ink, fontSize: 18, fontWeight: '800' },
-  closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
-  closeText: { color: design.colors.accent, fontWeight: '700' },
-  panelArtWrap: { alignItems: 'center', marginBottom: 8 },
-  panelArt: { borderRadius: 10, height: 56, width: 56 },
-  panelLogo: { height: 44, resizeMode: 'contain', width: 44 },
-  panelRecordingTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '800', lineHeight: 21, textAlign: 'center' },
-  panelSpeaker: { color: design.colors.muted, fontSize: 10, marginTop: 2, textAlign: 'center' },
-  seekBar: { backgroundColor: design.colors.border, borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
+  panelAnchor: { position: 'absolute', right: 24, bottom: 196, zIndex: 20 },
+  panel: { backgroundColor: '#fcfdfc', borderColor: '#cfddd9', borderRadius: 30, borderWidth: 1, width: 376, shadowColor: '#102b45', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.2, shadowRadius: 40 },
+  panelContent: { padding: 24 },
+  panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 22 },
+  panelTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 27, fontWeight: '400', marginTop: 5 },
+  closeButton: { alignItems: 'center', justifyContent: 'center', backgroundColor: design.colors.tint, borderRadius: 999, width: 44, height: 44 },
+  closeText: { color: design.colors.accentInk, fontSize: 26 },
+  panelArtWrap: { alignItems: 'center', justifyContent: 'center', alignSelf: 'center', backgroundColor: design.colors.tint, borderColor: '#dce9e3', borderWidth: 1, borderRadius: 24, width: 196, height: 196, marginBottom: 22, overflow: 'hidden' },
+  panelArt: { height: '100%', width: '100%' },
+  panelLogo: { height: 148, resizeMode: 'contain', width: 148 },
+  panelRecordingTitle: { color: design.colors.ink, fontSize: 21, fontWeight: '700', lineHeight: 28, letterSpacing: -0.4, textAlign: 'center' },
+  panelSpeaker: { color: design.colors.muted, fontSize: 13, lineHeight: 20, marginTop: 7, textAlign: 'center' },
+  seekBar: { backgroundColor: design.colors.border, borderRadius: 999, height: 8, marginTop: 24, overflow: 'hidden' },
   seekFill: { backgroundColor: design.colors.accent, height: '100%' },
   timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   timeText: { color: design.colors.muted, fontSize: 12 },
   skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
   skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
-  panelControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 7, gap: 7 },
-  controlButton: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
+  panelControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 16, gap: 10 },
+  controlButton: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
   controlButtonText: { color: design.colors.accentInk, fontSize: 18, fontWeight: '700' },
   controlButtonActive: { backgroundColor: design.colors.mint, borderColor: design.colors.accent, borderWidth: 1 },
-  primaryControl: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
+  primaryControl: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 999, height: 64, justifyContent: 'center', width: 64 },
   primaryControlText: { color: design.colors.surface, fontSize: 18, fontWeight: '800' },
-  panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  actionChip: { backgroundColor: design.colors.tint, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
+  panelActionGrid: { flexDirection: 'row', gap: 8, marginTop: 22 },
+  actionChip: { alignItems: 'center', flex: 1, backgroundColor: design.colors.tint, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 13 },
   actionChipText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
-  rateRow: { alignItems: 'stretch', gap: 8, marginTop: 10, width: '100%' },
+  rateRow: { alignItems: 'stretch', gap: 10, marginTop: 20, width: '100%' },
   panelSleep: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8 },
   rateLabel: { color: design.colors.ink, fontSize: 12, fontWeight: '700' },
   rateValue: { color: design.colors.accent, fontSize: 12, fontWeight: '800' },
@@ -314,16 +300,17 @@ const styles = StyleSheet.create({
   rateTrack: { backgroundColor: design.colors.border, borderRadius: 999, height: 16 },
   rateFill: { backgroundColor: design.colors.accent, borderRadius: 999 },
   rateThumb: { backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderWidth: 3 },
-  queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+  queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', borderTopColor: design.colors.border, borderTopWidth: 1, paddingTop: 20, marginTop: 24 },
   queueSectionTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '800' },
   clearQueueText: { color: design.colors.accent, fontSize: 12, fontWeight: '700' },
-  queueList: { maxHeight: 100, marginTop: 8 },
+  queueList: { maxHeight: 180, marginTop: 8 },
   queueItem: { alignItems: 'center', borderBottomColor: design.colors.tint, borderBottomWidth: 1, flexDirection: 'row', paddingVertical: 8 },
   queueInfo: { flex: 1 },
   queueTitle: { color: design.colors.ink, fontSize: 13, fontWeight: '700' },
   queueSpeaker: { color: design.colors.muted, fontSize: 11, marginTop: 2 },
-  queueRemove: { paddingLeft: 8 },
+  queueRemove: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44 },
   queueRemoveText: { color: design.colors.accent, fontSize: 18, fontWeight: '700' },
   emptyText: { color: design.colors.muted, fontSize: 12, marginTop: 12 },
 });
+
 

@@ -43,13 +43,13 @@ export function AnimatedSplashOverlay() {
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
   const [openingChecked, setOpeningChecked] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState<boolean | null>(null);
   const mounted = useRef(true);
   const opacity = useRef(new Animated.Value(1)).current;
   const travel = useRef(new Animated.Value(0)).current;
   const chamber = useRef(new Animated.Value(0)).current;
   const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoScale = useRef(new Animated.Value(1.65)).current;
+  const logoScale = useRef(new Animated.Value(0.92)).current;
   const logoGlow = useRef(new Animated.Value(0)).current;
   const orbit = useRef(new Animated.Value(0)).current;
   const verseOpacity = useRef(new Animated.Value(0)).current;
@@ -75,13 +75,13 @@ export function AnimatedSplashOverlay() {
   };
 
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion);
+    AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => setReducedMotion(true));
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => subscription.remove();
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || reducedMotion === null) return;
     mounted.current = true;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     SplashScreen.hideAsync().finally(() => {
@@ -97,11 +97,11 @@ export function AnimatedSplashOverlay() {
       }
 
       Animated.sequence([
-        Animated.timing(travel, { toValue: 1, duration: 1250, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(travel, { toValue: 1, duration: 950, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.timing(chamber, { toValue: 1, duration: 420, easing: Easing.out(Easing.poly(4)), useNativeDriver: true }),
       ]).start();
       Animated.sequence([
-        Animated.delay(1060),
+        Animated.delay(550),
         Animated.parallel([
           Animated.timing(logoOpacity, { toValue: 1, duration: 580, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
           Animated.spring(logoScale, { toValue: 1, damping: 14, stiffness: 105, mass: 0.8, useNativeDriver: true }),
@@ -109,15 +109,16 @@ export function AnimatedSplashOverlay() {
         ]),
       ]).start();
       Animated.sequence([
-        Animated.delay(2380),
+        Animated.delay(1250),
         Animated.parallel([
           Animated.timing(verseOpacity, { toValue: 1, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
           Animated.timing(verseShift, { toValue: 0, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         ]),
       ]).start();
       Animated.sequence([
-        Animated.delay(3100),
+        Animated.delay(1800),
         Animated.timing(translationOpacity, { toValue: 1, duration: 600, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.delay(1100),
       ]).start(({ finished }) => {
         if (!finished || !mounted.current) return;
         dismiss();
@@ -136,15 +137,20 @@ export function AnimatedSplashOverlay() {
 
   if (!openingChecked || !visible) return null;
   const compact = width < 420;
-  const travelScale = travel.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1.08] });
-  const travelShift = travel.interpolate({ inputRange: [0, 1], outputRange: [100, 0] });
+  const travelScale = travel.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.02] });
+  const travelShift = travel.interpolate({ inputRange: [0, 1], outputRange: [30, 0] });
   const chamberScale = chamber.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
   const orbitRotation = orbit.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   return (
-    <Animated.View accessibilityViewIsModal style={[styles.overlay, { opacity }]}>
+    <Animated.View testID="shivti-opening" accessibilityViewIsModal style={[styles.overlay, { opacity }]}>
       <Animated.View style={[styles.environment, { transform: [{ scale: chamberScale }] }]}>
         <View style={styles.vignette} />
+        <View testID="opening-aurora" style={styles.aurora} />
+        <View testID="opening-gold" style={styles.goldLight} />
+        <View testID="opening-grain" pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {Array.from({ length: 18 }, (_, index) => <Animated.View key={index} style={[styles.particle, { left: `${8 + (index * 29) % 84}%`, top: `${9 + (index * 17) % 80}%`, opacity: logoOpacity, transform: [{ translateY: travel.interpolate({ inputRange: [0, 1], outputRange: [35 + index * 2, 0] }) }] }]} />)}
+        </View>
         <Animated.View style={[styles.corridor, { opacity: travel.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.8] }), transform: [{ perspective: 700 }, { scale: travelScale }, { translateX: travelShift }] }]}>
           {frames.map((frame) => <View key={`${frame.top}-${frame.left}`} style={[styles.frame, { top: frame.top, left: frame.left, width: frame.width, height: frame.height, transform: [{ rotate: frame.rotate }] }]} />)}
         </Animated.View>
@@ -166,7 +172,7 @@ export function AnimatedSplashOverlay() {
           </Animated.View>
           <Animated.View style={{ opacity: verseOpacity, transform: [{ translateY: verseShift }] }}>
             <Text accessibilityRole="text" style={[styles.verse, compact && styles.verseCompact]}>{verse}</Text>
-            <View style={styles.verseSweep} />
+            <View style={styles.verseRule} />
           </Animated.View>
           <Animated.View style={[styles.translationBlock, { opacity: translationOpacity }]}>
             <Text style={[styles.translation, compact && styles.translationCompact]}>{translation}</Text>
@@ -180,15 +186,19 @@ export function AnimatedSplashOverlay() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: '#030b18', elevation: 100, overflow: 'hidden', zIndex: 1000 },
+  aurora: { position: 'absolute', top: '-20%', left: '-15%', width: '80%', height: '90%', borderRadius: 999, backgroundColor: '#0d6c70', opacity: 0.16 },
+  goldLight: { position: 'absolute', bottom: '-45%', right: '-25%', width: '90%', height: '100%', borderRadius: 999, backgroundColor: '#b99354', opacity: 0.07 },
+  particle: { position: 'absolute', width: 3, height: 3, borderRadius: 2, backgroundColor: '#bcaa7e' },
+  verseRule: { alignSelf: 'center', backgroundColor: '#b99354', height: 1, width: 48, marginTop: 20, opacity: 0.7 },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: '#091e30', elevation: 100, overflow: 'hidden', zIndex: 1000 },
   environment: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  vignette: { ...StyleSheet.absoluteFill, backgroundColor: '#071a30', opacity: 0.6 },
+  vignette: { ...StyleSheet.absoluteFill, backgroundColor: '#102b45', opacity: 0.6 },
   corridor: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  frame: { borderColor: '#6d9ed0', borderWidth: 1, opacity: 0.24, position: 'absolute' },
+  frame: { borderColor: '#b99354', borderRadius: 100, borderWidth: 1, opacity: 0.14, position: 'absolute' },
   streak: { height: 1, position: 'absolute' },
   streakCore: { backgroundColor: '#d9edff', height: 1, shadowColor: '#8bc4ff', shadowOpacity: 0.9, shadowRadius: 8, width: '100%' },
-  horizon: { backgroundColor: '#a9d5ff', borderRadius: 260, height: 330, opacity: 0.24, position: 'absolute', width: 330, shadowColor: '#55a9ff', shadowOpacity: 0.8, shadowRadius: 80 },
-  orbit: { borderColor: '#b8ddff', borderRadius: 300, borderWidth: 1, height: 190, position: 'absolute', width: 300 },
+  horizon: { backgroundColor: '#126e71', borderRadius: 260, height: 330, opacity: 0.24, position: 'absolute', width: 330, shadowColor: '#126e71', shadowOpacity: 0.8, shadowRadius: 80 },
+  orbit: { borderColor: '#b99354', borderRadius: 300, borderWidth: 1, height: 190, position: 'absolute', width: 300 },
   orbitBack: { opacity: 0.26 },
   orbitFront: { opacity: 0.5 },
   content: { alignItems: 'center', flex: 1, justifyContent: 'space-between', paddingHorizontal: 24 },
@@ -202,8 +212,9 @@ const styles = StyleSheet.create({
   verseCompact: { fontSize: 25, lineHeight: 44 },
   verseSweep: { backgroundColor: '#d9edff', height: 1, opacity: 0.4, position: 'absolute', right: 0, top: '52%', width: '100%' },
   translationBlock: { alignItems: 'center', marginTop: 25, maxWidth: 560 },
-  translation: { color: '#40e0d0', fontFamily: 'serif', fontSize: 16, lineHeight: 25, textAlign: 'center' },
+  translation: { color: '#c2dcd8', fontFamily: 'serif', fontSize: 16, lineHeight: 25, textAlign: 'center' },
   translationCompact: { fontSize: 14, lineHeight: 21 },
   reference: { color: '#7fa1c5', fontSize: 10, fontWeight: '700', letterSpacing: 2, marginTop: 14 },
   arrival: { color: '#7898bc', fontSize: 9, fontWeight: '700', letterSpacing: 2, textAlign: 'center' },
 });
+
