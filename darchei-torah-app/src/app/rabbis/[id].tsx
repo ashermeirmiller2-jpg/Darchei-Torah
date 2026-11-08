@@ -1,3 +1,4 @@
+import { publicDesign as design } from '@/constants/public-design';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -67,7 +68,7 @@ export default function RabbiProfile() {
     shiurSkipEnabled: recording.shiurSkipEnabled,
   });
 
-  if (loading) return <View style={styles.loading}><ActivityIndicator color="#2d6cdf" /></View>;
+  if (loading) return <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /></View>;
   if (error || !rabbi) return <View style={styles.loading}><Text style={styles.error}>{error || 'Rabbi not found'}</Text></View>;
 
   const childFolders = level?.folders || [];
@@ -85,7 +86,7 @@ export default function RabbiProfile() {
     </>}
     {stack.length > 0 && <Text style={styles.title}>{stack[stack.length - 1].name}</Text>}
 
-    {levelLoading && <View style={styles.loadingInline}><ActivityIndicator color="#2d6cdf" /></View>}
+    {levelLoading && <View style={styles.loadingInline}><ActivityIndicator color={design.colors.accent} /></View>}
     {levelError && <Text style={styles.error}>{levelError}</Text>}
 
     {!levelLoading && !levelError && showFolders && <>
@@ -120,21 +121,22 @@ export default function RabbiProfile() {
 }
 
 const styles = StyleSheet.create({
-  safe: { backgroundColor: '#f4f8ff', flex: 1 }, loading: { alignItems: 'center', backgroundColor: '#f4f8ff', flex: 1, justifyContent: 'center', padding: 24 },
+  safe: { backgroundColor: design.colors.canvas, flex: 1 }, loading: { alignItems: 'center', backgroundColor: design.colors.canvas, flex: 1, justifyContent: 'center', padding: 24 },
   loadingInline: { alignItems: 'center', padding: 24 },
-  container: { padding: 22, paddingBottom: 48 }, back: { color: '#1d4ea8', fontSize: 14, fontWeight: '700', marginBottom: 20 },
-  photo: { alignItems: 'center', alignSelf: 'center', backgroundColor: '#dfeaf7', borderRadius: 100, height: 148, justifyContent: 'center', overflow: 'hidden', width: 148 },
-  initials: { color: '#2d6cdf', fontSize: 42, fontWeight: '800' }, eyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginTop: 22 },
-  title: { color: '#142950', fontSize: 30, fontWeight: '800', marginTop: 8 }, description: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 10 },
-  heading: { color: '#142950', fontSize: 20, fontWeight: '800', marginTop: 28 }, body: { color: '#5b6e8d', fontSize: 14, lineHeight: 22, marginTop: 12 },
+  container: { alignSelf: 'center', maxWidth: 1120, padding: 24, paddingTop: 40, paddingBottom: 230, width: '100%' }, back: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700', marginBottom: 20 },
+  photo: { alignItems: 'center', alignSelf: 'center', backgroundColor: design.colors.border, borderRadius: 100, height: 148, justifyContent: 'center', overflow: 'hidden', width: 148 },
+  initials: { color: design.colors.accent, fontSize: 42, fontWeight: '800' }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginTop: 22 },
+  title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 38, fontWeight: '400', lineHeight: 46, letterSpacing: -1, marginTop: 12 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 10 },
+  heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 28 }, body: { color: design.colors.muted, fontSize: 14, lineHeight: 22, marginTop: 12 },
   folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 14 },
-  folderCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, minHeight: 100, padding: 16, width: 200 },
-  folderIcon: { color: '#2d6cdf', fontSize: 20, fontWeight: '800' },
-  folderName: { color: '#142950', fontSize: 15, fontWeight: '700', marginTop: 10 },
-  recording: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 12, borderWidth: 1, flexDirection: 'row', marginTop: 8, padding: 13 },
-  recordingArtwork: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 8, height: 58, justifyContent: 'center', overflow: 'hidden', width: 58 }, artworkFallback: { color: '#2d6cdf', fontSize: 10, fontWeight: '800' },
-  recordingCopy: { flex: 1 }, recordingTitle: { color: '#142950', fontSize: 14, fontWeight: '700' }, recordingMeta: { color: '#5b6e8d', fontSize: 11, marginTop: 5 },
-  skip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginRight: 8, paddingHorizontal: 9, paddingVertical: 7 }, skipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
-  play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 }, playText: { color: '#ffffff', fontWeight: '800' }, error: { color: '#b42318', textAlign: 'center' },
+  folderCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, minHeight: 100, padding: 16, width: 200 },
+  folderIcon: { color: design.colors.accent, fontSize: 20, fontWeight: '800' },
+  folderName: { color: design.colors.ink, fontSize: 15, fontWeight: '700', marginTop: 10 },
+  recording: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, flexDirection: 'row', marginTop: 12, padding: 18 },
+  recordingArtwork: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 8, height: 58, justifyContent: 'center', overflow: 'hidden', width: 58 }, artworkFallback: { color: design.colors.accent, fontSize: 10, fontWeight: '800' },
+  recordingCopy: { flex: 1, minWidth: 0 }, recordingTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '700' }, recordingMeta: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
+  skip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginRight: 8, paddingHorizontal: 9, paddingVertical: 7 }, skipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
+  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 }, playText: { color: design.colors.surface, fontWeight: '800' }, error: { color: '#b42318', textAlign: 'center' },
 });
 function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
+

@@ -1,3 +1,4 @@
+import { publicDesign as design } from '@/constants/public-design';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -47,15 +48,16 @@ export function SleepTimerControls({ compact = false }: { compact?: boolean }) {
 const styles = StyleSheet.create({
   container: { alignItems: 'flex-start', marginTop: 12, width: '100%' },
   compactContainer: { flexGrow: 1, marginTop: 0, width: 'auto' },
-  label: { color: '#415678', fontSize: 11, fontWeight: '700', marginBottom: 5 },
+  label: { color: design.colors.muted, fontSize: 11, fontWeight: '700', marginBottom: 5 },
   options: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap' },
-  option: { backgroundColor: '#edf5ff', borderColor: '#cfe0ff', borderLeftWidth: 0, borderRadius: 0, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: 5 },
+  option: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderLeftWidth: 0, borderRadius: 0, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: 5 },
   firstOption: { borderBottomLeftRadius: 999, borderLeftWidth: 1, borderTopLeftRadius: 999 },
   lastOption: { borderBottomRightRadius: 999, borderTopRightRadius: 999 },
-  optionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  optionText: { color: '#1d4ea8', fontSize: 11, fontWeight: '800' },
-  optionTextActive: { color: '#ffffff' },
-  remaining: { color: '#415678', fontSize: 10, fontWeight: '700', marginHorizontal: 3 },
+  optionActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
+  optionText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '800' },
+  optionTextActive: { color: design.colors.surface },
+  remaining: { color: design.colors.muted, fontSize: 10, fontWeight: '700', marginHorizontal: 3 },
   cancel: { paddingHorizontal: 5, paddingVertical: 5 },
   cancelText: { color: '#8b3340', fontSize: 10, fontWeight: '800' },
 });
+

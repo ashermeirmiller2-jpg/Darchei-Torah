@@ -7,3 +7,28 @@
   --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
   --font-serif: Georgia, 'Times New Roman', serif;
 }
+
+html { background: #f7f8fa; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: #d9f0e7; color: #172c44; }
+a { text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a:focus-visible, button:focus-visible, input:focus-visible,
+[role='button']:focus-visible, [role='slider']:focus-visible,
+[role='adjustable']:focus-visible {
+  outline: 2px solid #087f83;
+  outline-offset: 4px;
+}
+[data-testid='recording-card']:focus-within {
+  border-color: #82b7b3;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-testid='recording-card'] {
+    transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  }
+  [data-testid='recording-card']:hover {
+    transform: translateY(-3px);
+    border-color: #b5ccc9;
+    box-shadow: 0 12px 30px rgba(16, 43, 69, 0.09);
+  }
+}
+

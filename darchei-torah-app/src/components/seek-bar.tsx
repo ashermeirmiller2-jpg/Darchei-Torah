@@ -1,3 +1,4 @@
+import { publicDesign as design } from '@/constants/public-design';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { useState } from 'react';
 
@@ -33,6 +34,7 @@ export function SeekBar({ currentTime, duration, onSeek, style }: SeekBarProps) 
 }
 
 const styles = StyleSheet.create({
-  track: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 10, overflow: 'hidden' },
-  fill: { backgroundColor: '#2d6cdf', height: '100%' },
+  track: { backgroundColor: design.colors.border, borderRadius: 999, height: 8, overflow: 'hidden' },
+  fill: { backgroundColor: design.colors.accent, height: '100%' },
 });
+

@@ -1,3 +1,4 @@
+import { publicDesign as design } from '@/constants/public-design';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -31,7 +32,7 @@ export default function RecentlyPlayedScreen() {
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.eyebrow}>YOUR LIBRARY</Text>
         <Text style={styles.title}>Recently Played</Text>
-        {loading ? <ActivityIndicator color="#2d6cdf" style={styles.loading} /> : error ? (
+        {loading ? <ActivityIndicator color={design.colors.accent} style={styles.loading} /> : error ? (
           <View style={styles.errorPanel}><Text style={styles.error}>{error}</Text><Pressable onPress={load} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>
         ) : items.length === 0 ? <Text style={styles.empty}>Recordings you start playing will appear here.</Text> : items.map((recording) => {
           const active = activeRecording?.id === recording.id;
@@ -53,21 +54,22 @@ function formatTime(seconds: number) {
 }
 
 const styles = StyleSheet.create({
-  safe: { backgroundColor: '#f4f8ff', flex: 1 },
-  container: { padding: 22, paddingBottom: 130 },
-  eyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  title: { color: '#142950', fontSize: 30, fontWeight: '700', marginTop: 7 },
+  safe: { backgroundColor: design.colors.canvas, flex: 1 },
+  container: { alignSelf: 'center', maxWidth: 1120, padding: 24, paddingTop: 44, paddingBottom: 230, width: '100%' },
+  eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
+  title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 38, fontWeight: '400', letterSpacing: -1, lineHeight: 46, marginTop: 12 },
   loading: { marginTop: 40 },
-  empty: { color: '#5b6e8d', marginTop: 32 },
-  errorPanel: { backgroundColor: '#ffffff', borderColor: '#bfd4ff', borderRadius: 12, borderWidth: 1, marginTop: 24, padding: 16 },
+  empty: { color: design.colors.muted, marginTop: 32 },
+  errorPanel: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, marginTop: 24, padding: 16 },
   error: { color: '#8f2d2d', lineHeight: 20 },
-  retry: { alignSelf: 'flex-start', backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9 },
-  retryText: { color: '#ffffff', fontWeight: '800' },
-  row: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, flexDirection: 'row', gap: 12, marginTop: 12, padding: 14 },
-  artwork: { backgroundColor: '#edf5ff', borderRadius: 8, height: 52, width: 52 }, artworkFallback: { opacity: 0.65 },
-  copy: { flex: 1 },
-  recordingTitle: { color: '#142950', fontSize: 14, fontWeight: '700' },
-  meta: { color: '#5b6e8d', fontSize: 11, marginTop: 5 },
-  play: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
-  playText: { color: '#ffffff', fontWeight: '800' },
+  retry: { alignSelf: 'flex-start', backgroundColor: design.colors.accent, borderRadius: 8, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  retryText: { color: design.colors.surface, fontWeight: '800' },
+  row: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, flexDirection: 'row', gap: 12, marginTop: 14, padding: 18 },
+  artwork: { backgroundColor: design.colors.tint, borderRadius: 8, height: 52, width: 52 }, artworkFallback: { opacity: 0.65 },
+  copy: { flex: 1, minWidth: 0 },
+  recordingTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '700' },
+  meta: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
+  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
+  playText: { color: design.colors.surface, fontWeight: '800' },
 });
+

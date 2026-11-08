@@ -11,9 +11,10 @@ import { fetchPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
+import { publicDesign as design } from '@/constants/public-design';
+import { PublicIcon } from '@/components/public-icon';
 
 const Link: any = RouterLink;
-const neutralCover = require('@/assets/shiur-covers/fallback.png');
 const shivtiLogo = require('@/assets/images/shivti-logo.png');
 const analyticsVisitorKey = 'shivti.analytics.visitor';
 
@@ -80,7 +81,7 @@ function Cover({ recording, large = false, mobile = false }: { recording: Record
 }
 
 function BrandedCover({ style }: { style: object }) {
-  return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={neutralCover} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
+  return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={shivtiLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
 function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
@@ -110,21 +111,44 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
 
   return (
     <View style={styles.header}>
+      <View style={styles.headerTop}>
       <Link href="/" asChild>
         <Pressable style={styles.brandPressable}>
           <Image accessibilityLabel="Shivti logo" contentFit="contain" source={shivtiLogo} style={styles.brandLogo} />
           <View style={styles.brandTextWrap}>
             <Text style={styles.logo}>Shivti</Text>
+            <Text style={styles.tagline}>A HOME FOR TORAH</Text>
           </View>
         </Pressable>
       </Link>
 
-      <View style={styles.nav}>
+      <View style={[styles.search, isMobile && styles.searchMobile]}>
+        <View style={styles.searchIcon}><PublicIcon name="search" size={18} color={design.colors.muted} /></View>
+        <TextInput
+          accessibilityLabel="Search shiurim"
+          onChangeText={setQuery}
+          onSubmitEditing={submitSearch}
+          placeholder="Search shiurim"
+          placeholderTextColor={design.colors.muted}
+          style={styles.searchInput}
+          value={query}
+        />
+        {query.length > 0 && (
+          <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
+            <Text style={styles.searchClearText}>✕</Text>
+          </Pressable>
+        )}
+        <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
+          <Text style={styles.searchSubmitText}>Search</Text>
+        </Pressable>
+      </View>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.navScroll} contentContainerStyle={styles.nav}>
         {navItems.map((item) => {
           const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
           return (
             <Link key={item.href} href={item.href as never} asChild>
-              <Pressable style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
+              <Pressable accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
                 <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
               </Pressable>
             </Link>
@@ -140,34 +164,14 @@ function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: st
             <Text style={styles.adminLinkText}>Admin</Text>
           </Pressable>
         </Link>
-      </View>
+      </ScrollView>
 
-      <View style={[styles.search, isMobile && styles.searchMobile]}>
-        <Text style={styles.searchIcon}>⌕</Text>
-        <TextInput
-          accessibilityLabel="Search shiurim"
-          onChangeText={setQuery}
-          onSubmitEditing={submitSearch}
-          placeholder="Search shiurim"
-          placeholderTextColor="#7d8ca3"
-          style={styles.searchInput}
-          value={query}
-        />
-        {query.length > 0 && (
-          <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
-            <Text style={styles.searchClearText}>✕</Text>
-          </Pressable>
-        )}
-        <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
-          <Text style={styles.searchSubmitText}>Search</Text>
-        </Pressable>
-      </View>
     </View>
   );
 }
 
-function SectionTitle({ title, link }: { title: string; link?: string }) {
-  return <View style={styles.sectionTitleRow}><Text style={styles.sectionTitle}>{title}</Text>{link && <Link href={link as never}><Text style={styles.viewAll}>View all</Text></Link>}</View>;
+function SectionTitle({ title, link, inverse = false }: { title: string; link?: string; inverse?: boolean }) {
+  return <View style={styles.sectionTitleRow}><Text style={[styles.sectionTitle, inverse && styles.sectionTitleInverse]}>{title}</Text>{link && <Link href={link as never}><Text style={styles.viewAll}>View all</Text></Link>}</View>;
 }
 
 export function LibraryLoadingState() {
@@ -209,7 +213,7 @@ function RecordingCard({ recording, compact = false }: { recording: Recording; c
   };
 
   return (
-    <View style={[styles.recordingCard, compact && styles.recordingCardCompact]}>
+    <View testID={compact ? "compact-recording" : "recording-card"} style={[styles.recordingCard, compact && styles.recordingCardCompact]}>
       {!compact && <Link href={`/recordings/${recording.id}` as never} asChild>
         <Pressable>
           <Cover recording={recording} />
@@ -230,17 +234,17 @@ function RecordingCard({ recording, compact = false }: { recording: Recording; c
             onPress={() => play(recordingListener, [recordingListener])}
             style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
           >
-            <Text style={styles.playIcon}>{active && status.playing ? 'Ⅱ' : '▶'}</Text>
+            <PublicIcon name={active && status.playing ? 'pause' : 'play'} color={design.colors.surface} size={15} filled={!(active && status.playing)} />
           </Pressable>
           {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
           <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={({ pressed }) => [styles.cardActionButton, isFavorite(recording.id) && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
-            <Text style={styles.favorite}>{isFavorite(recording.id) ? '★' : '☆'}</Text>
+            <PublicIcon name="star" filled={isFavorite(recording.id)} />
           </Pressable>
           <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
-            <Text style={styles.queue}>＋</Text>
+            <PublicIcon name="plus" />
           </Pressable>
           <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
-            <Text style={styles.download}>↓</Text>
+            <PublicIcon name="download" />
           </Pressable>
         </View>
       </View>
@@ -329,9 +333,9 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
         <>
           <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
           <Text style={styles.sessionResult}>Shiurim about {formatMinutesLabel(minutes)} each</Text>
-          <View style={styles.timeFrameResults}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeFrameResults}>
             {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
-          </View>
+          </ScrollView>
         </>
       )}
       {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
@@ -361,17 +365,19 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         onPress={() => setExpanded((value) => !value)}
         style={({ pressed }) => [styles.stackToggle, pressed && styles.cardActionPressed]}>
         <Text style={styles.stackToggleText}>{expanded ? 'Show less' : `View all ${recordings.length} shiurim`}</Text>
-        <Text style={styles.stackToggleIcon}>{expanded ? '−' : '+'}</Text>
+        <PublicIcon name={expanded ? 'minus' : 'plus'} size={16} />
       </Pressable>
     </View>
   </View>;
 }
 
 function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRabbi = false }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean; subtitle?: string; groupByRabbi?: boolean }) {
+  const { width } = useWindowDimensions();
   const groups = useMemo(() => groupByRabbi ? groupParshaRecordings(recordings) : [], [groupByRabbi, recordings]);
   if (!recordings.length) return null;
-  return <View style={[styles.section, prominent && styles.featuredSection]}>
-    <SectionTitle title={title} link={link} />
+  return <View style={[styles.section, prominent && styles.featuredSection, prominent && width < 600 && styles.featuredSectionMobile]}>
+    {prominent && <Text style={styles.featuredEyebrow}>SELECTED FOR YOUR LISTENING</Text>}
+    <SectionTitle title={title} link={link} inverse={prominent} />
     {subtitle && <View style={styles.shelfSubtitleRow}><Text style={styles.shelfSubtitle}>{subtitle}</Text>{groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}</View>}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.shelf, groupByRabbi && styles.parshaShelf]}>
       {groupByRabbi ? groups.map((group) => group.recordings.length > 1
@@ -416,12 +422,15 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   return item.link ? <Link href={item.link as never} asChild>{card}</Link> : card;
 }
 
-function ContentCarousel({ items }: { items: CarouselItem[] }) {
+function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[]; inMasthead?: boolean }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
-  const cardWidth = Math.max(240, Math.min(760, viewportWidth - 72));
+  const availableWidth = inMasthead && viewportWidth >= 900
+    ? (Math.min(viewportWidth, 1320) - 96) * 0.56 - 72
+    : Math.min(1040, viewportWidth - 80);
+  const cardWidth = Math.max(220, availableWidth);
   const slideOffset = useRef(new Animated.Value(0)).current;
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -465,34 +474,34 @@ function ContentCarousel({ items }: { items: CarouselItem[] }) {
   };
   return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
     <View style={carouselStyles.section}>
-    <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><Text style={carouselStyles.arrowText}>‹</Text></Pressable>
+    <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><PublicIcon name="left" /></Pressable>
     <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
       <CarouselCard item={items[activeIndex]} width={cardWidth} />
     </Animated.View>
-    <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><Text style={carouselStyles.arrowText}>›</Text></Pressable>
+    <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><PublicIcon name="right" /></Pressable>
     </View>
     <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
   </View>;
 }
 
 const carouselStyles = StyleSheet.create({
-  wrapper: { marginTop: 4 },
-  section: { alignItems: 'center', justifyContent: 'center', marginTop: 4, position: 'relative', width: '100%' },
+  wrapper: { marginTop: 0, paddingVertical: 8, width: '100%' },
+  section: { alignItems: 'center', justifyContent: 'center', position: 'relative', width: '100%' },
   activeSlide: { alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
-  card: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
-  cardCover: { aspectRatio: 2.35, backgroundColor: '#dfeaf7', width: '100%' },
-  cardBody: { padding: 10 },
-  cardTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
-  cardSubtitle: { color: '#5b6e8d', fontSize: 11, marginTop: 4 },
+  card: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 22, borderWidth: 1, overflow: 'hidden', shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.06, shadowRadius: 20 },
+  cardCover: { aspectRatio: 2.35, backgroundColor: design.colors.border, width: '100%' },
+  cardBody: { paddingHorizontal: 20, paddingVertical: 16 },
+  cardTitle: { color: design.colors.ink, fontSize: 15, fontWeight: '600', lineHeight: 22 },
+  cardSubtitle: { color: design.colors.muted, fontSize: 12, lineHeight: 19, marginTop: 6 },
   countdownBadge: { backgroundColor: 'rgba(20,41,80,0.85)', borderRadius: 8, left: 8, paddingHorizontal: 8, paddingVertical: 3, position: 'absolute', top: 8 },
-  countdownText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
-  arrow: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, height: 36, justifyContent: 'center', width: 36, zIndex: 2 },
+  countdownText: { color: design.colors.surface, fontSize: 10, fontWeight: '700' },
+  arrow: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 14, borderWidth: 1, height: 38, justifyContent: 'center', width: 38, zIndex: 2 },
   arrowLeft: { left: 0, position: 'absolute' },
   arrowRight: { position: 'absolute', right: 0 },
-  arrowText: { color: '#2d6cdf', fontSize: 18, fontWeight: '800' },
-  indicators: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginTop: 8 },
-  indicator: { backgroundColor: '#c9dcf6', borderRadius: 4, height: 8, width: 8 },
-  indicatorActive: { backgroundColor: '#2d6cdf', width: 20 },
+  arrowText: { color: design.colors.accent, fontSize: 18, fontWeight: '800' },
+  indicators: { alignItems: 'center', flexDirection: 'row', gap: 7, justifyContent: 'center', marginTop: 15 },
+  indicator: { backgroundColor: '#c5d4d9', borderRadius: 99, height: 5, width: 5 },
+  indicatorActive: { backgroundColor: design.colors.accent, width: 24 },
 });
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
   return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
@@ -508,23 +517,13 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
 }
 
 function HomeCategorySection({ category, recordings }: { category: Category; recordings: Recording[] }) {
-  const [minutes, setMinutes] = useState(35);
-  const [filterEnabled, setFilterEnabled] = useState(false);
   const categoryRecordings = recordings.filter((recording) => recording.categoryPath?.some((entry) => entry.id === category.id) || recording.categoryId === category.id);
-  const filteredRecordings = !filterEnabled ? categoryRecordings : categoryRecordings.filter((recording) => {
-    const durationMinutes = Number(recording.durationSeconds) / 60;
-    return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - minutes) <= 1;
-  });
-  return <View style={styles.section}>
+  return <View style={styles.homeCategorySection}>
     <View style={styles.sectionTitleRow}>
-      <Link href={`/categories/${category.id}` as never}><Text style={styles.sectionTitle}>{category.name}</Text></Link>
-      <Link href={`/categories/${category.id}` as never}><Text style={styles.viewAll}>Open category</Text></Link>
+      <Link href={`/categories/${category.id}` as never}><Text style={styles.categoryShelfTitle}>{category.name}</Text></Link>
+      <Link href={`/categories/${category.id}` as never}><Text style={styles.viewAll}>Open category →</Text></Link>
     </View>
-    <View style={styles.homeCategoryFilter}>
-      <RangeSlider accessibilityLabel={`Filter ${category.name} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="How much time do you have?" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrackCompact} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange />
-      <View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching` : `${categoryRecordings.length} recordings`}</Text>{filterEnabled && <Pressable accessibilityLabel={`Reset ${category.name} duration filter`} onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View>
-    </View>
-    {filteredRecordings.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{filteredRecordings.slice(0, 12).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView> : <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings available yet.'}</Text>}
+    {categoryRecordings.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{categoryRecordings.slice(0, 12).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView> : <Text style={styles.stateText}>No recordings available yet.</Text>}
   </View>;
 }
 
@@ -534,10 +533,10 @@ function PublicFolderView({ folderId }: { folderId: string }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setPayload(null); setError(null); fetch(apiUrl(`/api/recordings/folder/${encodeURIComponent(folderId)}`)).then(async (response) => { const value = await response.json() as FolderPayload; if (!response.ok) throw new Error(value.error || 'Unable to load the folder'); setPayload(value); }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the folder')); }, [folderId]);
   const openFolder = (folder: DriveFolder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never);
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color="#2d6cdf" size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" /><View style={styles.recordingGrid}>{(payload.recordings || []).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color={design.colors.accent} size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" /><View style={styles.recordingGrid}>{(payload.recordings || []).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
 }
 
-const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: '#1d4ea8', fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: '#2d6cdf', fontSize: 22, fontWeight: '800' }, folderName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: '#6a7e9b', fontSize: 12, marginTop: 6 } });
+const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: design.colors.accent, fontSize: 22, fontWeight: '800' }, folderName: { color: design.colors.ink, fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: design.colors.muted, fontSize: 12, marginTop: 6 } });
 
 export function PublicBrowse() {
   const [query, setQuery] = useState('');
@@ -602,10 +601,22 @@ export function PublicHome() {
   const homeCategories = payload?.categories || [];
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
+  const mastheadWide = hydrated && width >= 900;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
-      <ContentCarousel items={payload?.carousel || []} />
+      <View style={[styles.homeMasthead, mastheadWide && styles.homeMastheadWide]}>
+        <View style={[styles.mastheadCopy, mastheadWide && styles.mastheadCopyWide]}>
+          <Text style={styles.mastheadEyebrow}>THE SHIVTI TORAH LIBRARY</Text>
+          <Text accessibilityRole="header" style={[styles.mastheadTitle, isNarrow && styles.mastheadTitleMobile]}>Torah, wherever{`\n`}your day takes you.</Text>
+          <Text style={styles.mastheadDescription}>Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.</Text>
+          <View style={styles.mastheadRule} />
+          <Text style={styles.mastheadNote}>LISTEN · LEARN · GROW</Text>
+        </View>
+        <View style={[styles.mastheadMedia, mastheadWide && styles.mastheadMediaWide]}>
+          {payload?.carousel?.length ? <ContentCarousel items={payload.carousel} inMasthead /> : <View style={styles.mastheadBrand}><Image accessibilityLabel="Shivti" contentFit="contain" source={shivtiLogo} style={styles.mastheadLogo} /></View>}
+        </View>
+      </View>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       {/* MIDDLE: Rabbis, then Time Frame */}
@@ -619,28 +630,7 @@ export function PublicHome() {
 }
 
 function HomeBackdrop({ children }: { children: ReactNode }) {
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const fade = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => { if (active) setReducedMotion(enabled); }).catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
-    return () => { active = false; subscription.remove(); };
-  }, []);
-  useEffect(() => {
-    if (reducedMotion) {
-      fade.stopAnimation();
-      fade.setValue(0);
-      return;
-    }
-    const animation = Animated.loop(Animated.sequence([
-      Animated.timing(fade, { toValue: 1, duration: 18000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      Animated.timing(fade, { toValue: 0, duration: 18000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-    ]));
-    animation.start();
-    return () => animation.stop();
-  }, [fade, reducedMotion]);
-  return <View style={styles.homeBackdrop}><View pointerEvents="none" style={styles.homeBackdropBase} /><Animated.View pointerEvents="none" style={[styles.homeBackdropDark, { opacity: fade.interpolate({ inputRange: [0, 1], outputRange: [0.025, 0.12] }) }]} />{children}</View>;
+  return <View style={styles.homeBackdrop}>{children}</View>;
 }
 
 export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone }: { title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
@@ -725,106 +715,109 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: '#f5f8fc', flex: 1 },
+  categoryShelfTitle: { color: design.colors.ink, fontSize: 19, fontWeight: '600', letterSpacing: -0.4 },
+  homeCategorySection: { borderTopColor: design.colors.border, borderTopWidth: 1, marginTop: 24, paddingTop: 24 },
+  sectionTitleInverse: { color: design.colors.surface },
+  featuredEyebrow: { color: design.colors.onNavy, fontSize: 9, fontWeight: '700', letterSpacing: 1.9, marginBottom: 10 },
+  mastheadLogo: { height: 190, width: 190 },
+  mastheadBrand: { alignItems: 'center', backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 28, borderWidth: 1, justifyContent: 'center', minHeight: 280 },
+  mastheadNote: { color: design.colors.muted, fontSize: 9, fontWeight: '600', letterSpacing: 2, marginTop: 13 },
+  mastheadRule: { backgroundColor: design.colors.gold, height: 2, marginTop: 25, width: 42 },
+  mastheadDescription: { color: design.colors.muted, fontSize: 15, lineHeight: 25, marginTop: 20, maxWidth: 390 },
+  mastheadTitleMobile: { fontSize: 36, lineHeight: 43, letterSpacing: -1 },
+  mastheadTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 48, fontWeight: '400', letterSpacing: -1.8, lineHeight: 55 },
+  mastheadEyebrow: { color: design.colors.accentInk, fontSize: 10, fontWeight: '700', letterSpacing: 2.2, marginBottom: 16 },
+  mastheadMediaWide: { flex: 0.56 },
+  mastheadMedia: { minWidth: 0 },
+  mastheadCopyWide: { flex: 0.44 },
+  mastheadCopy: { paddingVertical: 16 },
+  homeMastheadWide: { alignItems: 'center', flexDirection: 'row', gap: 36, minHeight: 320 },
+  homeMasthead: { gap: 28, marginTop: 38, marginBottom: 12 },
+  headerTop: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 20, justifyContent: 'space-between', paddingBottom: 18 },
+  page: { backgroundColor: design.colors.canvas, flex: 1 },
   homePage: { backgroundColor: 'transparent' },
-  homeBackdrop: { backgroundColor: '#edf4fb', flex: 1 },
-  homeBackdropBase: { ...StyleSheet.absoluteFill, backgroundColor: '#f5f8fc' },
-  homeBackdropDark: { ...StyleSheet.absoluteFill, backgroundColor: '#102d58' },
-  pageContent: { paddingBottom: 100 },
-  shell: { alignSelf: 'center', maxWidth: 1240, paddingHorizontal: 28, width: '100%' },
-  shellMobile: { paddingHorizontal: 18 },
+  homeBackdrop: { backgroundColor: design.colors.canvas, flex: 1 },
+  homeBackdropBase: { ...StyleSheet.absoluteFill, backgroundColor: design.colors.canvas },
+  homeBackdropDark: { ...StyleSheet.absoluteFill, backgroundColor: design.colors.navy },
+  pageContent: { paddingBottom: 210 },
+  shell: { alignSelf: 'center', maxWidth: 1320, paddingHorizontal: 24, width: '100%' },
+  shellMobile: { paddingHorizontal: 20 },
   privacyHero: { marginTop: 38, maxWidth: 800 },
-  privacyCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 20, borderWidth: 1, marginTop: 22, maxWidth: 920, padding: 26 },
-  privacyLead: { color: '#415678', fontSize: 16, lineHeight: 25 },
-  privacySection: { borderTopColor: '#e7f0fc', borderTopWidth: 1, marginTop: 24, paddingTop: 24 },
-  privacyHeading: { color: '#142950', fontSize: 18, fontWeight: '800', marginBottom: 9 },
-  privacyText: { color: '#415678', fontSize: 14, lineHeight: 23, marginTop: 8 },
-  privacyContact: { alignSelf: 'flex-start', backgroundColor: '#eaf3ff', borderRadius: 999, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
-  privacyContactText: { color: '#1d4ea8', fontSize: 13, fontWeight: '800' },
-  sessionCard: { alignSelf: 'flex-start', backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 18, borderWidth: 1, marginTop: 24, maxWidth: 760, padding: 14, width: '100%' },
-  timeFrameHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  timeFrameControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10, width: '100%' },
-  timeFrameSlider: { flex: 1, minWidth: 160 },
-  timeFrameButton: { alignSelf: 'center', minHeight: 38, paddingHorizontal: 13 },
-  categoryTimeCard: { backgroundColor: '#eef6ff', borderColor: '#cfe0ff', borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
-  homeCategoryFilter: { backgroundColor: '#f7fbff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, marginBottom: 10, marginTop: 8, paddingHorizontal: 9, paddingVertical: 5 },
-  categoryGroup: { borderTopColor: '#dfeaf7', borderTopWidth: 1, marginTop: 14, paddingTop: 4 },
-  categoryGroupTitle: { color: '#142950', fontSize: 18, fontWeight: '800', marginTop: 8 },
+  privacyCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 20, borderWidth: 1, marginTop: 22, maxWidth: 920, padding: 26 },
+  privacyLead: { color: design.colors.muted, fontSize: 16, lineHeight: 25 },
+  privacySection: { borderTopColor: design.colors.border, borderTopWidth: 1, marginTop: 24, paddingTop: 24 },
+  privacyHeading: { color: design.colors.ink, fontSize: 18, fontWeight: '800', marginBottom: 9 },
+  privacyText: { color: design.colors.muted, fontSize: 14, lineHeight: 23, marginTop: 8 },
+  privacyContact: { alignSelf: 'flex-start', backgroundColor: design.colors.tint, borderRadius: 999, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  privacyContactText: { color: design.colors.accentInk, fontSize: 13, fontWeight: '800' },
+  sessionCard: { backgroundColor: design.colors.tint, borderColor: '#cbded9', borderRadius: 28, borderWidth: 1, marginTop: 48, padding: 26, width: '100%' },
+  timeFrameHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 16, justifyContent: 'space-between' },
+  timeFrameControls: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: '#d4e3de', borderRadius: 16, borderWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 20, marginTop: 22, padding: 18, width: '100%' },
+  timeFrameSlider: { flex: 1, minWidth: 180 },
+  timeFrameButton: { alignSelf: 'center', minHeight: 44, paddingHorizontal: 22 },
+  categoryTimeCard: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, marginTop: 22, padding: 16 },
+  homeCategoryFilter: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, marginBottom: 10, marginTop: 8, paddingHorizontal: 9, paddingVertical: 5 },
+  categoryGroup: { borderTopColor: design.colors.border, borderTopWidth: 1, marginTop: 14, paddingTop: 4 },
+  categoryGroupTitle: { color: design.colors.ink, fontSize: 18, fontWeight: '800', marginTop: 8 },
   categoryTimeActions: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  sessionEyebrow: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  sessionTitle: { color: '#142950', fontSize: 22, fontWeight: '800', marginTop: 6 },
-  sessionDescription: { color: '#5b6e8d', fontSize: 12, marginTop: 5 },
-  sessionFilterLabel: { color: '#142950', fontSize: 11, fontWeight: '800', marginTop: 14 },
-  sessionTags: { gap: 7, paddingVertical: 8 },
-  sessionTag: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 7 },
-  sessionTagSelected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  sessionTagText: { color: '#1d4ea8', fontSize: 11, fontWeight: '700' },
-  sessionTagTextSelected: { color: '#ffffff' },
+  sessionEyebrow: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.8 },
+  sessionTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 28, fontWeight: '400', letterSpacing: -0.6, marginTop: 8 },
+  sessionDescription: { backgroundColor: design.colors.surface, borderColor: '#d4e3de', borderRadius: 999, borderWidth: 1, color: design.colors.accentInk, fontSize: 12, fontWeight: '700', paddingHorizontal: 14, paddingVertical: 9 },
+  sessionFilterLabel: { color: design.colors.ink, fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 22, textTransform: 'uppercase' },
+  sessionTags: { gap: 8, paddingTop: 10, paddingBottom: 2 },
+  sessionTag: { backgroundColor: design.colors.surface, borderColor: '#d4e3de', borderRadius: 10, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 9 },
+  sessionTagSelected: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
+  sessionTagText: { color: design.colors.muted, fontSize: 11, fontWeight: '600' },
+  sessionTagTextSelected: { color: design.colors.surface },
   sessionOptions: { gap: 7, paddingVertical: 14 },
-  sessionOption: { backgroundColor: '#f4f8ff', borderColor: '#dfeaf7', borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
-  sessionOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  sessionOptionText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
-  sessionOptionTextActive: { color: '#ffffff' },
-  sessionButton: { alignItems: 'center', backgroundColor: '#142950', borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  sessionOption: { backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 8 },
+  sessionOptionActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
+  sessionOptionText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
+  sessionOptionTextActive: { color: design.colors.surface },
+  sessionButton: { alignItems: 'center', backgroundColor: design.colors.navy, borderRadius: 12, minHeight: 46, justifyContent: 'center', paddingHorizontal: 18 },
   sessionButtonDisabled: { opacity: 0.65 },
-  sessionButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
-  sessionResult: { color: '#2d6cdf', fontSize: 13, fontWeight: '700', marginTop: 14 },
+  sessionButtonText: { color: design.colors.surface, fontSize: 13, fontWeight: '800' },
+  sessionResult: { color: design.colors.accent, fontSize: 13, fontWeight: '700', marginTop: 14 },
   sessionList: { marginTop: 8 },
-  timeFrameResults: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
-  sessionItem: { color: '#415678', fontSize: 12, marginTop: 5 },
-  sessionPlay: { alignSelf: 'flex-start', borderColor: '#cfe0ff', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
-  sessionPlayButton: { alignSelf: 'flex-start', backgroundColor: '#2d6cdf', borderRadius: 10, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
-  sessionPlayText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800' },
-  sessionHint: { color: '#7d8ca3', fontSize: 12, marginTop: 12 },
-  sessionSliderLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
-  sessionSliderValue: { color: '#2d6cdf', fontSize: 13, fontWeight: '800' },
-  timeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16, marginTop: 12 },
-  timeTrackCompact: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 4 },
-  timeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
-  timeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
-  header: {
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    borderBottomColor: '#dfeaf7',
-    borderBottomWidth: 1,
-    borderRadius: 18,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-    marginTop: 18,
-    minHeight: 92,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    shadowColor: '#7a9bc4',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-  },
-  brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  brandLogo: { borderRadius: 14, height: 52, width: 52 },
-  brandTextWrap: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap' },
-  logo: { color: '#142950', fontSize: 22, fontWeight: '800', letterSpacing: 0.2 },
-  tagline: { color: '#7d8ca3', fontSize: 11, marginTop: 2 },
-  nav: { alignItems: 'center', flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginHorizontal: 8 },
-  navItem: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9 },
-  navItemActive: { backgroundColor: '#eaf3ff' },
-  navText: { color: '#415678', fontSize: 13, fontWeight: '600' },
-  navTextActive: { color: '#1d4ea8', fontWeight: '700' },
-  playerLinkButton: { borderColor: '#cfe0ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
-  playerLink: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  timeFrameResults: { flexDirection: 'row', gap: 12, paddingVertical: 12 },
+  sessionItem: { color: design.colors.muted, fontSize: 12, marginTop: 5 },
+  sessionPlay: { alignSelf: 'flex-start', borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  sessionPlayButton: { alignSelf: 'flex-start', backgroundColor: design.colors.accent, borderRadius: 10, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  sessionPlayText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800' },
+  sessionHint: { color: design.colors.muted, fontSize: 12, marginTop: 12 },
+  sessionSliderLabel: { color: design.colors.ink, fontSize: 12, fontWeight: '700' },
+  sessionSliderValue: { color: design.colors.accent, fontSize: 13, fontWeight: '800' },
+  timeTrack: { backgroundColor: design.colors.border, borderRadius: 999, height: 16, marginTop: 12 },
+  timeTrackCompact: { backgroundColor: design.colors.subtle, borderRadius: 999, height: 6, marginTop: 10 },
+  timeFill: { backgroundColor: design.colors.accent, borderRadius: 999 },
+  timeThumb: { backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderWidth: 2 },
+  header: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 24, borderWidth: 1, marginTop: 24, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 12, shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.035, shadowRadius: 24 },
+  brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 13 },
+  brandLogo: { height: 56, width: 56 },
+  brandTextWrap: { alignItems: 'flex-start' },
+  logo: { color: design.colors.ink, fontSize: 28, fontWeight: '700', letterSpacing: -1 },
+  tagline: { color: design.colors.accentInk, fontSize: 8, fontWeight: '700', letterSpacing: 1.7, marginTop: 3 },
+  navScroll: { borderTopColor: design.colors.subtle, borderTopWidth: 1 },
+  nav: { alignItems: 'center', flexDirection: 'row', gap: 3, paddingTop: 12 },
+  navItem: { borderRadius: 12, minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 9 },
+  navItemActive: { backgroundColor: design.colors.navy },
+  navText: { color: design.colors.muted, fontSize: 12, fontWeight: '600' },
+  navTextActive: { color: design.colors.surface, fontWeight: '700' },
+  playerLinkButton: { borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  playerLink: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
   adminLinkButton: { paddingHorizontal: 12, paddingVertical: 8 },
   adminLinkText: { color: '#8598b8', fontSize: 12, fontWeight: '700' },
-  search: { alignItems: 'center', backgroundColor: '#eef4fd', borderRadius: 999, flexDirection: 'row', height: 46, paddingHorizontal: 16, width: 240 },
+  search: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', minHeight: 48, paddingHorizontal: 12, maxWidth: '100%', width: 350 },
   searchMobile: { flexBasis: '100%', width: '100%' },
-  searchIcon: { color: '#7d8ca3', fontSize: 18, marginRight: 8 },
-  searchInput: { color: '#142950', flex: 1, fontSize: 13, outlineStyle: 'none' as never },
-  searchClear: { alignItems: 'center', backgroundColor: '#dbe6f6', borderRadius: 999, height: 20, justifyContent: 'center', marginRight: 6, width: 20 },
-  searchClearText: { color: '#5b6e8d', fontSize: 11, fontWeight: '700' },
-  searchSubmit: { backgroundColor: '#2d6cdf', borderRadius: 999, marginLeft: 6, paddingHorizontal: 14, paddingVertical: 8 },
-  searchSubmitText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
+  searchIcon: { justifyContent: 'center', marginRight: 9 },
+  searchInput: { color: design.colors.ink, flex: 1, fontSize: 13, minWidth: 0, paddingVertical: 12 },
+  searchClear: { alignItems: 'center', backgroundColor: design.colors.subtle, borderRadius: 999, height: 24, justifyContent: 'center', marginRight: 4, width: 24 },
+  searchClearText: { color: design.colors.muted, fontSize: 11, fontWeight: '700' },
+  searchSubmit: { backgroundColor: design.colors.accent, borderRadius: 9, marginLeft: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  searchSubmitText: { color: design.colors.surface, fontSize: 11, fontWeight: '800' },
   hero: {
-    backgroundColor: '#edf5ff',
-    borderColor: '#dfeaf7',
+    backgroundColor: design.colors.tint,
+    borderColor: design.colors.border,
     borderRadius: 28,
     borderWidth: 1,
     flexDirection: 'row',
@@ -837,109 +830,88 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
   },
   heroCompact: { minHeight: 240 },
-  featuredPlay: { alignSelf: 'flex-start', backgroundColor: '#142950', borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
-  featuredPlayText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
+  featuredPlay: { alignSelf: 'flex-start', backgroundColor: design.colors.ink, borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  featuredPlayText: { color: design.colors.surface, fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: '#e8eff8', height: 168, overflow: 'hidden', width: '100%' },
+  cover: { backgroundColor: design.colors.tint, height: 176, overflow: 'hidden', width: '100%' },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
   coverImage: { ...StyleSheet.absoluteFill },
-  coverLoading: { ...StyleSheet.absoluteFill, backgroundColor: '#dfeaf7' },
-  coverFallback: { alignItems: 'center', backgroundColor: '#edf5ff', justifyContent: 'center' },
-  coverLogo: { height: 52, width: 52 },
-  coverMark: { color: '#2d6cdf', fontFamily: 'serif', fontSize: 44, fontWeight: '700' },
-  coverCaption: { color: '#1f3f75', fontSize: 10, marginTop: 8 },
+  coverLoading: { ...StyleSheet.absoluteFill, backgroundColor: design.colors.border },
+  coverFallback: { alignItems: 'center', backgroundColor: design.colors.tint, justifyContent: 'center' },
+  coverLogo: { height: 88, width: 88 },
+  coverMark: { color: design.colors.accent, fontFamily: 'serif', fontSize: 44, fontWeight: '700' },
+  coverCaption: { color: design.colors.accentInk, fontSize: 9, fontWeight: '600', letterSpacing: 1.5, marginTop: 12 },
   heroCopy: { flex: 1, justifyContent: 'center', padding: 38 },
   heroCopyMobile: { padding: 24 },
-  heroTitle: { color: '#142950', fontSize: 31, fontWeight: '800', lineHeight: 37, marginTop: 12 },
+  heroTitle: { color: design.colors.ink, fontSize: 31, fontWeight: '800', lineHeight: 37, marginTop: 12 },
   heroTitleMobile: { fontSize: 27, lineHeight: 33 },
-  eyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
+  eyebrow: { color: design.colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.7 },
   heroMeta: { color: '#4c688d', fontSize: 14, marginTop: 12 },
-  heroDescription: { color: '#415678', fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
+  heroDescription: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
   heroAction: { marginTop: 20 },
-  section: { marginTop: 42 },
-  featuredSection: { backgroundColor: '#eaf3ff', borderColor: '#c9dcf6', borderRadius: 22, borderWidth: 1, marginTop: 28, padding: 18 },
-  sectionTitleRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', marginBottom: 16 },
-  sectionTitle: { color: '#142950', fontSize: 24, fontWeight: '700', letterSpacing: -0.5 },
-  viewAll: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
-  shelf: { alignItems: 'flex-start', gap: 20, paddingBottom: 18, paddingTop: 8 },
-  shelfSubtitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
-  shelfSubtitle: { backgroundColor: '#e5edf9', borderRadius: 999, color: '#244c83', fontSize: 12, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 6 },
-  shelfDescription: { color: '#62748e', fontSize: 12 },
+  section: { marginTop: 48 },
+  featuredSectionMobile: { paddingHorizontal: 12 },
+  featuredSection: { backgroundColor: design.colors.navy, borderColor: design.colors.navyRaised, borderRadius: 28, borderWidth: 1, marginTop: 26, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 10 },
+  sectionTitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', marginBottom: 20 },
+  sectionTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 29, fontWeight: '400', letterSpacing: -0.7 },
+  viewAll: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', paddingVertical: 6 },
+  shelf: { alignItems: 'flex-start', gap: 20, paddingBottom: 20, paddingTop: 6 },
+  shelfSubtitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: -8, marginBottom: 14 },
+  shelfSubtitle: { backgroundColor: design.colors.mint, borderRadius: 8, color: design.colors.accentInk, fontSize: 11, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 7 },
+  shelfDescription: { color: design.colors.muted, fontSize: 12 },
   parshaShelf: { paddingTop: 16 },
-  parshaStack: { paddingTop: 10, width: 252 },
-  stackBackLayer: { backgroundColor: '#dce8f8', borderColor: '#c6d8ef', borderRadius: 18, borderWidth: 1, height: 70, left: 12, position: 'absolute', right: 12, top: 0 },
-  stackMiddleLayer: { backgroundColor: '#edf3fc', borderColor: '#d4e1f2', borderRadius: 18, borderWidth: 1, height: 70, left: 6, position: 'absolute', right: 6, top: 5 },
-  stackContent: { backgroundColor: '#fff', borderColor: '#d4e1f2', borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
-  stackHeading: { alignItems: 'center', backgroundColor: '#f4f8fe', borderBottomColor: '#e3ebf6', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', padding: 14 },
-  stackRabbiName: { color: '#183c6c', flexShrink: 1, fontSize: 14, fontWeight: '700', lineHeight: 20 },
-  stackCount: { color: '#214f94', fontSize: 11, fontWeight: '700' },
-  recordingCardCompact: { borderColor: '#e7edf5', borderRadius: 0, borderWidth: 0, borderBottomWidth: 1, shadowOpacity: 0, width: '100%' },
-  cardBodyCompact: { minHeight: 0, padding: 16 },
-  stackToggle: { alignItems: 'center', backgroundColor: '#f4f8fe', flexDirection: 'row', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 16 },
-  stackToggleText: { color: '#24559a', fontSize: 12, fontWeight: '700' },
-  stackToggleIcon: { color: '#24559a', fontSize: 20 },
-  recordingCard: {
-    backgroundColor: '#ffffff',
-    borderColor: '#dfeaf7',
-    borderRadius: 18,
-    borderWidth: 1,
-    overflow: 'hidden',
-    width: 252,
-    shadowColor: '#284b73',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-  },
-  cardBody: { minHeight: 154, padding: 16 },
-  cardCategory: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  cardTitle: { color: '#142950', fontSize: 17, fontWeight: '700', lineHeight: 21, marginTop: 7 },
-  cardMeta: { color: '#6a7e9b', fontSize: 12, marginTop: 6 },
-  cardDate: { color: '#6a7e9b', fontSize: 11, marginTop: 5 },
-  cardSkip: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
-  cardSkipText: { color: '#1d4ea8', fontSize: 10, fontWeight: '800' },
-  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
-  cardActionButton: { alignItems: 'center', backgroundColor: '#f7f9fc', borderColor: '#d8e2ef', borderRadius: 999, borderWidth: 1, height: 34, justifyContent: 'center', width: 34 },
-  cardPlay: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
+  parshaStack: { paddingTop: 10, width: 254 },
+  stackBackLayer: { backgroundColor: design.colors.border, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, height: 70, left: 12, position: 'absolute', right: 12, top: 0 },
+  stackMiddleLayer: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, height: 70, left: 6, position: 'absolute', right: 6, top: 5 },
+  stackContent: { backgroundColor: design.colors.surface, borderColor: '#c4d9d4', borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
+  stackHeading: { alignItems: 'center', backgroundColor: design.colors.navy, flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', padding: 16 },
+  stackRabbiName: { color: design.colors.surface, flexShrink: 1, fontSize: 13, fontWeight: '700', lineHeight: 20 },
+  stackCount: { color: design.colors.mint, fontSize: 10, fontWeight: '600' },
+  recordingCardCompact: { borderColor: design.colors.border, borderRadius: 0, borderWidth: 0, borderBottomWidth: 1, shadowOpacity: 0, width: '100%' },
+  cardBodyCompact: { minHeight: 0, padding: 18 },
+  stackToggle: { alignItems: 'center', backgroundColor: design.colors.tint, flexDirection: 'row', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 18 },
+  stackToggleText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
+  stackToggleIcon: { color: design.colors.accentInk, fontSize: 20 },
+  recordingCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 20, borderWidth: 1, overflow: 'hidden', width: 254, shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.04, shadowRadius: 18 },
+  cardBody: { minHeight: 172, padding: 18 },
+  cardCategory: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.3, textTransform: 'uppercase' },
+  cardTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '600', letterSpacing: -0.25, lineHeight: 23, marginTop: 9 },
+  cardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 17, marginTop: 8 },
+  cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
+  cardSkip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 9 },
+  cardSkipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
+  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 17 },
+  cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
+  cardPlay: { backgroundColor: design.colors.navy, borderColor: design.colors.navy },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
-  cardActionSelected: { backgroundColor: '#d8f3ef', borderColor: '#58b9ad' },
-  favorite: { color: '#1d4ea8', fontSize: 19 },
-  queue: { color: '#1d4ea8', fontSize: 20 },
-  download: { color: '#1d4ea8', fontSize: 18 },
-  playIcon: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
-  rabbiCard: {
-    backgroundColor: '#ffffff',
-    borderColor: '#dfeaf7',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 12,
-    width: 210,
-    shadowColor: '#b9cfe8',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-  },
-  rabbiPhoto: { backgroundColor: '#e8eff8', borderRadius: 12, height: 142, width: '100%' },
+  cardActionSelected: { backgroundColor: design.colors.mint, borderColor: design.colors.accent },
+  favorite: { color: design.colors.accentInk, fontSize: 19 },
+  queue: { color: design.colors.accentInk, fontSize: 20 },
+  download: { color: design.colors.accentInk, fontSize: 18 },
+  playIcon: { color: design.colors.surface, fontSize: 11, fontWeight: '800' },
+  rabbiCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 22, borderWidth: 1, padding: 12, width: 210 },
+  rabbiPhoto: { backgroundColor: design.colors.tint, borderRadius: 14, height: 162, width: '100%' },
   rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
-  rabbiInitials: { color: '#2d6cdf', fontSize: 38, fontWeight: '800' },
-  rabbiName: { color: '#142950', fontSize: 18, fontWeight: '700', marginTop: 11 },
-  rabbiDescription: { color: '#6a7e9b', fontSize: 12, lineHeight: 17, marginTop: 4 },
+  rabbiInitials: { color: design.colors.accent, fontSize: 38, fontWeight: '800' },
+  rabbiName: { color: design.colors.ink, fontSize: 16, fontWeight: '600', marginTop: 14, paddingHorizontal: 4 },
+  rabbiDescription: { color: design.colors.muted, fontSize: 11, lineHeight: 18, marginTop: 6, paddingHorizontal: 4, paddingBottom: 7 },
   rabbiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
-  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, marginTop: 32 },
-  browseCard: { backgroundColor: '#fff', borderColor: '#dfe7f1', borderRadius: 20, borderWidth: 1, flexBasis: 260, flexGrow: 1, minHeight: 185, padding: 24 },
-  browseDescription: { color: '#5b6e8d', fontSize: 14, lineHeight: 22, marginTop: 12, maxWidth: 280 },
-  browseArrow: { color: '#2d6cdf', fontSize: 12, fontWeight: '700', marginTop: 24 },
-  categoryCard: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderLeftColor: '#2d6cdf', borderLeftWidth: 3, borderRadius: 16, borderWidth: 1, minHeight: 88, padding: 16, width: 220 },
-  categoryName: { color: '#142950', fontSize: 18, fontWeight: '700' },
-  categoryDescription: { color: '#5b6e8d', fontSize: 12, lineHeight: 19, marginTop: 8 },
+  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, marginTop: 36 },
+  browseCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 24, borderWidth: 1, flexBasis: 260, flexGrow: 1, minHeight: 205, padding: 26 },
+  browseDescription: { color: design.colors.muted, fontSize: 14, lineHeight: 22, marginTop: 12, maxWidth: 280 },
+  browseArrow: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700', letterSpacing: 0.3, marginTop: 28 },
+  categoryCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, minHeight: 126, padding: 22, width: 238 },
+  categoryName: { color: design.colors.ink, fontSize: 18, fontWeight: '600', letterSpacing: -0.4 },
+  categoryDescription: { color: design.colors.muted, fontSize: 12, lineHeight: 20, marginTop: 10 },
   recordingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 28 },
-  pageEyebrow: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7, marginTop: 44 },
-  pageTitle: { color: '#142950', fontSize: 42, fontWeight: '800', marginTop: 8 },
-  pageDescription: { color: '#5b6e8d', fontSize: 15, lineHeight: 23, marginTop: 12, maxWidth: 650 },
+  pageEyebrow: { color: design.colors.accentInk, fontSize: 10, fontWeight: '700', letterSpacing: 2, marginTop: 48 },
+  pageTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 42, fontWeight: '400', letterSpacing: -1.2, lineHeight: 50, marginTop: 12 },
+  pageDescription: { color: design.colors.muted, fontSize: 15, lineHeight: 26, marginTop: 16, maxWidth: 650 },
   state: { alignItems: 'center', minHeight: 360, justifyContent: 'center' },
-  stateTitle: { color: '#142950', fontSize: 24, fontWeight: '800', marginTop: 15 },
-  stateText: { color: '#5b6e8d', fontSize: 14, marginTop: 12, textAlign: 'center' },
+  stateTitle: { color: design.colors.ink, fontSize: 24, fontWeight: '800', marginTop: 15 },
+  stateText: { color: design.colors.muted, fontSize: 14, marginTop: 12, textAlign: 'center' },
   libraryLoading: { alignItems: 'center', alignSelf: 'center', flexDirection: 'column', gap: 8, justifyContent: 'center', marginTop: 30, maxWidth: 420, minHeight: 92, paddingHorizontal: 16, width: '100%' },
   loadingWave: { alignItems: 'center', flexDirection: 'row', gap: 3, height: 24, justifyContent: 'center', width: 32 },
   loadingWaveBar: { backgroundColor: '#159b95', borderRadius: 2, width: 3 },

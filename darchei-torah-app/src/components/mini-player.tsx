@@ -1,3 +1,4 @@
+import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,7 +57,7 @@ export function MiniPlayer() {
     seekBy,
     resumeFromSavedPosition,
   } = useListener();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -120,8 +121,8 @@ export function MiniPlayer() {
           </View>
           <Pressable accessibilityLabel={`Volume ${Math.round(volume * 100)} percent. Press to change volume.`} onPress={cycleVolume} style={styles.compactVolume}><Text style={styles.compactVolumeIcon}>{volume === 0 ? '🔇' : '🔊'}</Text><Text style={styles.compactVolumeText}>{Math.round(volume * 100)}%</Text></Pressable>
           <View style={styles.speedOptions}>
-            <Text style={styles.volumeLabel}>Speed</Text>
-            {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
+            <Text style={styles.compactVolumeLabel}>Speed</Text>
+            {[1, 1.25, 1.5, 2].map((rate) => <Pressable key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, styles.compactSpeedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, styles.compactSpeedText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
           </View>
           {canContinue && <Pressable accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
         </View>
@@ -129,7 +130,7 @@ export function MiniPlayer() {
 
       {isDesktop && expanded && (
         <View pointerEvents="box-none" style={styles.panelAnchor}>
-          <View style={styles.panel}>
+          <ScrollView style={[styles.panel, { maxHeight: Math.max(220, height - 190) }]} contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
             <View style={styles.panelHeader}>
               <Text style={styles.panelTitle}>Now Playing</Text>
               <Pressable onPress={() => setExpanded(false)} style={styles.closeButton}>
@@ -204,7 +205,7 @@ export function MiniPlayer() {
             ) : (
               <Text style={styles.emptyText}>No queued recordings.</Text>
             )}
-          </View>
+          </ScrollView>
         </View>
       )}
     </>
@@ -213,109 +214,116 @@ export function MiniPlayer() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#102d58',
-    borderTopColor: '#315b8d',
-    borderTopWidth: 1,
-    bottom: 0,
+    backgroundColor: design.colors.navy,
+    borderColor: design.colors.navyRaised,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignSelf: 'center',
+    bottom: 12,
     alignItems: 'stretch',
     minHeight: 86,
-    paddingHorizontal: 12,
-    paddingTop: 9,
+    paddingHorizontal: 18,
+    paddingTop: 13,
     position: 'absolute',
-    width: '100%',
+    maxWidth: 1180,
+    width: '96%',
     zIndex: 12,
-    shadowColor: '#98afd0',
-    shadowOffset: { width: 0, height: -8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
+    shadowColor: design.colors.navy,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 28,
   },
   topRow: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 46, width: '100%' },
   identity: { alignItems: 'center', flex: 1, flexDirection: 'row' },
-  art: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
+  art: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 12, height: 44, justifyContent: 'center', overflow: 'hidden', width: 44 },
   mark: { height: 30, resizeMode: 'contain', width: 30 },
   copy: { flex: 1, marginLeft: 10 },
   title: { color: '#f5f8ff', fontSize: 13, fontWeight: '700' },
-  speaker: { color: '#b7c9e2', fontSize: 11, marginTop: 3 },
+  speaker: { color: design.colors.onNavy, fontSize: 11, marginTop: 3 },
   rightControls: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  play: { alignItems: 'center', backgroundColor: '#24b5ae', borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
-  playText: { color: '#ffffff', fontWeight: '800' },
-  expand: { backgroundColor: '#1d4678', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  expandText: { color: '#d9e8fb', fontSize: 11, fontWeight: '700' },
-  progress: { backgroundColor: '#315b8d', bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
-  fill: { backgroundColor: '#36c6bf', height: 3 },
+  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 999, height: 40, justifyContent: 'center', width: 40 },
+  playText: { color: design.colors.surface, fontWeight: '800' },
+  expand: { backgroundColor: design.colors.navyRaised, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  expandText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '700' },
+  progress: { backgroundColor: design.colors.navyRaised, bottom: 0, height: 3, left: 0, position: 'absolute', right: 0 },
+  fill: { backgroundColor: design.colors.accent, height: 3 },
   secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8, paddingTop: 7, width: '100%' },
   seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
-  seekControl: { backgroundColor: '#1d4678', borderColor: '#3e6c9e', borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
-  seekControlText: { color: '#d9e8fb', fontSize: 11, fontWeight: '800' },
-  compactVolume: { alignItems: 'center', backgroundColor: '#1d4678', borderColor: '#3e6c9e', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 5, minHeight: 30, paddingHorizontal: 9, paddingVertical: 5 },
+  seekControl: { backgroundColor: design.colors.navyRaised, borderColor: design.colors.navyRaised, borderRadius: 999, borderWidth: 1, minHeight: 30, paddingHorizontal: 8, paddingVertical: 6 },
+  seekControlText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '800' },
+  compactVolume: { alignItems: 'center', backgroundColor: design.colors.navyRaised, borderColor: design.colors.navyRaised, borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 5, minHeight: 30, paddingHorizontal: 9, paddingVertical: 5 },
   compactVolumeIcon: { fontSize: 13 },
-  compactVolumeText: { color: '#d9e8fb', fontSize: 11, fontWeight: '800' },
-  resumeButton: { alignSelf: 'center', backgroundColor: '#e5f7f4', borderColor: '#9ddbd2', borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
-  resumeText: { color: '#116d62', fontSize: 11, fontWeight: '800' },
-  panelAnchor: { position: 'absolute', right: 24, bottom: 88, zIndex: 20 },
+  compactVolumeText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '800' },
+  resumeButton: { alignSelf: 'center', backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 10, paddingHorizontal: 11, paddingVertical: 7 },
+  resumeText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '800' },
+  panelAnchor: { position: 'absolute', right: 24, bottom: 152, zIndex: 20 },
   panel: {
-    backgroundColor: '#fff',
-    borderColor: '#dfeaf7',
+    backgroundColor: design.colors.surface,
+    borderColor: design.colors.border,
     borderRadius: 24,
     borderWidth: 1,
-    width: 290,
-    padding: 12,
+    width: 320,
     shadowColor: '#6d8fc0',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.14,
     shadowRadius: 18,
   },
+  panelContent: { padding: 20 },
   panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  panelTitle: { color: '#142950', fontSize: 18, fontWeight: '800' },
+  panelTitle: { color: design.colors.ink, fontSize: 18, fontWeight: '800' },
   closeButton: { paddingHorizontal: 8, paddingVertical: 4 },
-  closeText: { color: '#2d6cdf', fontWeight: '700' },
+  closeText: { color: design.colors.accent, fontWeight: '700' },
   panelArtWrap: { alignItems: 'center', marginBottom: 8 },
   panelArt: { borderRadius: 10, height: 56, width: 56 },
   panelLogo: { height: 44, resizeMode: 'contain', width: 44 },
-  panelRecordingTitle: { color: '#142950', fontSize: 16, fontWeight: '800', lineHeight: 21, textAlign: 'center' },
-  panelSpeaker: { color: '#5b6e8d', fontSize: 10, marginTop: 2, textAlign: 'center' },
-  seekBar: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
-  seekFill: { backgroundColor: '#2d6cdf', height: '100%' },
+  panelRecordingTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '800', lineHeight: 21, textAlign: 'center' },
+  panelSpeaker: { color: design.colors.muted, fontSize: 10, marginTop: 2, textAlign: 'center' },
+  seekBar: { backgroundColor: design.colors.border, borderRadius: 999, height: 8, marginTop: 10, overflow: 'hidden' },
+  seekFill: { backgroundColor: design.colors.accent, height: '100%' },
   timesRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
-  timeText: { color: '#5b6e8d', fontSize: 12 },
-  skipButton: { backgroundColor: '#edf5ff', borderColor: '#bfd4ff', borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
-  skipButtonText: { color: '#1d4ea8', fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
+  timeText: { color: design.colors.muted, fontSize: 12 },
+  skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 14, paddingHorizontal: 14, paddingVertical: 8 },
+  skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
   panelControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 7, gap: 7 },
-  controlButton: { alignItems: 'center', backgroundColor: '#edf5ff', borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
-  controlButtonText: { color: '#1d4ea8', fontSize: 18, fontWeight: '700' },
-  controlButtonActive: { backgroundColor: '#d8f3ef', borderColor: '#58b9ad', borderWidth: 1 },
-  primaryControl: { alignItems: 'center', backgroundColor: '#2d6cdf', borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
-  primaryControlText: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
+  controlButton: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 999, height: 36, justifyContent: 'center', width: 36 },
+  controlButtonText: { color: design.colors.accentInk, fontSize: 18, fontWeight: '700' },
+  controlButtonActive: { backgroundColor: design.colors.mint, borderColor: design.colors.accent, borderWidth: 1 },
+  primaryControl: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 999, height: 44, justifyContent: 'center', width: 44 },
+  primaryControlText: { color: design.colors.surface, fontSize: 18, fontWeight: '800' },
   panelActionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  actionChip: { backgroundColor: '#edf5ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
-  actionChipText: { color: '#1d4ea8', fontSize: 12, fontWeight: '700' },
+  actionChip: { backgroundColor: design.colors.tint, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
+  actionChipText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
   rateRow: { alignItems: 'stretch', gap: 8, marginTop: 10, width: '100%' },
   panelSleep: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8 },
-  rateLabel: { color: '#142950', fontSize: 12, fontWeight: '700' },
-  rateValue: { color: '#2d6cdf', fontSize: 12, fontWeight: '800' },
+  rateLabel: { color: design.colors.ink, fontSize: 12, fontWeight: '700' },
+  rateValue: { color: design.colors.accent, fontSize: 12, fontWeight: '800' },
   volumeControl: { alignItems: 'center', flexDirection: 'row', flex: 1, gap: 8, minWidth: 150 },
-  volumeLabel: { color: '#142950', fontSize: 11, fontWeight: '700' },
-  volumeTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 8, marginTop: 0 },
-  volumeFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
-  volumeThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 2, height: 16, marginLeft: -8, top: -4, width: 16 },
-  volumeValue: { color: '#2d6cdf', fontSize: 10, fontWeight: '700' },
+  volumeLabel: { color: design.colors.ink, fontSize: 11, fontWeight: '700' },
+  volumeTrack: { backgroundColor: design.colors.border, borderRadius: 999, height: 8, marginTop: 0 },
+  volumeFill: { backgroundColor: design.colors.accent, borderRadius: 999 },
+  volumeThumb: { backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderWidth: 2, height: 16, marginLeft: -8, top: -4, width: 16 },
+  volumeValue: { color: design.colors.accent, fontSize: 10, fontWeight: '700' },
+  compactVolumeLabel: { color: design.colors.onNavy, fontSize: 10, fontWeight: '600' },
+  compactSpeedOption: { borderColor: '#426176', backgroundColor: design.colors.navyRaised },
+  compactSpeedText: { color: design.colors.onNavy },
   speedOptions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  speedOption: { borderColor: '#dfeaf7', borderRadius: 999, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 5 },
-  speedOptionActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  speedOptionText: { color: '#1d4ea8', fontSize: 10, fontWeight: '700' },
-  speedOptionTextActive: { color: '#ffffff' },
-  rateTrack: { backgroundColor: '#dfeaf7', borderRadius: 999, height: 16 },
-  rateFill: { backgroundColor: '#2d6cdf', borderRadius: 999 },
-  rateThumb: { backgroundColor: '#ffffff', borderColor: '#2d6cdf', borderWidth: 3 },
+  speedOption: { borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 5 },
+  speedOptionActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
+  speedOptionText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '700' },
+  speedOptionTextActive: { color: design.colors.surface },
+  rateTrack: { backgroundColor: design.colors.border, borderRadius: 999, height: 16 },
+  rateFill: { backgroundColor: design.colors.accent, borderRadius: 999 },
+  rateThumb: { backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderWidth: 3 },
   queueSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  queueSectionTitle: { color: '#142950', fontSize: 16, fontWeight: '800' },
-  clearQueueText: { color: '#2d6cdf', fontSize: 12, fontWeight: '700' },
+  queueSectionTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '800' },
+  clearQueueText: { color: design.colors.accent, fontSize: 12, fontWeight: '700' },
   queueList: { maxHeight: 100, marginTop: 8 },
-  queueItem: { alignItems: 'center', borderBottomColor: '#edf5ff', borderBottomWidth: 1, flexDirection: 'row', paddingVertical: 8 },
+  queueItem: { alignItems: 'center', borderBottomColor: design.colors.tint, borderBottomWidth: 1, flexDirection: 'row', paddingVertical: 8 },
   queueInfo: { flex: 1 },
-  queueTitle: { color: '#142950', fontSize: 13, fontWeight: '700' },
-  queueSpeaker: { color: '#5b6e8d', fontSize: 11, marginTop: 2 },
+  queueTitle: { color: design.colors.ink, fontSize: 13, fontWeight: '700' },
+  queueSpeaker: { color: design.colors.muted, fontSize: 11, marginTop: 2 },
   queueRemove: { paddingLeft: 8 },
-  queueRemoveText: { color: '#2d6cdf', fontSize: 18, fontWeight: '700' },
-  emptyText: { color: '#5b6e8d', fontSize: 12, marginTop: 12 },
+  queueRemoveText: { color: design.colors.accent, fontSize: 18, fontWeight: '700' },
+  emptyText: { color: design.colors.muted, fontSize: 12, marginTop: 12 },
 });
+
