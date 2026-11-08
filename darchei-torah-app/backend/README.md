@@ -22,7 +22,7 @@ When a Drive-backed public route fails, the server writes a structured `[drive-e
 
 ## Shivti Torah SignalWire telephone hotline
 
-The optional SignalWire Compatibility API hotline is disabled unless `HOTLINE_ENABLED=true`, `SIGNALWIRE_SIGNING_KEY`, both exact webhook URLs, and `HOTLINE_PUBLIC_BASE_URL` are all set. It uses the existing Drive discovery, homepage selections, and TorahAnytime Rabbi Pfeifer recordings; it does not copy audio or store call state in a database.
+The optional SignalWire Compatibility API hotline is disabled unless `HOTLINE_ENABLED=true`, `SIGNALWIRE_SIGNING_KEY`, both exact webhook URLs, and `HOTLINE_PUBLIC_BASE_URL` are all set. It uses the existing Drive discovery, homepage selections, and TorahAnytime Rabbi Pfeifer recordings; it keeps bounded temporary audio copies for fast telephone seeking and does not store caller state in a database.
 
 Set these Render environment variables on the existing Darchei backend service:
 
@@ -38,7 +38,31 @@ In the SignalWire Space, configure the existing local US number's voice webhook 
 
 `https://darchei-torah.onrender.com/api/hotline/voice`
 
-Set the gather callback base to `https://darchei-torah.onrender.com/api/hotline/gather`. The backend uses SignalWire's official `RestClient.validateRequest` implementation with `X-SignalWire-Signature` (and accepts `X-Twilio-Signature` as a Compatibility API fallback). It validates the exact configured public URL and preserves query strings used for caller state. Do not buy another number or put the Signing Key in the Expo app. Drive audio is served through a short-lived signed hotline URL, and the hotline proxies authorized TorahAnytime audio without exposing Drive credentials. The hotline is stateless and supports multiple callers. Playback uses a `<Play>` nested inside `<Gather>`, so digits interrupt playback and reach the existing gather handler. During playback, `1`/`3` seek 30 seconds backward/forward, `4`/`6` seek one minute backward/forward, `7`/`9` seek five minutes backward/forward, and `*` returns to the previous list. Seek requests are carried in signed state and audio tokens; when a recording has a known duration, the backend re-encodes the source with `ffmpeg` starting at the clamped offset before returning it to SignalWire.
+Set the gather callback base to `https://darchei-torah.onrender.com/api/hotline/gather`. Signature validation uses SignalWire's official `RestClient.validateRequest`, including the exact public URL and query string. The server accepts `X-SignalWire-Signature` and the Compatibility API's `X-Twilio-Signature` fallback. Invalid signatures remain forbidden; recovery never bypasses authentication.
+
+### Menus and listening controls
+
+- Main menu: `1` Featured, `2` Rabbis, `3` nested categories, `4` this week's Parsha, `5` continue the last shiur from **this call** when available, `6` help, `9` repeat. Latest shiurim stays removed.
+- List menus: `1`–`6` select the spoken choices, `7` previous page, `8` next page, `9` repeat, `*` back, `0` main menu. The complete catalog is paginated, including recordings beyond the old nine-item limit. Only the six spoken IDs are signed into each page, so a refresh cannot silently change what a number selects and large categories cannot generate enormous callback URLs.
+- Playback: `1`/`3` back/forward 30 seconds, `4`/`6` back/forward one minute, `7`/`9` back/forward five minutes, `2` pause/resume, `5` next shiur, `8` help (pauses), `#` restart, `*` previous list, `0` main menu. Seeking accounts for approximate elapsed playback time; telephone download/buffering latency can affect the exact position.
+- The introduction plays only on the initial call. Its signed audio URL uses the same failure recovery as recordings. A local `/shivti-intro.mp3` does not require a network round trip back to Render.
+
+### Reliability and operational checks
+
+The backend Docker image installs `ffmpeg`/`ffprobe` and copies `public/`, including the introduction. Rebuild the image when deploying these changes.
+
+The greeting and main-menu recovery respond without loading Drive. Catalog loading runs in the background, cached results are served immediately while refreshing, and a cold catalog waits at most one second per menu request before returning an interruptible loading/retry menu. Missing input posts back through `actionOnEmptyResult`; a redirect also remains as a fallback. The pound key is collected as input rather than treated as the end-of-input terminator.
+
+Signed menu state is bound to the provider's CallSid and expires after six hours. Audio links also expire after six hours so long shiurim do not lose their controls after 15 minutes. Returning to the menu retains only a compact, signed resume reference for the current call; phone numbers and caller identities are not stored.
+
+The audio seek cache uses the temporary data directory, at most six completed recordings and 256 MiB total, with a 96 MiB per-file cache limit, three concurrent downloads, two simultaneous seek transcodes, and six-hour expiry. Larger audio can still stream without a cached copy. Completed copies let `ffmpeg` seek **before** decoding; `ffprobe` clamps seeks to the actual file duration. Disk/cache failures must not interrupt an otherwise healthy live source. Failed source opens, unavailable `ffmpeg`, or an unreadable audio position return a small valid WAV tone instead of an HTTP error for a valid audio token; the following spoken Gather offers next/retry/back. A mid-stream network loss, provider outage, or application process restart still cannot be guaranteed recoverable.
+
+- Public readiness: `GET /api/hotline/health` returns `enabled`, `ready`, `warming`, and menu `version: 2`; it does not expose credentials or caller data.
+- Admin diagnostics: authenticated `GET /api/admin/hotline-status` returns aggregate catalog-wait, audio-failure, and signature-rejection counts plus the catalog load time. Counters reset on process restart. Signature rejection logs contain the route only.
+- Incoming call webhook: keep the configured SignalWire voice URL and method **POST** unchanged. Test the greeting, wait through the entire menu, then try category submenus, page changes, seek, pause/resume, and `*`/`0`.
+- Hosting matters: Render Free services sleep after 15 idle minutes and can take about a minute to start. No application code can answer a call while its host is asleep. Use an always-on backend for production calling, and configure the provider's fallback handler if the account supports one. This change does not purchase hosting or modify the SignalWire account.
+
+References: [SignalWire Gather](https://signalwire.com/docs/compatibility-api/cxml/reference/voice/gather), [Render Free service limitations](https://render.com/docs/free).
 
 Before enabling publicly, send a test request with the variables unset (it should receive a 404), then configure the variables, redeploy, enable the hotline, and call the number. Check Render logs for `hotline menu failed` or `hotline audio failed` without sharing credentials. Disable it immediately with `HOTLINE_ENABLED=false` if the test is unsuccessful.
 
@@ -78,3 +102,4 @@ GOOGLE_SERVICE_ACCOUNT_JSON=... npm start
 ```
 
 The service reads the local credential file when `GOOGLE_SERVICE_ACCOUNT_JSON` is absent. Do not place credentials in this repository.
+

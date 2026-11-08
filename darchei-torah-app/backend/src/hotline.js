@@ -46,7 +46,7 @@ function gather(action, prompt, options = {}) {
   const digits = options.digits || 1;
   const timeout = options.timeout || 15;
   // Continue with the same signed menu if the caller needs more time.
-  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST">${prompt}</Gather>${redirect(action)}`;
+  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST" actionOnEmptyResult="true" finishOnKey="">${prompt}</Gather>${redirect(action)}`;
 }
 
 function redirect(url) {
@@ -57,8 +57,8 @@ function tokenSignature(value, secret) {
   return crypto.createHmac('sha256', secret).update(value).digest('base64url');
 }
 
-function encodeToken(payload, secret, now = Date.now()) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(now / 1000) + tokenLifetimeSeconds })).toString('base64url');
+function encodeToken(payload, secret, now = Date.now(), lifetimeSeconds = tokenLifetimeSeconds) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(now / 1000) + lifetimeSeconds })).toString('base64url');
   return `${body}.${tokenSignature(body, secret)}`;
 }
 
@@ -211,11 +211,11 @@ function normalizeCatalog(catalog) {
     .filter((category) => category.recordingIds.length);
   return {
     recordings,
-    featured: (catalog?.featured || recordings.filter((recording) => recording.featured)).slice(0, maxMenuItems),
-    parsha: (catalog?.parsha || []).slice(0, maxMenuItems),
+    featured: (catalog?.featured || recordings.filter((recording) => recording.featured)),
+    parsha: (catalog?.parsha || []),
     pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
     categories,
-    rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id).slice(0, maxMenuItems) })).filter((rabbi) => rabbi.recordings.length),
+    rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id) })).filter((rabbi) => rabbi.recordings.length),
   };
 }
 
@@ -247,9 +247,9 @@ function audioTokenFor(recording, secret, offsetSeconds = 0) {
   const offset = Number(offsetSeconds);
   const offsetPayload = Number.isFinite(offset) && offset > 0 ? { offsetSeconds: offset } : {};
   if (recording.source === 'torahanytime' && /^https?:\/\//i.test(String(recording.streamUrl))) {
-    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload }, secret);
+    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload }, secret, Date.now(), 6 * 60 * 60);
   }
-  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload }, secret);
+  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload }, secret, Date.now(), 6 * 60 * 60);
 }
 
 module.exports = {
@@ -279,4 +279,5 @@ module.exports = {
   verifySignalWireSignature,
   xmlEscape,
 };
+
 

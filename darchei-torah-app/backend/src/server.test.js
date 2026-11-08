@@ -8,7 +8,7 @@ const path = require('node:path');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar } = require('./recording-date');
 const { initializeHomeCalendar } = require('./home-calendar');
-const { audioTokenFor } = require('./hotline');
+const { audioTokenFor, decodeToken } = require('./hotline');
 
 const originalGoogleAuth = google.auth.GoogleAuth;
 const originalDrive = google.drive;
@@ -59,9 +59,12 @@ async function request(pathname) {
   google.drive = () => ({
     files: {
       list: async () => ({ data: { files: [driveFile] } }),
-      get: async (request) => request.alt === 'media'
+      get: async (request) => {
+        if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
+        return request.alt === 'media'
         ? { status: 200, headers: {}, data: fsSync.createReadStream(path.join(__dirname, '../public/shivti-intro.mp3')) }
-        : { data: driveFile },
+        : { data: driveFile };
+      },
     },
   });
 
@@ -96,6 +99,8 @@ async function request(pathname) {
   assert.match(introResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await introResponse.arrayBuffer()).byteLength > 0);
 
+  // Proactive hotline warmup must see the same outage used by the fallback checks.
+  torahAnytimeAvailable = false;
   const hotlineUrl = 'https://darchei-torah.onrender.com/api/hotline/voice';
   const hotlineParams = { CallSid: 'CA123' };
   const hotlineSignatureData = Object.keys(hotlineParams).sort().reduce((result, key) => `${result}${key}${hotlineParams[key]}`, hotlineUrl);
@@ -110,7 +115,34 @@ async function request(pathname) {
   });
   assert.equal(hotlineResponse.status, 200);
   const voiceBody = await hotlineResponse.text();
-  assert.ok(voiceBody.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
+  const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
+  assert.equal(introToken.url, 'https://example.com/shivti-intro.mp3');
+  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
+  async function phoneStep(xml, digit, signatureOverride) {
+    const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
+    const parsed = new URL(action);
+    const params = { CallSid: 'CA123', ...(digit === undefined ? {} : { Digits: digit }) };
+    const data = Object.keys(params).sort().reduce((value, key) => `${value}${key}${params[key]}`, action);
+    const signature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(data).digest('base64');
+    const response = await fetch(`${serverUrl(appServer)}${parsed.pathname}${parsed.search}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-SignalWire-Signature': signatureOverride || signature }, body: new URLSearchParams(params),
+    });
+    return { status: response.status, xml: await response.text() };
+  }
+  assert.equal((await phoneStep(voiceBody, '3', 'invalid')).status, 403);
+  let menu = await phoneStep(voiceBody, '2');
+  assert.equal(menu.status, 200);
+  assert.match(menu.xml, /<Gather/);
+  for (const key of ['9', undefined, '#', '8', '7', '*', '0', '6']) {
+    menu = await phoneStep(menu.xml, key);
+    assert.equal(menu.status, 200);
+    assert.match(menu.xml, /<Gather/);
+  }
+  const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
+  assert.equal((await health.json()).version, 2);
+  const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
+  assert.equal(diagnosticResponse.status, 401);
+
 
   torahAnytimeAvailable = false;
   const laterMenuUrl = 'https://darchei-torah.onrender.com/api/hotline/gather';
@@ -133,6 +165,27 @@ async function request(pathname) {
   assert.equal(offsetAudioResponse.status, 200);
   assert.match(offsetAudioResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await offsetAudioResponse.arrayBuffer()).byteLength > 0);
+
+  const concurrentToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 2);
+  const concurrentAudio = await Promise.all(Array.from({ length: 3 }, async () => {
+    const response = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${concurrentToken}`);
+    assert.equal(response.status, 200);
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+    return response.headers.get('content-type');
+  }));
+  assert.ok(concurrentAudio.some((type) => /audio\/wav/.test(type)), 'Busy seeking should recover with audio, not crash the service');
+
+  const beyondEndToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 999999);
+  const beyondEnd = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${beyondEndToken}`);
+  assert.equal(beyondEnd.status, 200);
+  assert.match(beyondEnd.headers.get('content-type'), /audio\/mpeg/);
+  await beyondEnd.arrayBuffer();
+
+  const missingToken = audioTokenFor({ id: 'missing-recording' }, process.env.SIGNALWIRE_SIGNING_KEY);
+  const missingAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${missingToken}`);
+  assert.equal(missingAudio.status, 200);
+  assert.match(missingAudio.headers.get('content-type'), /audio\/wav/);
+  assert.equal(Buffer.from(await missingAudio.arrayBuffer()).toString('ascii', 0, 4), 'RIFF');
 
   let result = await request('/api/home');
   assert.equal(result.response.status, 200);
@@ -164,3 +217,4 @@ async function request(pathname) {
     if (torahAnytimeServer) await new Promise((resolve) => torahAnytimeServer.close(resolve));
     if (temporaryDirectory) await fs.rm(temporaryDirectory, { recursive: true, force: true });
   });
+

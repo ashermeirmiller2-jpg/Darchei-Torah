@@ -16,7 +16,10 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, categoryMenuItems, categorySelectionPrompt, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackOffset, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
+const { audioTokenFor, decodeToken, exactWebhookUrl, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
+const { createHotlineMenu } = require('./hotline-menu');
+const { createHotlineAudioCache } = require('./hotline-audio-cache');
+const { withDeadline, unavailableAudio } = require('./hotline-reliability');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -42,42 +45,46 @@ function writeStreamToFile(stream, filePath) {
   });
 }
 
-function streamAudioFromOffset(input, offsetSeconds, res) {
-  return new Promise((resolve, reject) => {
-    const transcoder = spawn('ffmpeg', [
-      '-hide_banner',
-      '-loglevel', 'error',
-      '-i', 'pipe:0',
-      '-ss', String(offsetSeconds),
-      '-vn',
-      '-acodec', 'libmp3lame',
-      '-f', 'mp3',
-      'pipe:1',
-    ]);
-    let settled = false;
-    const fail = (error) => {
-      if (settled) return;
-      settled = true;
-      if (!res.headersSent) reject(error);
-      else {
-        res.destroy(error);
-        resolve();
-      }
-    };
-    input.on('error', fail);
-    transcoder.on('error', fail);
-    transcoder.stdout.on('error', fail);
-    transcoder.on('close', (code) => {
-      if (code && !settled) return fail(new Error(`ffmpeg exited with code ${code}`));
-      if (!settled) {
+let hotlineSeeksInFlight = 0;
+async function streamAudioFromOffset(filePath, offsetSeconds, res) {
+  if (hotlineSeeksInFlight >= 2) throw new Error('Audio seeking is busy. Please retry.');
+  hotlineSeeksInFlight += 1;
+  try {
+    const { stdout } = await runCommand('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath], { timeout: 1000 });
+    const actualDuration = Number(stdout.trim());
+    if (!Number.isFinite(actualDuration) || actualDuration <= 0) throw new Error('Audio duration is unavailable');
+    offsetSeconds = Math.max(0, Math.min(Math.max(0, actualDuration - 0.25), offsetSeconds));
+    return await new Promise((resolve, reject) => {
+      // Seek in the completed local file before decoding, rather than decoding from byte zero.
+      const transcoder = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', String(offsetSeconds), '-i', filePath, '-vn', '-acodec', 'libmp3lame', '-f', 'mp3', 'pipe:1']);
+      let settled = false;
+      let started = false;
+      const timer = setTimeout(() => finish(new Error('Audio seek timed out')), 2000);
+      const finish = (error) => {
+        if (settled) return;
         settled = true;
-        resolve();
-      }
+        clearTimeout(timer);
+        res.removeListener('close', close);
+        if (error) transcoder.kill();
+        if (error && !res.headersSent) reject(error);
+        else { if (error && !res.writableEnded) res.end(); resolve(); }
+      };
+      const close = () => { if (!res.writableEnded) transcoder.kill(); finish(); };
+      res.once('close', close);
+      transcoder.once('error', finish);
+      transcoder.stdout.once('error', finish);
+      transcoder.stdout.once('end', () => { if (!started) finish(new Error('No audio at this position')); });
+      transcoder.stdout.once('readable', () => {
+        if (!transcoder.stdout.readableLength || settled) return;
+        started = true;
+        clearTimeout(timer);
+        res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/mpeg' });
+        transcoder.stdout.pipe(res);
+      });
+      transcoder.once('close', (code) => finish(code || !started ? new Error('Audio seek failed') : null));
+      transcoder.stderr.resume();
     });
-    res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/mpeg' });
-    transcoder.stdout.pipe(res);
-    input.pipe(transcoder.stdin);
-  });
+  } finally { hotlineSeeksInFlight -= 1; }
 }
 
 const app = express();
@@ -359,9 +366,9 @@ function getCredentials() {
 
 async function getDrive() {
   if (driveClient) return driveClient;
-  const auth = new google.auth.GoogleAuth({ credentials: getCredentials(), scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
-  await auth.getAccessToken();
-  driveClient = google.drive({ version: 'v3', auth });
+  const auth = new google.auth.GoogleAuth({ credentials: getCredentials(), scopes: ['https://www.googleapis.com/auth/drive.readonly'], clientOptions: { transporterOptions: { timeout: 15000 } } });
+  await withDeadline(auth.getAccessToken(), 12000, 'Drive authorization timed out');
+  driveClient = google.drive({ version: 'v3', auth, timeout: 15000 });
   return driveClient;
 }
 
@@ -1045,15 +1052,6 @@ function hotlineWebhookUrl(kind, req) {
 function hotlineSecret() {
   return String(process.env.HOTLINE_STATE_SECRET || process.env.SIGNALWIRE_SIGNING_KEY || '').trim();
 }
-function hotlineUrl(pathname, state) {
-  const configured = pathname.endsWith('/voice')
-    ? process.env.SIGNALWIRE_VOICE_WEBHOOK_URL
-    : process.env.SIGNALWIRE_GATHER_WEBHOOK_URL;
-  const url = String(configured || `${hotlineBaseUrl()}${pathname}`).replace(/\/+$/, '');
-  if (!state) return url;
-  const token = encodeToken(state, hotlineSecret());
-  return `${url}?state=${encodeURIComponent(token)}`;
-}
 function hotlineRequestIsValid(req) {
   const kind = req.path.endsWith('/voice') ? 'voice' : 'gather';
   const url = hotlineWebhookUrl(kind, req);
@@ -1066,222 +1064,119 @@ function hotlineRequestIsValid(req) {
       params: req.body || {},
     });
 }
+const hotlineDiagnostics = { catalogWaits: 0, signatureFailures: 0, audioFailures: 0 };
+const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotline-audio'));
+const hotlineFallbackAudio = unavailableAudio();
 async function getHotlineCatalog() {
   if (hotlineCatalogCache && hotlineCatalogCache.expiresAt > Date.now()) return hotlineCatalogCache.value;
   if (hotlineCatalogPromise) return hotlineCatalogPromise;
-  hotlineCatalogPromise = Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings().catch((error) => {
-    console.error('hotline TorahAnytime catalog unavailable', safeErrorCode(error));
-    return [];
-  })]).then(([content, covers, discovery, externalRecordings]) => {
+  const source = Promise.all([readContent(), getRecordingDiscovery(),
+    withDeadline(getTorahAnytimeRecordings(), 1500).catch(() => torahAnytimeCache?.recordings || []),
+  ]).then(([content, discovery, externalRecordings]) => {
     const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
-    const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings);
-    const value = normalizeCatalog({
-      recordings: home.recordings,
-      featured: home.featuredShiurim,
-      parsha: home.thisWeekParshaRecordings,
-      categories: home.categories,
-    });
-    hotlineCatalogCache = { value, expiresAt: Date.now() + 30_000 };
+    // Telephone menus need no artwork or cover downloads.
+    const home = buildHome(content, files, {}, discovery.rootContents.folders, externalRecordings);
+    return normalizeCatalog({ recordings: home.recordings, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories });
+  });
+  hotlineCatalogPromise = withDeadline(source, 30000).then((value) => {
+    hotlineCatalogCache = { value, loadedAt: Date.now(), expiresAt: Date.now() + 5 * 60 * 1000 };
     return value;
   }).finally(() => { hotlineCatalogPromise = null; });
   return hotlineCatalogPromise;
 }
-function hotlineRecordingMap(catalog) {
-  return new Map(catalog.recordings.map((recording) => [String(recording.id), recording]));
-}
 async function getHotlineCatalogForCall() {
-  let timer;
-  try {
-    return await Promise.race([
-      getHotlineCatalog(),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Hotline catalog timed out')), 8000);
-      }),
-    ]);
-  } catch (error) {
-    // A previously loaded catalog keeps browsing available during a source outage.
-    if (hotlineCatalogCache?.value) return hotlineCatalogCache.value;
-    throw error;
-  } finally {
-    clearTimeout(timer);
+  const refresh = getHotlineCatalog();
+  if (hotlineCatalogCache?.value) {
+    refresh.catch(() => {});
+    return hotlineCatalogCache.value;
   }
+  return withDeadline(refresh, 1000, 'Hotline library is loading');
 }
-function hotlineStateRecordings(catalog, state) {
-  const all = hotlineRecordingMap(catalog);
-  return (state?.ids || []).map((id) => all.get(String(id))).filter(Boolean);
-}
-function hotlineRecordingListResponse(actionUrl, recordings, prompt) {
-  return twiml([gather(actionUrl, selectionPrompt(recordings, prompt))]);
-}
-function hotlineCategoryMenuResponse(catalog, parentId = null) {
-  const items = categoryMenuItems(catalog, parentId);
-  const state = { mode: 'categories', parentId };
-  return twiml([gather(hotlineUrl('/api/hotline/gather', state), categorySelectionPrompt(items))]);
-}
-function hotlineReturnMenuResponse(catalog, returnMenu) {
-  if (!returnMenu || returnMenu.kind === 'main') return menuPrompt(hotlineUrl('/api/hotline/gather'));
-  const recordings = hotlineStateRecordings(catalog, returnMenu);
-  const state = { mode: 'recordings', ids: recordings.map((recording) => recording.id), prompt: returnMenu.prompt, returnMenu };
-  return hotlineRecordingListResponse(hotlineUrl('/api/hotline/gather', state), recordings, returnMenu.prompt);
-}
-function hotlinePlaybackResponse(recording, state) {
-  const offset = Number(state.offsetSeconds) || 0;
-  const audioToken = audioTokenFor(recording, hotlineSecret(), offset);
-  const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioToken)}`;
-  return playbackPrompt(hotlineUrl('/api/hotline/gather', state), recording, audioUrl);
-}
+const hotlineMenus = createHotlineMenu({
+  getCatalog: getHotlineCatalogForCall,
+  secret: hotlineSecret,
+  actionUrl: () => process.env.SIGNALWIRE_GATHER_WEBHOOK_URL,
+  audioBaseUrl: hotlineBaseUrl,
+  log: (_event, error) => { hotlineDiagnostics.catalogWaits += 1; hotlineDiagnostics.lastCatalogError = safeErrorCode(error); },
+});
 function hotlineResponse(res, body) {
   res.type('text/xml').set('Cache-Control', 'no-store').send(body);
 }
-function hotlineUnavailable(res) {
-  return res.status(404).type('text/plain').send('Hotline is not configured');
-}
-function hotlineForbidden(res) {
-  return res.status(403).type('text/plain').send('Forbidden');
-}
-app.post('/api/hotline/voice', async (req, res) => {
-  if (!isHotlineEnabled()) return hotlineUnavailable(res);
-  if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
-  hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather'), process.env.HOTLINE_INTRO_AUDIO_URL));
-});
-app.post('/api/hotline/gather', async (req, res) => {
-  if (!isHotlineEnabled()) return hotlineUnavailable(res);
-  if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
-  try {
-    const digit = String(req.body?.Digits || '').trim();
-    const encodedState = String(req.query?.state || '').trim();
-    const state = encodedState ? decodeToken(encodedState, hotlineSecret()) : null;
-    if (encodedState && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-    // Main-menu recovery must not depend on Google Drive or TorahAnytime responding.
-    if (digit === '0' || (!state && (!digit || digit === '*' || digit === '9'))) {
-      return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-    }
-    const catalog = await getHotlineCatalogForCall();
-    // A Gather timeout redirects here without Digits; render the current menu again.
-    if (!digit && state?.mode === 'playback') return hotlineResponse(res, hotlineReturnMenuResponse(catalog, state.returnMenu));
-    if ((!digit || digit === '*') && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-    if (!state) {
-      if (digit === '9' || digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (digit === '2') {
-        const stateToken = { mode: 'rabbis', ids: catalog.rabbis.map((rabbi) => rabbi.id) };
-        return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
-      }
-      if (digit === '3') {
-        return hotlineResponse(res, hotlineCategoryMenuResponse(catalog));
-      }
-      const section = menuSectionForDigit(digit, catalog);
-      if (!section || !section[1].length) return hotlineResponse(res, twiml([say('That selection is unavailable. Press 9 to repeat the menu.'), gather(hotlineUrl('/api/hotline/gather'), say('Enter a menu choice.'))]));
-      const stateToken = {
-        mode: 'recordings',
-        ids: section[1].map((recording) => recording.id),
-        prompt: `${section[0]}.`,
-        returnMenu: { kind: digit === '1' ? 'featured' : 'parsha', ids: section[1].map((recording) => recording.id), prompt: `${section[0]}.` },
-      };
-      return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(section[1], `${section[0]}.`))]));
-    }
-    if (digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-    if (state.mode === 'rabbis') {
-      if (digit === '*') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (!digit || digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
-      const rabbi = selectionForDigit(catalog.rabbis, digit);
-      if (!rabbi) return hotlineResponse(res, twiml([say('Invalid Rabbi selection.'), redirect(hotlineUrl('/api/hotline/gather'))]));
-      const nextState = {
-        mode: 'recordings',
-        ids: rabbi.recordings.map((recording) => recording.id),
-        prompt: `${rabbi.name}.`,
-        returnMenu: { kind: 'rabbi', id: rabbi.id, ids: rabbi.recordings.map((recording) => recording.id), prompt: `${rabbi.name}.` },
-      };
-      return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', nextState), selectionPrompt(rabbi.recordings, `${rabbi.name}.`))]));
-    }
-    if (state.mode === 'categories') {
-      const parent = catalog.categories.find((category) => category.id === state.parentId);
-      if (digit === '*') return hotlineResponse(res, state.parentId
-        ? hotlineCategoryMenuResponse(catalog, parent?.parentId || null)
-        : menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (!digit || digit === '9') return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, state.parentId));
-      const category = selectionForDigit(categoryMenuItems(catalog, state.parentId), digit);
-      if (!category) return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, state.parentId));
-      if (!category.recordingsOnly && categoryMenuItems(catalog, category.id).length) {
-        return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, category.id));
-      }
-      const nextState = {
-        mode: 'recordings',
-        ids: category.recordingIds,
-        prompt: `${category.name}.`,
-        returnMenu: { kind: 'category', id: category.id, ids: category.recordingIds, prompt: `${category.name}.` },
-      };
-      const recordings = hotlineStateRecordings(catalog, nextState);
-      return hotlineResponse(res, hotlineRecordingListResponse(hotlineUrl('/api/hotline/gather', nextState), recordings, nextState.prompt));
-    }
-    if (state.mode === 'recordings') {
-      const recordings = hotlineStateRecordings(catalog, state);
-      if (digit === '*') return hotlineResponse(res, state.returnMenu?.kind === 'category'
-        ? hotlineCategoryMenuResponse(catalog, catalog.categories.find((category) => category.id === state.returnMenu.id)?.parentId || null)
-        : menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (!digit || digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(recordings, 'Please choose a shiur.'))]));
-      const selected = selectionForDigit(recordings, digit);
-      if (!selected) return hotlineResponse(res, twiml([say('Invalid shiur selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
-      const nextState = {
-        mode: 'playback',
-        ids: recordings.map((recording) => recording.id),
-        index: recordings.indexOf(selected),
-        offsetSeconds: 0,
-        returnMenu: state.returnMenu || { kind: 'recordings', ids: recordings.map((recording) => recording.id), prompt: state.prompt || 'Choose a shiur.' },
-      };
-      return hotlineResponse(res, hotlinePlaybackResponse(selected, nextState));
-    }
-    if (state.mode === 'playback') {
-      const recordings = hotlineStateRecordings(catalog, state);
-      const currentIndex = Math.max(0, Math.min(Number(state.index) || 0, recordings.length - 1));
-      const recording = recordings[currentIndex];
-      if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (digit === '*') return hotlineResponse(res, hotlineReturnMenuResponse(catalog, state.returnMenu));
-      const control = controlForDigit(digit);
-      if (typeof control !== 'number') return hotlineResponse(res, twiml([say('Press a listed playback control.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
-      const offsetSeconds = playbackOffset(state.offsetSeconds, control, recording.durationSeconds);
-      if (offsetSeconds === null) return hotlineResponse(res, twiml([say('Seeking is unavailable for this recording.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
-      const nextState = { ...state, index: currentIndex, offsetSeconds };
-      return hotlineResponse(res, hotlinePlaybackResponse(recording, nextState));
-    }
-    return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-  } catch (error) {
-    console.error('hotline menu failed', safeErrorCode(error));
-    hotlineResponse(res, twiml([
-      say('The library is taking longer than expected. Please try your selection again.'),
-      gather(hotlineUrl('/api/hotline/gather'), say('Press 1 for featured shiurim, 2 for Rabbis, 3 for categories, or 4 for this week\'s Parsha.')),
-    ]));
+function requireHotline(req, res, next) {
+  if (!isHotlineEnabled()) return res.status(404).type('text/plain').send('Hotline is not configured');
+  if (!hotlineRequestIsValid(req)) {
+    hotlineDiagnostics.signatureFailures += 1;
+    console.error('hotline signature rejected', { route: req.path });
+    return res.status(403).type('text/plain').send('Forbidden');
   }
-});
-app.get('/api/hotline/audio/:token', async (req, res) => {
-  if (!isHotlineEnabled()) return hotlineUnavailable(res);
-  const token = decodeToken(req.params.token, hotlineSecret());
-  if (!token) return res.status(404).type('text/plain').send('Audio link expired');
+  next();
+}
+app.post('/api/hotline/voice', requireHotline, (req, res) => {
+  // Answer immediately. Catalog preparation runs without delaying the greeting.
+  let introUrl;
   try {
-    if (token.kind === 'external') {
-      const response = await fetch(String(token.url));
-      if (!response.ok || !response.body) return res.status(404).end();
-      const offsetSeconds = Number(token.offsetSeconds) || 0;
-      if (offsetSeconds > 0) return await streamAudioFromOffset(Readable.fromWeb(response.body), offsetSeconds, res);
-      res.status(response.status).set({ 'Cache-Control': 'no-store', 'Content-Type': response.headers.get('content-type') || 'audio/mpeg' });
-      if (response.headers.get('content-length')) res.set('Content-Length', response.headers.get('content-length'));
-      return Readable.fromWeb(response.body).pipe(res);
+    const intro = new URL(process.env.HOTLINE_INTRO_AUDIO_URL);
+    if (intro.protocol === 'https:') introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro.toString() }, hotlineSecret()))}`;
+  } catch {}
+  hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl));
+  getHotlineCatalog().catch(() => {});
+});
+app.post('/api/hotline/gather', requireHotline, async (req, res) => {
+  hotlineResponse(res, await hotlineMenus.respond({ digit: req.body?.Digits, token: String(req.query?.state || ''), callId: String(req.body?.CallSid || '') }));
+});
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 2 }));
+app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
+  ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
+}));
+async function openHotlineAudioSource(token, signal) {
+  if (token.kind === 'external') {
+    const url = new URL(token.url);
+    if (url.origin === hotlineBaseUrl() && url.pathname === '/shivti-intro.mp3') {
+      const filePath = path.join(__dirname, '../public/shivti-intro.mp3');
+      const metadata = await fsp.stat(filePath);
+      return { stream: fs.createReadStream(filePath), contentType: 'audio/mpeg', size: metadata.size };
     }
-    if (token.kind !== 'drive' || !validId(token.id)) return res.status(404).end();
-    const drive = await getDrive();
-    const metadata = await getRecordingMetadata(drive, token.id);
-    const contentType = audioContentType(metadata);
-    if (!contentType) return res.status(404).end();
-    const range = req.get('range');
-    const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: range } : undefined });
-    const offsetSeconds = Number(token.offsetSeconds) || 0;
-    if (offsetSeconds > 0) return await streamAudioFromOffset(response.data, offsetSeconds, res);
-    res.status(response.status === 206 ? 206 : 200).set({ 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Type': contentType });
-    if (response.headers['content-length']) res.set('Content-Length', String(response.headers['content-length']));
-    if (response.headers['content-range']) res.set('Content-Range', String(response.headers['content-range']));
-    return response.data.pipe(res);
+    const response = await fetch(String(token.url), { signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) });
+    if (!response.ok || !response.body || /text\/html|application\/json/i.test(response.headers.get('content-type') || '')) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('Audio source unavailable');
+    }
+    return { stream: Readable.fromWeb(response.body), contentType: response.headers.get('content-type') || 'audio/mpeg', size: Number(response.headers.get('content-length')) || null };
+  }
+  if (token.kind !== 'drive' || !validId(token.id)) throw new Error('Invalid audio source');
+  const drive = await getDrive();
+  const metadata = await getRecordingMetadata(drive, token.id, { signal, timeout: 10000 });
+  const contentType = audioContentType(metadata);
+  if (!contentType) throw new Error('Audio is unavailable');
+  const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', timeout: 15000, signal });
+  return { stream: response.data, contentType, size: Number(metadata.size) || null };
+}
+function hotlineAudioUnavailable(res) {
+  if (res.headersSent) { if (!res.writableEnded) res.end(); return; }
+  res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/wav', 'Content-Length': String(hotlineFallbackAudio.length) }).end(hotlineFallbackAudio);
+}
+app.get('/api/hotline/audio/:token', async (req, res) => {
+  if (!isHotlineEnabled()) return res.status(404).end();
+  const token = decodeToken(req.params.token, hotlineSecret());
+  if (!token || !['drive', 'external'].includes(token.kind)) return res.status(404).end();
+  try {
+    const offset = Math.max(0, Number(token.offsetSeconds) || 0);
+    const entry = await hotlineAudioCache.open(token, async (source) => {
+      const controller = new AbortController();
+      try { return await withDeadline(openHotlineAudioSource(source, controller.signal), 4000); }
+      catch (error) { controller.abort(); throw error; }
+    }, offset ? null : res);
+    if (res.headersSent || res.writableEnded || entry?.streamed) return;
+    if (!entry) return hotlineAudioUnavailable(res);
+    if (offset) return await streamAudioFromOffset(entry.path, offset, res);
+    res.status(200).type(entry.contentType);
+    const stream = fs.createReadStream(entry.path);
+    stream.on('error', () => hotlineAudioUnavailable(res));
+    stream.pipe(res);
   } catch (error) {
-    console.error('hotline audio failed', driveErrorDetails(error));
-    return res.status(404).end();
+    hotlineDiagnostics.audioFailures += 1;
+    console.error('hotline audio unavailable', { code: safeErrorCode(error) });
+    hotlineAudioUnavailable(res);
   }
 });
 app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
@@ -1586,12 +1481,12 @@ app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
   }
 });
 app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, recordingTimeZone, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
-async function getRecordingMetadata(drive, recordingId) {
+async function getRecordingMetadata(drive, recordingId, options = {}) {
   const response = await drive.files.get({
     fileId: recordingId,
     fields: 'id,name,mimeType,size,videoMediaMetadata',
     supportsAllDrives: false,
-  });
+  }, options);
   return response.data;
 }
 app.get('/api/recordings/:id', async (req, res) => {
@@ -1673,6 +1568,10 @@ if (require.main === module) {
   app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
     startDurationHydrationWorker();
+    if (isHotlineEnabled()) {
+      getHotlineCatalog().catch(() => {});
+      setInterval(() => getHotlineCatalog().catch(() => {}), 60_000).unref();
+    }
   });
 
   Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).catch((error) => {
@@ -1681,4 +1580,5 @@ if (require.main === module) {
 }
 
 module.exports = { app, getTorahAnytimeRecordings };
+
 

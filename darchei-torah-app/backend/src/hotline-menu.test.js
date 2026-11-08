@@ -1,0 +1,97 @@
+const assert = require('node:assert/strict');
+const { createHotlineMenu, pageItems } = require('./hotline-menu');
+const { normalizeCatalog, decodeToken, encodeToken } = require('./hotline');
+
+async function run() {
+  const secret = 'menu-test-secret';
+  let clock = Date.now();
+  let unavailable = false;
+  let requests = 0;
+  const recordings = Array.from({ length: 1000 }, (_, index) => ({
+    id: `recording-${index}`, streamUrl: '/audio', title: 'A long title that should never be read aloud',
+    rabbiId: 'rabbi', rabbiName: 'Rabbi Cohen', categoryId: index % 2 ? 'biyun' : 'bekiyus',
+    category: index % 2 ? 'Biyun' : 'Bekiyus', recordingDate: '2026-11-08', durationSeconds: 3600,
+  }));
+  const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: recordings, categories: [
+    { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' },
+  ] });
+  assert.equal(catalog.featured.length, 1000);
+  assert.equal(catalog.rabbis[0].recordings.length, 1000);
+  const menu = createHotlineMenu({ getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock });
+  function state(xml) {
+    assert.match(xml, /actionOnEmptyResult="true" finishOnKey=""/);
+    assert.doesNotMatch(xml, /<Hangup|Goodbye|long title/);
+    const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
+    assert.ok(action.length < 1600, 'Large catalogs must use compact callback URLs');
+    const token = new URL(action).searchParams.get('state');
+    return { token, value: decodeToken(token, secret, clock) };
+  }
+  const step = (xml, digit = '', callId = 'call-a') => menu.respond({ digit, token: state(xml).token, callId });
+  const initial = menu.voice('call-a', 'https://example.com/intro.mp3');
+  assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
+  const home = await step(initial);
+  assert.doesNotMatch(home, /<Play>/);
+  assert.equal(requests, 0, 'Main menu does not wait for the catalog');
+  assert.match(await step(home, '6'), /Menus use 1 through 6/);
+  const root = await step(home, '3');
+  assert.match(root, /1\. Kiddushin/);
+  assert.doesNotMatch(root, /1\. Bekiyus/);
+  const children = await step(root, '1');
+  assert.match(children, /1\. Bekiyus/);
+  assert.match(children, /2\. Biyun/);
+  const list = await step(children, '1');
+  assert.match(list, /500 shee-oor-im/);
+  assert.deepEqual(pageItems(recordings, 1).items.map((recording) => recording.id), recordings.slice(6, 12).map((recording) => recording.id));
+  const secondPage = await step(list, '8');
+  assert.equal(state(secondPage).value.page, 1);
+  assert.equal(state(await step(secondPage, '7')).value.page, 0);
+  assert.equal(state(await step(secondPage, '9')).value.page, 1);
+  assert.match(await step(list, '*'), /1\. Bekiyus/);
+  assert.match(await step(children, '*'), /1\. Kiddushin/);
+  catalog.recordings.reverse();
+  const stableSelection = await step(list, '1');
+  assert.equal(state(stableSelection).value.recordingId, 'recording-0', 'Selections must match what the caller heard even after a catalog reorder');
+  catalog.recordings.reverse();
+  let playing = await step(list, '1');
+  let playingState = state(playing).value;
+  assert.match(playing, /<Play>/);
+  clock = playingState.playedAt + 60_000;
+  playing = await step(playing, '1');
+  assert.equal(state(playing).value.offsetSeconds, 30, 'Rewind follows elapsed playback time');
+  clock = state(playing).value.playedAt + 20_000;
+  const paused = await step(playing, '2');
+  assert.doesNotMatch(paused, /<Play>/);
+  assert.equal(state(paused).value.offsetSeconds, 50);
+  clock += 20 * 60_000;
+  const resumed = await step(paused, '2');
+  assert.equal(state(resumed).value.offsetSeconds, 50, 'Time spent paused must not advance playback');
+  const replayed = await step(resumed, '#');
+  assert.equal(state(replayed).value.offsetSeconds, 0);
+  const next = await step(replayed, '5');
+  assert.equal(state(next).value.recordingId, 'recording-2');
+  const help = await step(next, '8');
+  assert.match(help, /2 pause or resume/);
+  assert.equal(state(help).value.paused, true);
+  unavailable = true;
+  const returningHome = await step(next, '0');
+  assert.match(returningHome, /continue your last shee-oor from this call/);
+  const pending = await step(home, '3');
+  assert.equal(state(pending).value.mode, 'loading');
+  let waiting = pending;
+  for (let index = 0; index < 30; index += 1) waiting = await step(waiting);
+  assert.equal(state(waiting).value.mode, 'loading');
+  assert.equal(state(await step(waiting, '0')).value.mode, 'main');
+  unavailable = false;
+  assert.match(await step(waiting), /1\. Kiddushin/);
+  const continued = await step(returningHome, '5');
+  assert.equal(state(continued).value.recordingId, state(next).value.recordingId);
+  const otherCall = await step(continued, '1', 'call-b');
+  assert.equal(state(otherCall).value.mode, 'main');
+  const expired = encodeToken({ v: 2, mode: 'recordings', callId: 'call-a' }, secret, clock - 7 * 60 * 60_000);
+  state(await menu.respond({ token: expired, callId: 'call-a', digit: '1' }));
+  for (const xml of [home, root, children, list, playing, paused]) {
+    for (const digit of ['', '0', '*', '#', '1', '2', '3', '4', '5', '6', '7', '8', '9']) state(await step(xml, digit));
+  }
+  console.log('Hotline pagination, long calls, pause/resume, seeking, isolation, and loading recovery passed');
+}
+run().catch((error) => { console.error(error); process.exitCode = 1; });
