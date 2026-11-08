@@ -101,8 +101,30 @@ function spokenRecordingLabel(recording) {
   return datePrefix ? datePrefix[0] : label;
 }
 
+function spokenRecordingSummary(recording) {
+  const dateValue = recording?.recordingDate || recording?.englishDate || recording?.date || recording?.recordedAt;
+  let date = '';
+  if (dateValue) {
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(String(dateValue))
+      ? new Date(`${dateValue}T12:00:00.000Z`)
+      : new Date(dateValue);
+    if (!Number.isNaN(parsed.getTime())) {
+      const currentYear = new Date().getUTCFullYear();
+      const parts = new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        ...(parsed.getUTCFullYear() === currentYear ? {} : { year: 'numeric' }),
+        timeZone: 'UTC',
+      }).formatToParts(parsed);
+      date = parts.filter((part) => part.type !== 'literal').map((part) => part.value).join(' ');
+    }
+  }
+  const category = recording?.category || recording?.categoryPath?.at(-1)?.name;
+  return [date, recording?.rabbiName || recording?.rabbi, category].filter((value) => String(value || '').trim()).join('. ');
+}
+
 function selectionPrompt(items, intro) {
-  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingLabel(item)}`);
+  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingSummary(item) || (item.streamUrl ? 'Recording' : spokenRecordingLabel(item))}`);
   return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
 }
 
@@ -115,7 +137,7 @@ function validIntroAudioUrl(value) {
   }
 }
 
-function menuPrompt(actionUrl, introAudioUrl = process.env.HOTLINE_INTRO_AUDIO_URL) {
+function menuPrompt(actionUrl, introAudioUrl = null) {
   const intro = validIntroAudioUrl(introAudioUrl);
   return twiml([
     ...(intro ? [`<Play>${xmlEscape(intro)}</Play>`] : []),
@@ -123,8 +145,8 @@ function menuPrompt(actionUrl, introAudioUrl = process.env.HOTLINE_INTRO_AUDIO_U
     gather(actionUrl, [
       say('Press 1 for featured shiurim.'),
       say('Press 2 to browse by Rabbi.'),
-      say("Press 3 for this week's Parsha."),
-      say('Press 4 for latest shiurim.'),
+      say('Press 3 to browse by Category.'),
+      say("Press 4 for this week's Parsha."),
       say('Press 9 to repeat this menu, or 0 for the main menu.'),
     ].join('')),
   ]);
@@ -133,33 +155,47 @@ function menuPrompt(actionUrl, introAudioUrl = process.env.HOTLINE_INTRO_AUDIO_U
 function menuSectionForDigit(digit, catalog) {
   return ({
     '1': ['Featured shiurim', catalog.featured],
-    '3': ["This week's Parsha", catalog.parsha],
-    '4': ['Latest shiurim', catalog.latest],
+    '4': ["This week's Parsha", catalog.parsha],
   })[String(digit)] || null;
+}
+
+function categorySelectionPrompt(categories) {
+  return selectionPrompt(categories.map((category) => ({ title: category.name })), 'Choose a category.');
 }
 
 function playbackPrompt(actionUrl, recording, audioUrl) {
   return twiml([
     gather(actionUrl, [
-      say(`Now playing: ${spokenRecordingLabel(recording)}.`),
+      say(`Now playing: ${spokenRecordingSummary(recording) || spokenRecordingLabel(recording)}.`),
       `<Play>${xmlEscape(audioUrl)}</Play>`,
-      say('Press 1 to replay.'),
-      say('Press 2 for the next shiur.'),
-      say('Press 3 for the previous shiur.'),
-      say('Press 4 to return to the menu.'),
-      say('Press 5 to rewind where supported.'),
-      say('Press 6 to fast-forward where supported.'),
+      say('Press 1 to go back 30 seconds.'),
+      say('Press 3 to go forward 30 seconds.'),
+      say('Press 4 to go back 1 minute.'),
+      say('Press 6 to go forward 1 minute.'),
+      say('Press 7 to go back 5 minutes.'),
+      say('Press 9 to go forward 5 minutes.'),
+      say('Press star to return to the previous menu.'),
     ].join('')),
   ]);
 }
 
 function normalizeCatalog(catalog) {
   const recordings = Array.isArray(catalog?.recordings) ? catalog.recordings.filter((recording) => recording?.id && recording?.streamUrl) : [];
+  const categories = (Array.isArray(catalog?.categories) ? catalog.categories : [])
+    .filter((category) => category?.enabled !== false && category?.id && category?.name)
+    .map((category) => ({
+      ...category,
+      recordingIds: recordings
+        .filter((recording) => recording.categoryId === category.id || recording.categoryPath?.some((parent) => parent.id === category.id))
+        .map((recording) => recording.id),
+    }))
+    .filter((category) => category.recordingIds.length);
   return {
-    latest: recordings.slice(0, maxMenuItems),
+    recordings,
     featured: (catalog?.featured || recordings.filter((recording) => recording.featured)).slice(0, maxMenuItems),
     parsha: (catalog?.parsha || []).slice(0, maxMenuItems),
     pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
+    categories,
     rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id).slice(0, maxMenuItems) })).filter((rabbi) => rabbi.recordings.length),
   };
 }
@@ -171,20 +207,30 @@ function selectionForDigit(items, digit) {
 
 function controlForDigit(digit) {
   return ({
-    '1': 'replay',
-    '2': 'next',
-    '3': 'previous',
-    '4': 'menu',
-    '5': 'rewind',
-    '6': 'forward',
+    '1': -30,
+    '3': 30,
+    '4': -60,
+    '6': 60,
+    '7': -300,
+    '9': 300,
+    '*': 'previous-menu',
   })[String(digit)] || null;
 }
 
-function audioTokenFor(recording, secret) {
+function playbackOffset(currentOffset, delta, durationSeconds) {
+  const current = Number(currentOffset) || 0;
+  const duration = Number(durationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) return null;
+  return Math.max(0, Math.min(duration, current + Number(delta)));
+}
+
+function audioTokenFor(recording, secret, offsetSeconds = 0) {
+  const offset = Number(offsetSeconds);
+  const offsetPayload = Number.isFinite(offset) && offset > 0 ? { offsetSeconds: offset } : {};
   if (recording.source === 'torahanytime' && /^https?:\/\//i.test(String(recording.streamUrl))) {
-    return encodeToken({ kind: 'external', url: recording.streamUrl }, secret);
+    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload }, secret);
   }
-  return encodeToken({ kind: 'drive', id: recording.id }, secret);
+  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload }, secret);
 }
 
 module.exports = {
@@ -199,9 +245,12 @@ module.exports = {
   menuPrompt,
   menuSectionForDigit,
   normalizeCatalog,
+  categorySelectionPrompt,
+  playbackOffset,
   playbackPrompt,
   recordingLabel,
   spokenRecordingLabel,
+  spokenRecordingSummary,
   redirect,
   selectionForDigit,
   selectionPrompt,

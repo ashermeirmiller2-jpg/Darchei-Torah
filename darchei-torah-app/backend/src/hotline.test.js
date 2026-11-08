@@ -9,20 +9,23 @@ const {
   menuPrompt,
   menuSectionForDigit,
   normalizeCatalog,
+  categorySelectionPrompt,
+  playbackOffset,
   playbackPrompt,
   selectionForDigit,
   selectionPrompt,
   say,
   spokenRecordingLabel,
+  spokenRecordingSummary,
   verifySignalWireSignature,
 } = require('./hotline');
 const { RestClient } = require('@signalwire/compatibility-api');
 
 const secret = 'test-secret';
 const recordings = [
-  { id: 'drive-1', title: 'Latest One', streamUrl: '/api/recordings/drive-1', rabbiName: 'Rabbi Cohen', rabbiId: 'cohen' },
-  { id: 'drive-2', title: 'Latest Two', streamUrl: '/api/recordings/drive-2', rabbiName: 'Rabbi Cohen', rabbiId: 'cohen', featured: true },
-  { id: 'torahanytime-1', title: 'Pfeifer Shiur', streamUrl: 'https://audio.example/pfeifer.mp3', source: 'torahanytime', rabbiName: 'Rabbi Pfeifer', rabbiId: 'pfeifer' },
+  { id: 'drive-1', title: 'Sunday Nov 8 2026 Long original title', streamUrl: '/api/recordings/drive-1', recordingDate: '2026-11-08', rabbiName: 'Rabbi Cohen', rabbiId: 'cohen', categoryId: 'halacha', category: 'Halacha', categoryPath: [{ id: 'halacha', name: 'Halacha' }], durationSeconds: 600 },
+  { id: 'drive-2', title: 'Saturday Nov 7 2026 Another long title', streamUrl: '/api/recordings/drive-2', recordingDate: '2026-11-07', rabbiName: 'Rabbi Cohen', rabbiId: 'cohen', categoryId: 'emunah', category: 'Emunah', categoryPath: [{ id: 'emunah', name: 'Emunah' }], featured: true, durationSeconds: 600 },
+  { id: 'torahanytime-1', title: 'Wednesday Nov 5 2026 Pfeifer title', streamUrl: 'https://audio.example/pfeifer.mp3', source: 'torahanytime', recordingDate: '2026-11-05', rabbiName: 'Rabbi Pfeifer', rabbiId: 'pfeifer', categoryId: 'halacha', category: 'Halacha', categoryPath: [{ id: 'halacha', name: 'Halacha' }], durationSeconds: 600 },
 ];
 
 function run() {
@@ -43,50 +46,78 @@ function run() {
   assert.equal(decodeToken(`${token}x`, secret, 1_000_001), null);
   assert.equal(decodeToken(encodeToken({ id: 'old' }, secret, 1_000_000), secret, 2_000_000), null);
 
-  const catalog = normalizeCatalog({ recordings, featured: [recordings[1]], parsha: [recordings[0]] });
-  assert.equal(catalog.latest.length, 3);
+  const catalog = normalizeCatalog({
+    recordings,
+    featured: [recordings[1]],
+    parsha: [recordings[0]],
+    categories: [{ id: 'halacha', name: 'Halacha' }, { id: 'emunah', name: 'Emunah' }],
+  });
   assert.equal(catalog.pfeifer[0].id, 'torahanytime-1');
   assert.equal(catalog.rabbis[0].recordings.length, 2);
-  assert.equal(selectionForDigit(catalog.latest, '2').id, 'drive-2');
-  assert.equal(selectionForDigit(catalog.latest, '9'), null);
-  assert.equal(controlForDigit('1'), 'replay');
-  assert.equal(controlForDigit('5'), 'rewind');
-  assert.equal(controlForDigit('6'), 'forward');
-  assert.equal(controlForDigit('9'), null);
+  assert.equal(catalog.categories.length, 2);
+  assert.equal(selectionForDigit(catalog.categories, '1').id, 'halacha');
+  assert.deepEqual(catalog.categories[0].recordingIds, ['drive-1', 'torahanytime-1']);
+  assert.equal(controlForDigit('1'), -30);
+  assert.equal(controlForDigit('3'), 30);
+  assert.equal(controlForDigit('4'), -60);
+  assert.equal(controlForDigit('6'), 60);
+  assert.equal(controlForDigit('7'), -300);
+  assert.equal(controlForDigit('9'), 300);
+  assert.equal(controlForDigit('*'), 'previous-menu');
+  assert.equal(controlForDigit('2'), null);
+  assert.equal(playbackOffset(10, -30, 600), 0);
+  assert.equal(playbackOffset(10, 30, 600), 40);
+  assert.equal(playbackOffset(590, 300, 600), 600);
+  assert.equal(playbackOffset(10, 30, null), null);
+  const playbackState = {
+    mode: 'playback',
+    ids: ['drive-1'],
+    index: 0,
+    offsetSeconds: 30,
+    returnMenu: { kind: 'category', id: 'halacha', ids: ['drive-1'], prompt: 'Halacha.' },
+  };
+  const signedPlaybackState = encodeToken(playbackState, secret, 1_000_000);
+  assert.deepEqual(decodeToken(signedPlaybackState, secret, 1_000_001), { ...playbackState, exp: 1_900 });
 
   const menu = menuPrompt('https://example.com/gather', 'https://example.com/shivti-intro.mp3');
   assert.equal(menu.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < menu.indexOf('Welcome to Shivti Torah.'), true);
   assert.match(menu, /Press 1 for featured shee-oor-im/);
   assert.match(menu, /Press 2 to browse by Rabbi/);
-  assert.match(menu, /Press 3 for this week&apos;s Parsha/);
-  assert.match(menu, /Press 4 for latest shee-oor-im/);
+  assert.match(menu, /Press 3 to browse by Category/);
+  assert.match(menu, /Press 4 for this week&apos;s Parsha/);
   assert.doesNotMatch(menu, /Press 5|Rabbi Pfeifer/);
   assert.match(menu, /<Say voice="man">Welcome to Shivti Torah\.<\/Say>/);
   const menuWithoutIntro = menuPrompt('https://example.com/gather');
   assert.doesNotMatch(menuWithoutIntro, /<Play>/);
   assert.doesNotMatch(menuPrompt('https://example.com/gather', 'http://example.com/intro.mp3'), /<Play>/);
   assert.deepEqual(menuSectionForDigit('1', catalog), ['Featured shiurim', catalog.featured]);
-  assert.deepEqual(menuSectionForDigit('4', catalog), ['Latest shiurim', catalog.latest]);
+  assert.deepEqual(menuSectionForDigit('4', catalog), ["This week's Parsha", catalog.parsha]);
   assert.equal(menuSectionForDigit('5', catalog), null);
+  assert.match(categorySelectionPrompt(catalog.categories), /Choose a category/);
   assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oor-im\. Please choose a shee-oor\./);
   assert.doesNotMatch(say('Featured shiurim. Please choose a shiur.'), /\bshiurim?\b/);
-  const selection = selectionPrompt(catalog.latest, 'Latest shiurim.');
-  assert.match(selection, /Latest One/);
+  assert.equal(spokenRecordingSummary(recordings[0]), 'Nov 8. Rabbi Cohen. Halacha');
+  assert.equal(spokenRecordingSummary({ title: 'No metadata title' }), '');
+  const selection = selectionPrompt(catalog.featured, 'Featured shiurim.');
+  assert.match(selection, /Nov 7\. Rabbi Cohen\. Emunah/);
+  assert.doesNotMatch(selection, /Another long title/);
   const dateRecording = { ...recordings[0], title: 'Sunday Nov 8 2026 Weekly shiur - Rabbi Cohen' };
   assert.equal(spokenRecordingLabel(dateRecording), 'Sunday Nov 8 2026');
-  assert.equal(spokenRecordingLabel(recordings[0]), 'Latest One');
+  assert.equal(spokenRecordingLabel(recordings[0]), 'Sunday Nov 8 2026');
   assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), 'Sunday November 8 2026 Weekly shiur');
   const playbackAction = 'https://example.com/api/hotline/gather?state=playback-token';
   const playback = playbackPrompt(playbackAction, dateRecording, 'https://example.com/audio');
-  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="4" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST"><Say voice="man">Now playing: Sunday Nov 8 2026\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
+  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="4" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST"><Say voice="man">Now playing: Nov 8\. Rabbi Cohen\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
   assert.ok(playback.indexOf('<Play>') > playback.indexOf('<Gather'));
   assert.ok(playback.indexOf('</Play>') < playback.indexOf('</Gather>'));
   assert.match(playback, /Now playing/);
-  assert.match(playback, /Press 5 to rewind where supported/);
-  assert.match(playback, /Press 6 to fast-forward where supported/);
+  assert.match(playback, /Press 1 to go back 30 seconds/);
+  assert.match(playback, /Press 9 to go forward 5 minutes/);
+  assert.doesNotMatch(playback, /Press 2|Press 5 to|Press 4 to return to the menu/);
   assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="man">/g) || []).length);
   assert.match(say('Test'), /^<Say voice="man">Test<\/Say>$/);
   assert.doesNotMatch(playback, /drive credentials|private key/i);
+  assert.equal(decodeToken(audioTokenFor(recordings[0], secret, 30), secret).offsetSeconds, 30);
 
   const url = 'https://example.com/api/hotline/voice';
   const params = { CallSid: 'CA123', Digits: '1' };

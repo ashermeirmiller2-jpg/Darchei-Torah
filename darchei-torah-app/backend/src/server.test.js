@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fsSync = require('node:fs');
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -7,6 +8,7 @@ const path = require('node:path');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar } = require('./recording-date');
 const { initializeHomeCalendar } = require('./home-calendar');
+const { audioTokenFor } = require('./hotline');
 
 const originalGoogleAuth = google.auth.GoogleAuth;
 const originalDrive = google.drive;
@@ -49,6 +51,7 @@ async function request(pathname) {
   process.env.HOTLINE_PUBLIC_BASE_URL = 'https://darchei-torah.onrender.com';
   process.env.SIGNALWIRE_VOICE_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/voice';
   process.env.SIGNALWIRE_GATHER_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/gather';
+  process.env.HOTLINE_INTRO_AUDIO_URL = 'https://example.com/shivti-intro.mp3';
 
   google.auth.GoogleAuth = class {
     async getAccessToken() { return 'test-access-token'; }
@@ -56,6 +59,9 @@ async function request(pathname) {
   google.drive = () => ({
     files: {
       list: async () => ({ data: { files: [driveFile] } }),
+      get: async (request) => request.alt === 'media'
+        ? { status: 200, headers: {}, data: fsSync.createReadStream(path.join(__dirname, '../public/shivti-intro.mp3')) }
+        : { data: driveFile },
     },
   });
 
@@ -103,8 +109,31 @@ async function request(pathname) {
     body: new URLSearchParams(hotlineParams),
   });
   assert.equal(hotlineResponse.status, 200);
+  const voiceBody = await hotlineResponse.text();
+  assert.ok(voiceBody.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
 
   torahAnytimeAvailable = false;
+  const laterMenuUrl = 'https://darchei-torah.onrender.com/api/hotline/gather';
+  const laterMenuParams = { CallSid: 'CA123', Digits: '0' };
+  const laterMenuSignatureData = Object.keys(laterMenuParams).sort().reduce((result, key) => `${result}${key}${laterMenuParams[key]}`, laterMenuUrl);
+  const laterMenuSignature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(laterMenuSignatureData).digest('base64');
+  const laterMenuResponse = await fetch(`${serverUrl(appServer)}/api/hotline/gather`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'X-SignalWire-Signature': laterMenuSignature,
+    },
+    body: new URLSearchParams(laterMenuParams),
+  });
+  assert.equal(laterMenuResponse.status, 200);
+  assert.doesNotMatch(await laterMenuResponse.text(), /<Play>https:\/\/example\.com\/shivti-intro\.mp3<\/Play>/);
+
+  const offsetToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 1);
+  const offsetAudioResponse = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${encodeURIComponent(offsetToken)}`);
+  assert.equal(offsetAudioResponse.status, 200);
+  assert.match(offsetAudioResponse.headers.get('content-type') || '', /^audio\/mpeg/);
+  assert.ok((await offsetAudioResponse.arrayBuffer()).byteLength > 0);
+
   let result = await request('/api/home');
   assert.equal(result.response.status, 200);
   assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));

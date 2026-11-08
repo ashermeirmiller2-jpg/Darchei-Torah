@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -16,7 +16,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
+const { audioTokenFor, categorySelectionPrompt, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackOffset, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -39,6 +39,44 @@ function writeStreamToFile(stream, filePath) {
     writer.on('error', reject);
     writer.on('finish', resolve);
     stream.pipe(writer);
+  });
+}
+
+function streamAudioFromOffset(input, offsetSeconds, res) {
+  return new Promise((resolve, reject) => {
+    const transcoder = spawn('ffmpeg', [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-i', 'pipe:0',
+      '-ss', String(offsetSeconds),
+      '-vn',
+      '-acodec', 'libmp3lame',
+      '-f', 'mp3',
+      'pipe:1',
+    ]);
+    let settled = false;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      if (!res.headersSent) reject(error);
+      else {
+        res.destroy(error);
+        resolve();
+      }
+    };
+    input.on('error', fail);
+    transcoder.on('error', fail);
+    transcoder.stdout.on('error', fail);
+    transcoder.on('close', (code) => {
+      if (code && !settled) return fail(new Error(`ffmpeg exited with code ${code}`));
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    });
+    res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/mpeg' });
+    transcoder.stdout.pipe(res);
+    input.pipe(transcoder.stdin);
   });
 }
 
@@ -1041,6 +1079,7 @@ async function getHotlineCatalog() {
       recordings: home.recordings,
       featured: home.featuredShiurim,
       parsha: home.thisWeekParshaRecordings,
+      categories: home.categories,
     });
     hotlineCatalogCache = { value, expiresAt: Date.now() + 30_000 };
     return value;
@@ -1048,17 +1087,26 @@ async function getHotlineCatalog() {
   return hotlineCatalogPromise;
 }
 function hotlineRecordingMap(catalog) {
-  return new Map([
-    ...catalog.latest,
-    ...catalog.featured,
-    ...catalog.parsha,
-    ...catalog.pfeifer,
-    ...catalog.rabbis.flatMap((rabbi) => rabbi.recordings),
-  ].map((recording) => [String(recording.id), recording]));
+  return new Map(catalog.recordings.map((recording) => [String(recording.id), recording]));
 }
 function hotlineStateRecordings(catalog, state) {
   const all = hotlineRecordingMap(catalog);
   return (state?.ids || []).map((id) => all.get(String(id))).filter(Boolean);
+}
+function hotlineRecordingListResponse(actionUrl, recordings, prompt) {
+  return twiml([gather(actionUrl, selectionPrompt(recordings, prompt))]);
+}
+function hotlineReturnMenuResponse(catalog, returnMenu) {
+  if (!returnMenu || returnMenu.kind === 'main') return menuPrompt(hotlineUrl('/api/hotline/gather'));
+  const recordings = hotlineStateRecordings(catalog, returnMenu);
+  const state = { mode: 'recordings', ids: recordings.map((recording) => recording.id), prompt: returnMenu.prompt, returnMenu };
+  return hotlineRecordingListResponse(hotlineUrl('/api/hotline/gather', state), recordings, returnMenu.prompt);
+}
+function hotlinePlaybackResponse(recording, state) {
+  const offset = Number(state.offsetSeconds) || 0;
+  const audioToken = audioTokenFor(recording, hotlineSecret(), offset);
+  const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioToken)}`;
+  return playbackPrompt(hotlineUrl('/api/hotline/gather', state), recording, audioUrl);
 }
 function hotlineResponse(res, body) {
   res.type('text/xml').set('Cache-Control', 'no-store').send(body);
@@ -1072,7 +1120,7 @@ function hotlineForbidden(res) {
 app.post('/api/hotline/voice', async (req, res) => {
   if (!isHotlineEnabled()) return hotlineUnavailable(res);
   if (!hotlineRequestIsValid(req)) return hotlineForbidden(res);
-  hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+  hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather'), process.env.HOTLINE_INTRO_AUDIO_URL));
 });
 app.post('/api/hotline/gather', async (req, res) => {
   if (!isHotlineEnabled()) return hotlineUnavailable(res);
@@ -1089,9 +1137,18 @@ app.post('/api/hotline/gather', async (req, res) => {
         const stateToken = { mode: 'rabbis', ids: catalog.rabbis.map((rabbi) => rabbi.id) };
         return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
       }
+      if (digit === '3') {
+        const stateToken = { mode: 'categories', ids: catalog.categories.map((category) => category.id) };
+        return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), categorySelectionPrompt(catalog.categories))]));
+      }
       const section = menuSectionForDigit(digit, catalog);
       if (!section || !section[1].length) return hotlineResponse(res, twiml([say('That selection is unavailable. Press 9 to repeat the menu.'), gather(hotlineUrl('/api/hotline/gather'), say('Enter a menu choice.'))]));
-      const stateToken = { mode: 'recordings', ids: section[1].map((recording) => recording.id) };
+      const stateToken = {
+        mode: 'recordings',
+        ids: section[1].map((recording) => recording.id),
+        prompt: `${section[0]}.`,
+        returnMenu: { kind: digit === '1' ? 'featured' : 'parsha', ids: section[1].map((recording) => recording.id), prompt: `${section[0]}.` },
+      };
       return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(section[1], `${section[0]}.`))]));
     }
     if (digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
@@ -1099,40 +1156,53 @@ app.post('/api/hotline/gather', async (req, res) => {
       if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
       const rabbi = selectionForDigit(catalog.rabbis, digit);
       if (!rabbi) return hotlineResponse(res, twiml([say('Invalid Rabbi selection.'), redirect(hotlineUrl('/api/hotline/gather'))]));
-      const nextState = { mode: 'recordings', ids: rabbi.recordings.map((recording) => recording.id) };
+      const nextState = {
+        mode: 'recordings',
+        ids: rabbi.recordings.map((recording) => recording.id),
+        prompt: `${rabbi.name}.`,
+        returnMenu: { kind: 'rabbi', id: rabbi.id, ids: rabbi.recordings.map((recording) => recording.id), prompt: `${rabbi.name}.` },
+      };
       return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', nextState), selectionPrompt(rabbi.recordings, `${rabbi.name}.`))]));
+    }
+    if (state.mode === 'categories') {
+      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), categorySelectionPrompt(catalog.categories))]));
+      const category = selectionForDigit(catalog.categories, digit);
+      if (!category) return hotlineResponse(res, twiml([say('Invalid category selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
+      const nextState = {
+        mode: 'recordings',
+        ids: category.recordingIds,
+        prompt: `${category.name}.`,
+        returnMenu: { kind: 'category', id: category.id, ids: category.recordingIds, prompt: `${category.name}.` },
+      };
+      const recordings = hotlineStateRecordings(catalog, nextState);
+      return hotlineResponse(res, hotlineRecordingListResponse(hotlineUrl('/api/hotline/gather', nextState), recordings, nextState.prompt));
     }
     if (state.mode === 'recordings') {
       const recordings = hotlineStateRecordings(catalog, state);
       if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(recordings, 'Please choose a shiur.'))]));
       const selected = selectionForDigit(recordings, digit);
       if (!selected) return hotlineResponse(res, twiml([say('Invalid shiur selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
-      const nextState = { mode: 'playback', ids: recordings.map((recording) => recording.id), index: recordings.indexOf(selected) };
-      const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(selected, hotlineSecret()))}`;
-      return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', nextState), selected, audioUrl));
+      const nextState = {
+        mode: 'playback',
+        ids: recordings.map((recording) => recording.id),
+        index: recordings.indexOf(selected),
+        offsetSeconds: 0,
+        returnMenu: state.returnMenu || { kind: 'recordings', ids: recordings.map((recording) => recording.id), prompt: state.prompt || 'Choose a shiur.' },
+      };
+      return hotlineResponse(res, hotlinePlaybackResponse(selected, nextState));
     }
     if (state.mode === 'playback') {
       const recordings = hotlineStateRecordings(catalog, state);
       const currentIndex = Math.max(0, Math.min(Number(state.index) || 0, recordings.length - 1));
-      if (digit === '9') {
-        const recording = recordings[currentIndex];
-        if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-        const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(recording, hotlineSecret()))}`;
-        return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }), recording, audioUrl));
-      }
-      const control = controlForDigit(digit);
-      if (control === 'menu') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      if (control === 'next' || control === 'previous') {
-        const nextIndex = currentIndex + (control === 'next' ? 1 : -1);
-        if (nextIndex < 0 || nextIndex >= recordings.length) return hotlineResponse(res, twiml([say(`There is no ${control === 'next' ? 'next' : 'previous'} shiur.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
-        state.index = nextIndex;
-      } else if (control === 'rewind' || control === 'forward') {
-        return hotlineResponse(res, twiml([say(`${control === 'rewind' ? 'Rewind' : 'Fast-forward'} is not available during telephone playback. Press 1 to replay or 4 for the menu.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
-      }
-      const recording = recordings[state.index];
+      const recording = recordings[currentIndex];
       if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      const audioUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor(recording, hotlineSecret()))}`;
-      return hotlineResponse(res, playbackPrompt(hotlineUrl('/api/hotline/gather', { ...state, index: Number(state.index) || 0 }), recording, audioUrl));
+      if (digit === '*') return hotlineResponse(res, hotlineReturnMenuResponse(catalog, state.returnMenu));
+      const control = controlForDigit(digit);
+      if (typeof control !== 'number') return hotlineResponse(res, twiml([say('Press a listed playback control.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
+      const offsetSeconds = playbackOffset(state.offsetSeconds, control, recording.durationSeconds);
+      if (offsetSeconds === null) return hotlineResponse(res, twiml([say('Seeking is unavailable for this recording.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
+      const nextState = { ...state, index: currentIndex, offsetSeconds };
+      return hotlineResponse(res, hotlinePlaybackResponse(recording, nextState));
     }
     return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
   } catch (error) {
@@ -1148,6 +1218,8 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
     if (token.kind === 'external') {
       const response = await fetch(String(token.url));
       if (!response.ok || !response.body) return res.status(404).end();
+      const offsetSeconds = Number(token.offsetSeconds) || 0;
+      if (offsetSeconds > 0) return await streamAudioFromOffset(Readable.fromWeb(response.body), offsetSeconds, res);
       res.status(response.status).set({ 'Cache-Control': 'no-store', 'Content-Type': response.headers.get('content-type') || 'audio/mpeg' });
       if (response.headers.get('content-length')) res.set('Content-Length', response.headers.get('content-length'));
       return Readable.fromWeb(response.body).pipe(res);
@@ -1159,6 +1231,8 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
     if (!contentType) return res.status(404).end();
     const range = req.get('range');
     const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', headers: range ? { Range: range } : undefined });
+    const offsetSeconds = Number(token.offsetSeconds) || 0;
+    if (offsetSeconds > 0) return await streamAudioFromOffset(response.data, offsetSeconds, res);
     res.status(response.status === 206 ? 206 : 200).set({ 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Type': contentType });
     if (response.headers['content-length']) res.set('Content-Length', String(response.headers['content-length']));
     if (response.headers['content-range']) res.set('Content-Range', String(response.headers['content-range']));
