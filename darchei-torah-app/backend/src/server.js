@@ -989,6 +989,7 @@ async function buildHomeSummary() {
 
 app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
+app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 
 let hotlineCatalogCache = null;

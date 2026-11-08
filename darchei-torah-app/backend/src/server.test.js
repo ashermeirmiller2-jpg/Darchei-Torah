@@ -85,6 +85,11 @@ async function request(pathname) {
   appServer = http.createServer(app);
   await startServer(appServer);
 
+  const introResponse = await fetch(`${serverUrl(appServer)}/shivti-intro.mp3`);
+  assert.equal(introResponse.status, 200);
+  assert.match(introResponse.headers.get('content-type') || '', /^audio\/mpeg/);
+  assert.ok((await introResponse.arrayBuffer()).byteLength > 0);
+
   const hotlineUrl = 'https://darchei-torah.onrender.com/api/hotline/voice';
   const hotlineParams = { CallSid: 'CA123' };
   const hotlineSignatureData = Object.keys(hotlineParams).sort().reduce((result, key) => `${result}${key}${hotlineParams[key]}`, hotlineUrl);
