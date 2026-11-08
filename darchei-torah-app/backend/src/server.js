@@ -16,7 +16,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, categorySelectionPrompt, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackOffset, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
+const { audioTokenFor, categoryMenuItems, categorySelectionPrompt, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackOffset, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -1096,6 +1096,11 @@ function hotlineStateRecordings(catalog, state) {
 function hotlineRecordingListResponse(actionUrl, recordings, prompt) {
   return twiml([gather(actionUrl, selectionPrompt(recordings, prompt))]);
 }
+function hotlineCategoryMenuResponse(catalog, parentId = null) {
+  const items = categoryMenuItems(catalog, parentId);
+  const state = { mode: 'categories', parentId };
+  return twiml([gather(hotlineUrl('/api/hotline/gather', state), categorySelectionPrompt(items))]);
+}
 function hotlineReturnMenuResponse(catalog, returnMenu) {
   if (!returnMenu || returnMenu.kind === 'main') return menuPrompt(hotlineUrl('/api/hotline/gather'));
   const recordings = hotlineStateRecordings(catalog, returnMenu);
@@ -1130,7 +1135,10 @@ app.post('/api/hotline/gather', async (req, res) => {
     const digit = String(req.body?.Digits || '').trim();
     const encodedState = String(req.query?.state || '').trim();
     const state = encodedState ? decodeToken(encodedState, hotlineSecret()) : null;
-    if (encodedState && !state) return hotlineResponse(res, twiml([say('This menu has expired. Goodbye.')]));
+    if (encodedState && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+    // A Gather timeout redirects here without Digits; render the current menu again.
+    if (!digit && state?.mode === 'playback') return hotlineResponse(res, hotlineReturnMenuResponse(catalog, state.returnMenu));
+    if ((!digit || digit === '*') && !state) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
     if (!state) {
       if (digit === '9' || digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
       if (digit === '2') {
@@ -1138,8 +1146,7 @@ app.post('/api/hotline/gather', async (req, res) => {
         return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
       }
       if (digit === '3') {
-        const stateToken = { mode: 'categories', ids: catalog.categories.map((category) => category.id) };
-        return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), categorySelectionPrompt(catalog.categories))]));
+        return hotlineResponse(res, hotlineCategoryMenuResponse(catalog));
       }
       const section = menuSectionForDigit(digit, catalog);
       if (!section || !section[1].length) return hotlineResponse(res, twiml([say('That selection is unavailable. Press 9 to repeat the menu.'), gather(hotlineUrl('/api/hotline/gather'), say('Enter a menu choice.'))]));
@@ -1153,7 +1160,8 @@ app.post('/api/hotline/gather', async (req, res) => {
     }
     if (digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
     if (state.mode === 'rabbis') {
-      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
+      if (digit === '*') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
+      if (!digit || digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
       const rabbi = selectionForDigit(catalog.rabbis, digit);
       if (!rabbi) return hotlineResponse(res, twiml([say('Invalid Rabbi selection.'), redirect(hotlineUrl('/api/hotline/gather'))]));
       const nextState = {
@@ -1165,9 +1173,16 @@ app.post('/api/hotline/gather', async (req, res) => {
       return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', nextState), selectionPrompt(rabbi.recordings, `${rabbi.name}.`))]));
     }
     if (state.mode === 'categories') {
-      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), categorySelectionPrompt(catalog.categories))]));
-      const category = selectionForDigit(catalog.categories, digit);
-      if (!category) return hotlineResponse(res, twiml([say('Invalid category selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
+      const parent = catalog.categories.find((category) => category.id === state.parentId);
+      if (digit === '*') return hotlineResponse(res, state.parentId
+        ? hotlineCategoryMenuResponse(catalog, parent?.parentId || null)
+        : menuPrompt(hotlineUrl('/api/hotline/gather')));
+      if (!digit || digit === '9') return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, state.parentId));
+      const category = selectionForDigit(categoryMenuItems(catalog, state.parentId), digit);
+      if (!category) return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, state.parentId));
+      if (!category.recordingsOnly && categoryMenuItems(catalog, category.id).length) {
+        return hotlineResponse(res, hotlineCategoryMenuResponse(catalog, category.id));
+      }
       const nextState = {
         mode: 'recordings',
         ids: category.recordingIds,
@@ -1179,7 +1194,10 @@ app.post('/api/hotline/gather', async (req, res) => {
     }
     if (state.mode === 'recordings') {
       const recordings = hotlineStateRecordings(catalog, state);
-      if (digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(recordings, 'Please choose a shiur.'))]));
+      if (digit === '*') return hotlineResponse(res, state.returnMenu?.kind === 'category'
+        ? hotlineCategoryMenuResponse(catalog, catalog.categories.find((category) => category.id === state.returnMenu.id)?.parentId || null)
+        : menuPrompt(hotlineUrl('/api/hotline/gather')));
+      if (!digit || digit === '9') return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', state), selectionPrompt(recordings, 'Please choose a shiur.'))]));
       const selected = selectionForDigit(recordings, digit);
       if (!selected) return hotlineResponse(res, twiml([say('Invalid shiur selection.'), redirect(hotlineUrl('/api/hotline/gather', state))]));
       const nextState = {
@@ -1639,3 +1657,4 @@ if (require.main === module) {
 }
 
 module.exports = { app, getTorahAnytimeRecordings };
+

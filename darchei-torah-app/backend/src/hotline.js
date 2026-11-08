@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { RestClient } = require('@signalwire/compatibility-api');
+const { getDescendantCategoryIds } = require('./category-tree');
 
 const maxMenuItems = 9;
 const tokenLifetimeSeconds = 15 * 60;
@@ -43,8 +44,9 @@ function say(text, options = {}) {
 
 function gather(action, prompt, options = {}) {
   const digits = options.digits || 1;
-  const timeout = options.timeout || 4;
-  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST">${prompt}</Gather>`;
+  const timeout = options.timeout || 15;
+  // Continue with the same signed menu if the caller needs more time.
+  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST">${prompt}</Gather>${redirect(action)}`;
 }
 
 function redirect(url) {
@@ -160,7 +162,21 @@ function menuSectionForDigit(digit, catalog) {
 }
 
 function categorySelectionPrompt(categories) {
-  return selectionPrompt(categories.map((category) => ({ title: category.name })), 'Choose a category.');
+  return `${say('Choose a category.')}${categories.slice(0, maxMenuItems).map((category, index) => say(`${index + 1}. ${category.name}`)).join('')}${say('Press 9 to repeat, star for the previous menu, or 0 for the main menu.')}`;
+}
+
+function categoryMenuItems(catalog, parentId = null) {
+  const categories = catalog.categories;
+  const knownIds = new Set(categories.map((category) => category.id));
+  const children = categories.filter((category) => parentId
+    ? category.parentId === parentId
+    : !category.parentId || !knownIds.has(category.parentId));
+  const parent = categories.find((category) => category.id === parentId);
+  // Keep recordings assigned directly to a parent reachable alongside its children.
+  if (parent && children.length && catalog.recordings.some((recording) => recording.categoryId === parentId)) {
+    return [...children, { ...parent, name: `All shiurim in ${parent.name}`, recordingsOnly: true }];
+  }
+  return children;
 }
 
 function playbackPrompt(actionUrl, recording, audioUrl) {
@@ -183,12 +199,15 @@ function normalizeCatalog(catalog) {
   const recordings = Array.isArray(catalog?.recordings) ? catalog.recordings.filter((recording) => recording?.id && recording?.streamUrl) : [];
   const categories = (Array.isArray(catalog?.categories) ? catalog.categories : [])
     .filter((category) => category?.enabled !== false && category?.id && category?.name)
-    .map((category) => ({
-      ...category,
-      recordingIds: recordings
-        .filter((recording) => recording.categoryId === category.id || recording.categoryPath?.some((parent) => parent.id === category.id))
-        .map((recording) => recording.id),
-    }))
+    .map((category) => {
+      const descendantIds = getDescendantCategoryIds(catalog.categories, category.id);
+      return {
+        ...category,
+        recordingIds: recordings
+          .filter((recording) => descendantIds.has(recording.categoryId) || recording.categoryPath?.some((parent) => parent.id === category.id))
+          .map((recording) => recording.id),
+      };
+    })
     .filter((category) => category.recordingIds.length);
   return {
     recordings,
@@ -246,6 +265,7 @@ module.exports = {
   menuSectionForDigit,
   normalizeCatalog,
   categorySelectionPrompt,
+  categoryMenuItems,
   playbackOffset,
   playbackPrompt,
   recordingLabel,
@@ -259,3 +279,4 @@ module.exports = {
   verifySignalWireSignature,
   xmlEscape,
 };
+

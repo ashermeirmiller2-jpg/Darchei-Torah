@@ -107,7 +107,7 @@ function run() {
   assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), 'Sunday November 8 2026 Weekly shiur');
   const playbackAction = 'https://example.com/api/hotline/gather?state=playback-token';
   const playback = playbackPrompt(playbackAction, dateRecording, 'https://example.com/audio');
-  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="4" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST"><Say voice="man">Now playing: Nov 8\. Rabbi Cohen\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
+  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST"><Say voice="man">Now playing: Nov 8\. Rabbi Cohen\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
   assert.ok(playback.indexOf('<Play>') > playback.indexOf('<Gather'));
   assert.ok(playback.indexOf('</Play>') < playback.indexOf('</Gather>'));
   assert.match(playback, /Now playing/);
@@ -136,3 +136,80 @@ function run() {
 }
 
 run();
+
+
+// Exercise the production menu handler without Drive/network dependencies.
+async function runNavigation() {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const hotline = require('./hotline');
+  const catalog = normalizeCatalog({
+    categories: [
+      { id: 'kiddushin', name: 'Kiddushin' },
+      { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' },
+      { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' },
+      { id: 'empty', name: 'Empty' },
+    ],
+    recordings: [
+      { ...recordings[0], id: 'bekiyus-a', categoryId: 'bekiyus', categoryPath: [] },
+      { ...recordings[1], id: 'biyun-a', categoryId: 'biyun', categoryPath: [] },
+    ],
+  });
+  assert.deepEqual(hotline.categoryMenuItems(catalog).map((item) => item.id), ['kiddushin']);
+  assert.deepEqual(hotline.categoryMenuItems(catalog, 'kiddushin').map((item) => item.id), ['bekiyus', 'biyun']);
+  assert.deepEqual(catalog.categories[0].recordingIds, ['bekiyus-a', 'biyun-a']);
+  const mixed = { ...catalog, recordings: [...catalog.recordings, { ...recordings[0], categoryId: 'kiddushin' }] };
+  assert.equal(hotline.categoryMenuItems(mixed, 'kiddushin').at(-1).recordingsOnly, true);
+  const routes = new Map();
+  const url = (pathname, state) => `https://example.com${pathname}${state ? `?state=${encodeToken(state, secret)}` : ''}`;
+  const source = fs.readFileSync(require.resolve('./server'), 'utf8');
+  vm.runInNewContext(source.slice(source.indexOf('function hotlineRecordingMap'), source.indexOf("app.get('/api/hotline/audio/:token'")), {
+    ...hotline,
+    console,
+    process: { env: {} },
+    app: { post: (path, handler) => routes.set(path, handler) },
+    hotlineUrl: url,
+    hotlineBaseUrl: () => 'https://example.com',
+    hotlineSecret: () => secret,
+    hotlineRequestIsValid: () => true,
+    isHotlineEnabled: () => true,
+    getHotlineCatalog: async () => catalog,
+    safeErrorCode: (error) => error.message,
+  });
+  async function choose(action, digit) {
+    const parsed = new URL(action.replace(/&amp;/g, '&'));
+    let xml;
+    const response = { type() { return this; }, set() { return this; }, send(body) { xml = body; } };
+    await routes.get(parsed.pathname)({ body: digit === undefined ? {} : { Digits: digit }, query: Object.fromEntries(parsed.searchParams) }, response);
+    assert.match(xml, /<Gather/);
+    assert.match(xml, /timeout="15"/);
+    assert.match(xml, /<\/Gather><Redirect method="POST">/);
+    return xml;
+  }
+  const action = (xml) => xml.match(/<Gather[^>]* action="([^"]+)"/)[1];
+  const root = await choose(url('/api/hotline/gather'), '3');
+  assert.match(root, /1\. Kiddushin/);
+  assert.doesNotMatch(root, /Bekiyus|Biyun/);
+  const children = await choose(action(root), '1');
+  assert.match(children, /1\. Bekiyus/);
+  assert.match(children, /2\. Biyun/);
+  assert.doesNotMatch(children, /1\. Kiddushin/);
+  const repeated = await choose(action(children));
+  assert.match(repeated, /2\. Biyun/);
+  assert.match(await choose(action(repeated), '*'), /1\. Kiddushin/);
+  const list = await choose(action(repeated), '2');
+  const repeatedList = await choose(action(list));
+  const playing = await choose(action(repeatedList), '1');
+  assert.match(playing, /<Play>/);
+  assert.match(await choose(action(playing), '*'), /Please choose|Biyun/);
+  assert.doesNotMatch(await choose(action(playing)), /<Play>/);
+  assert.match(await choose(action(list), '*'), /1\. Bekiyus/);
+  const main = await choose(url('/api/hotline/gather'));
+  const rabbis = await choose(action(main), '2');
+  assert.match(await choose(action(rabbis)), /Browse by Rabbi/);
+  assert.match(await choose(action(root), '8'), /1\. Kiddushin/);
+  const expired = url('/api/hotline/gather', { mode: 'categories' }).replace(/state=.*/, `state=${encodeToken({ mode: 'categories' }, secret, 0)}`);
+  assert.match(await choose(expired, '1'), /Welcome to Shivti Torah/);
+  console.log('hotline timeout recovery and nested category navigation tests passed');
+}
+runNavigation().catch((error) => { console.error(error); process.exitCode = 1; });
