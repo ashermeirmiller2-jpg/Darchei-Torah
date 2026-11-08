@@ -1126,8 +1126,8 @@ app.post('/api/hotline/gather', async (req, res) => {
         const nextIndex = currentIndex + (control === 'next' ? 1 : -1);
         if (nextIndex < 0 || nextIndex >= recordings.length) return hotlineResponse(res, twiml([say(`There is no ${control === 'next' ? 'next' : 'previous'} shiur.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
         state.index = nextIndex;
-      } else if (control === 'rewind' || control === 'forward' || control === 'pause') {
-        return hotlineResponse(res, twiml([say(`${control === 'pause' ? 'Pause and resume' : control === 'rewind' ? 'Rewind' : 'Forward'} is not available during telephone playback. Press 1 to replay or 4 for the menu.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
+      } else if (control === 'rewind' || control === 'forward') {
+        return hotlineResponse(res, twiml([say(`${control === 'rewind' ? 'Rewind' : 'Fast-forward'} is not available during telephone playback. Press 1 to replay or 4 for the menu.`), redirect(hotlineUrl('/api/hotline/gather', { ...state, index: currentIndex }))]));
       }
       const recording = recordings[state.index];
       if (!recording) return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));

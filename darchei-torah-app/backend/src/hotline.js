@@ -34,8 +34,8 @@ function twiml(parts) {
 }
 
 function say(text, options = {}) {
-  const voice = options.voice ? ` voice="${xmlEscape(options.voice)}"` : '';
-  return `<Say${voice}>${xmlEscape(text)}</Say>`;
+  const voice = xmlEscape(options.voice || 'man');
+  return `<Say voice="${voice}">${xmlEscape(text)}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {
@@ -92,8 +92,14 @@ function recordingLabel(recording) {
   return title || 'Untitled shiur';
 }
 
+function spokenRecordingLabel(recording) {
+  const label = recordingLabel(recording);
+  const datePrefix = label.match(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{4}\b/i);
+  return datePrefix ? datePrefix[0] : label;
+}
+
 function selectionPrompt(items, intro) {
-  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${recordingLabel(item)}`);
+  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingLabel(item)}`);
   return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
 }
 
@@ -113,16 +119,15 @@ function menuPrompt(actionUrl) {
 
 function playbackPrompt(actionUrl, recording, audioUrl) {
   return twiml([
-    say(`Now playing: ${recordingLabel(recording)}.`),
-    `<Play>${xmlEscape(audioUrl)}</Play>`,
     gather(actionUrl, [
+      say(`Now playing: ${spokenRecordingLabel(recording)}.`),
+      `<Play>${xmlEscape(audioUrl)}</Play>`,
       say('Press 1 to replay.'),
       say('Press 2 for the next shiur.'),
       say('Press 3 for the previous shiur.'),
       say('Press 4 to return to the menu.'),
-      say('Press 5 to pause or resume where supported.'),
-      say('Press 6 to rewind 30 seconds where supported.'),
-      say('Press 7 to forward 30 seconds where supported.'),
+      say('Press 5 to rewind where supported.'),
+      say('Press 6 to fast-forward where supported.'),
     ].join('')),
   ]);
 }
@@ -149,9 +154,8 @@ function controlForDigit(digit) {
     '2': 'next',
     '3': 'previous',
     '4': 'menu',
-    '5': 'pause',
-    '6': 'rewind',
-    '7': 'forward',
+    '5': 'rewind',
+    '6': 'forward',
   })[String(digit)] || null;
 }
 
@@ -175,6 +179,7 @@ module.exports = {
   normalizeCatalog,
   playbackPrompt,
   recordingLabel,
+  spokenRecordingLabel,
   redirect,
   selectionForDigit,
   selectionPrompt,
