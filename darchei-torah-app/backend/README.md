@@ -32,6 +32,7 @@ Set these Render environment variables on the existing Darchei backend service:
 - `HOTLINE_STATE_SECRET`: optional separate random secret; if omitted, the Signing Key signs short-lived menu/audio state
 - `SIGNALWIRE_VOICE_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/voice`
 - `SIGNALWIRE_GATHER_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/gather`
+- `HOTLINE_INTRO_AUDIO_URL`: optional HTTPS audio clip played before the welcome menu, for example `https://example.com/shivti-intro.mp3`
 
 In the SignalWire Space, configure the existing local US number's voice webhook as **POST**:
 

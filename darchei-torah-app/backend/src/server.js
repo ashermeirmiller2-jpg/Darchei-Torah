@@ -16,7 +16,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
+const { audioTokenFor, controlForDigit, decodeToken, encodeToken, exactWebhookUrl, gather, isHotlineEnabled, menuPrompt, menuSectionForDigit, normalizeCatalog, playbackPrompt, redirect, selectionForDigit, selectionPrompt, verifySignalWireSignature, twiml, say } = require('./hotline');
 
 function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -1084,12 +1084,11 @@ app.post('/api/hotline/gather', async (req, res) => {
     if (encodedState && !state) return hotlineResponse(res, twiml([say('This menu has expired. Goodbye.')]));
     if (!state) {
       if (digit === '9' || digit === '0') return hotlineResponse(res, menuPrompt(hotlineUrl('/api/hotline/gather')));
-      const sections = { '1': ['Latest shiurim', catalog.latest], '3': ["This week's Parsha", catalog.parsha], '4': ['Featured shiurim', catalog.featured], '5': ['Rabbi Pfeifer', catalog.pfeifer] };
       if (digit === '2') {
         const stateToken = { mode: 'rabbis', ids: catalog.rabbis.map((rabbi) => rabbi.id) };
         return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(catalog.rabbis.map((rabbi) => ({ title: rabbi.name })), 'Browse by Rabbi.'))]));
       }
-      const section = sections[digit];
+      const section = menuSectionForDigit(digit, catalog);
       if (!section || !section[1].length) return hotlineResponse(res, twiml([say('That selection is unavailable. Press 9 to repeat the menu.'), gather(hotlineUrl('/api/hotline/gather'), say('Enter a menu choice.'))]));
       const stateToken = { mode: 'recordings', ids: section[1].map((recording) => recording.id) };
       return hotlineResponse(res, twiml([gather(hotlineUrl('/api/hotline/gather', stateToken), selectionPrompt(section[1], `${section[0]}.`))]));

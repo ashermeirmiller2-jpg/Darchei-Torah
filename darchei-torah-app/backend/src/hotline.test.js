@@ -7,6 +7,7 @@ const {
   exactWebhookUrl,
   isHotlineEnabled,
   menuPrompt,
+  menuSectionForDigit,
   normalizeCatalog,
   playbackPrompt,
   selectionForDigit,
@@ -53,10 +54,22 @@ function run() {
   assert.equal(controlForDigit('6'), 'forward');
   assert.equal(controlForDigit('9'), null);
 
-  const menu = menuPrompt('https://example.com/gather');
-  assert.match(menu, /Press 1 for the latest shiurim/);
-  assert.match(menu, /Press 5 for Rabbi Pfeifer/);
+  const menu = menuPrompt('https://example.com/gather', 'https://example.com/shivti-intro.mp3');
+  assert.equal(menu.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < menu.indexOf('Welcome to Shivti Torah.'), true);
+  assert.match(menu, /Press 1 for featured shee-oor-im/);
+  assert.match(menu, /Press 2 to browse by Rabbi/);
+  assert.match(menu, /Press 3 for this week&apos;s Parsha/);
+  assert.match(menu, /Press 4 for latest shee-oor-im/);
+  assert.doesNotMatch(menu, /Press 5|Rabbi Pfeifer/);
   assert.match(menu, /<Say voice="man">Welcome to Shivti Torah\.<\/Say>/);
+  const menuWithoutIntro = menuPrompt('https://example.com/gather');
+  assert.doesNotMatch(menuWithoutIntro, /<Play>/);
+  assert.doesNotMatch(menuPrompt('https://example.com/gather', 'http://example.com/intro.mp3'), /<Play>/);
+  assert.deepEqual(menuSectionForDigit('1', catalog), ['Featured shiurim', catalog.featured]);
+  assert.deepEqual(menuSectionForDigit('4', catalog), ['Latest shiurim', catalog.latest]);
+  assert.equal(menuSectionForDigit('5', catalog), null);
+  assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oor-im\. Please choose a shee-oor\./);
+  assert.doesNotMatch(say('Featured shiurim. Please choose a shiur.'), /\bshiurim?\b/);
   const selection = selectionPrompt(catalog.latest, 'Latest shiurim.');
   assert.match(selection, /Latest One/);
   const dateRecording = { ...recordings[0], title: 'Sunday Nov 8 2026 Weekly shiur - Rabbi Cohen' };

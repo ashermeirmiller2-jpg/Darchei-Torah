@@ -35,7 +35,10 @@ function twiml(parts) {
 
 function say(text, options = {}) {
   const voice = xmlEscape(options.voice || 'man');
-  return `<Say voice="${voice}">${xmlEscape(text)}</Say>`;
+  const spokenText = String(text || '')
+    .replace(/\bshiurim\b/gi, 'shee-oor-im')
+    .replace(/\bshiur\b/gi, 'shee-oor');
+  return `<Say voice="${voice}">${xmlEscape(spokenText)}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {
@@ -103,18 +106,36 @@ function selectionPrompt(items, intro) {
   return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
 }
 
-function menuPrompt(actionUrl) {
+function validIntroAudioUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function menuPrompt(actionUrl, introAudioUrl = process.env.HOTLINE_INTRO_AUDIO_URL) {
+  const intro = validIntroAudioUrl(introAudioUrl);
   return twiml([
+    ...(intro ? [`<Play>${xmlEscape(intro)}</Play>`] : []),
     say('Welcome to Shivti Torah.'),
     gather(actionUrl, [
-      say('Press 1 for the latest shiurim.'),
+      say('Press 1 for featured shiurim.'),
       say('Press 2 to browse by Rabbi.'),
       say("Press 3 for this week's Parsha."),
-      say('Press 4 for featured shiurim.'),
-      say('Press 5 for Rabbi Pfeifer.'),
+      say('Press 4 for latest shiurim.'),
       say('Press 9 to repeat this menu, or 0 for the main menu.'),
     ].join('')),
   ]);
+}
+
+function menuSectionForDigit(digit, catalog) {
+  return ({
+    '1': ['Featured shiurim', catalog.featured],
+    '3': ["This week's Parsha", catalog.parsha],
+    '4': ['Latest shiurim', catalog.latest],
+  })[String(digit)] || null;
 }
 
 function playbackPrompt(actionUrl, recording, audioUrl) {
@@ -176,6 +197,7 @@ module.exports = {
   isHotlineEnabled,
   maxMenuItems,
   menuPrompt,
+  menuSectionForDigit,
   normalizeCatalog,
   playbackPrompt,
   recordingLabel,
