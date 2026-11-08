@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -43,6 +44,11 @@ async function request(pathname) {
   process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: 'test@example.com', private_key: 'test', project_id: 'test-project' });
   process.env.RECORDINGS_FOLDER_ID = 'root-folder-123';
   process.env.TORAHANYTIME_SPEAKER_ID = '1210';
+  process.env.HOTLINE_ENABLED = 'true';
+  process.env.SIGNALWIRE_SIGNING_KEY = 'test-hotline-signing-key';
+  process.env.HOTLINE_PUBLIC_BASE_URL = 'https://darchei-torah.onrender.com';
+  process.env.SIGNALWIRE_VOICE_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/voice';
+  process.env.SIGNALWIRE_GATHER_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/gather';
 
   google.auth.GoogleAuth = class {
     async getAccessToken() { return 'test-access-token'; }
@@ -78,6 +84,20 @@ async function request(pathname) {
   ({ app } = require('./server'));
   appServer = http.createServer(app);
   await startServer(appServer);
+
+  const hotlineUrl = 'https://darchei-torah.onrender.com/api/hotline/voice';
+  const hotlineParams = { CallSid: 'CA123' };
+  const hotlineSignatureData = Object.keys(hotlineParams).sort().reduce((result, key) => `${result}${key}${hotlineParams[key]}`, hotlineUrl);
+  const hotlineSignature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(hotlineSignatureData).digest('base64');
+  const hotlineResponse = await fetch(`${serverUrl(appServer)}/api/hotline/voice`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'X-SignalWire-Signature': hotlineSignature,
+    },
+    body: new URLSearchParams(hotlineParams),
+  });
+  assert.equal(hotlineResponse.status, 200);
 
   torahAnytimeAvailable = false;
   let result = await request('/api/home');

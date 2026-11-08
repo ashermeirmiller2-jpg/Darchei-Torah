@@ -1016,7 +1016,7 @@ function hotlineUrl(pathname, state) {
   return `${url}?state=${encodeURIComponent(token)}`;
 }
 function hotlineRequestIsValid(req) {
-  const kind = req.path === '/voice' ? 'voice' : 'gather';
+  const kind = req.path.endsWith('/voice') ? 'voice' : 'gather';
   const url = hotlineWebhookUrl(kind, req);
   return isHotlineEnabled()
     && Boolean(url)
