@@ -1,27 +1,25 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-// A new version lets returning visitors see the replacement once per session.
-const STORAGE_KEY = 'shivti-coaster-opening-v1';
-const RINGS = 10;
+const STORAGE_KEY = 'shivti-logo-puzzle-v1';
+const logo = require('@/assets/images/shivti-logo.png');
+const PIECES = Array.from({ length: 8 }, (_, index) => ({ column: index % 4, row: Math.floor(index / 4) }));
 
 export function AnimatedSplashOverlay() {
-  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const timeline = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
-  const rings = useRef(Array.from({ length: RINGS }, () => new Animated.Value(0))).current;
   const closing = useRef(false);
   const finish = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     try { window.sessionStorage.setItem(STORAGE_KEY, '1'); } catch { /* Storage is optional. */ }
-    Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true }).start(({ finished }) => {
+    Animated.timing(fade, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
       if (finished) setVisible(false);
     });
   }, [fade]);
@@ -38,80 +36,62 @@ export function AnimatedSplashOverlay() {
 
   useEffect(() => {
     if (!visible || reduceMotion === null) return;
-    // A fixed deadline ensures an interrupted animation cannot block the site.
-    const deadline = setTimeout(finish, reduceMotion ? 850 : 3400);
+    const deadline = setTimeout(finish, reduceMotion ? 700 : 2700);
     if (reduceMotion) { timeline.setValue(1); return () => clearTimeout(deadline); }
     timeline.setValue(0);
-    const flight = Animated.timing(timeline, { toValue: 1, duration: 2900, easing: Easing.linear, useNativeDriver: true });
-    const loops = rings.map((ring, index) => {
-      ring.setValue(0);
-      return Animated.sequence([
-        Animated.delay(index * 72),
-        Animated.loop(Animated.sequence([
-          Animated.timing(ring, { toValue: 1, duration: 720, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-          Animated.timing(ring, { toValue: 0, duration: 0, useNativeDriver: true }),
-        ])),
-      ]);
-    });
-    loops.forEach((loop) => loop.start());
-    flight.start(({ finished }) => { if (finished) finish(); });
-    return () => { clearTimeout(deadline); flight.stop(); loops.forEach((loop) => loop.stop()); };
-  }, [finish, reduceMotion, rings, timeline, visible]);
+    const assembly = Animated.timing(timeline, { toValue: 1, duration: 2300, easing: Easing.linear, useNativeDriver: true });
+    assembly.start(({ finished }) => { if (finished) finish(); });
+    return () => { clearTimeout(deadline); assembly.stop(); };
+  }, [finish, reduceMotion, timeline, visible]);
 
   if (!visible) return null;
   const interpolate = (inputRange: number[], outputRange: number[]) => timeline.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
-  const size = Math.max(width, height) * 1.7;
-  const reveal = interpolate([0, 0.63, 0.77, 1], [0, 0, 1, 1]);
   return (
-    <Animated.View testID="shivti-coaster-opening" accessibilityViewIsModal style={[styles.overlay, { opacity: fade }]}>
-      {!reduceMotion && <Animated.View pointerEvents="none" style={[styles.world, {
-        opacity: interpolate([0, 0.08, 0.62, 0.78], [0, 1, 1, 0]),
-        transform: [
-          { perspective: 850 },
-          { translateX: interpolate([0, 0.2, 0.38, 0.55, 0.72], [0, -width * 0.22, width * 0.24, -width * 0.12, 0]) },
-          { translateY: interpolate([0, 0.22, 0.4, 0.58, 0.72], [height * 0.14, -height * 0.18, height * 0.2, -height * 0.08, 0]) },
-          { rotate: timeline.interpolate({ inputRange: [0, 0.2, 0.39, 0.57, 0.72], outputRange: ['0deg', '-24deg', '30deg', '-16deg', '0deg'], extrapolate: 'clamp' }) },
-        ],
-      }]}>
-        {rings.map((ring, index) => <Animated.View key={index} style={[styles.portal, {
-          width: size, height: size * 0.66, borderRadius: size * 0.16,
-          borderColor: index % 3 === 0 ? '#d3b77f' : '#43c4c4',
-          opacity: ring.interpolate({ inputRange: [0, 0.12, 0.65, 1], outputRange: [0, 0.65, 0.85, 0] }),
-          transform: [
-            { scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.015, 2.4] }) },
-            { rotate: `${index % 2 === 0 ? 7 : -7}deg` },
-          ],
-        }]}>
-          <View style={styles.railLeft} /><View style={styles.railRight} />
-        </Animated.View>)}
-      </Animated.View>}
-      <Animated.View pointerEvents="none" style={[styles.destination, { opacity: reveal, transform: [{ scale: interpolate([0.63, 0.78, 0.88, 1], [0.66, 1.06, 1, 1]) }] }]}>
-        <View style={styles.halo} />
-        <Image accessibilityLabel="Shivti" contentFit="contain" source={require('@/assets/images/shivti-logo.png')} style={[styles.logo, { width: Math.min(width * 0.6, 300) }]} />
-        <View style={styles.rule} />
-        <Text style={styles.verse}>שִׁבְתִּי בְּבֵית ה׳ כָּל יְמֵי חַיַּי</Text>
-        <Text style={styles.tagline}>A HOME FOR TORAH</Text>
-      </Animated.View>
-      <View pointerEvents="none" style={[styles.letterbox, { top: 0, height: Math.min(height * 0.075, 64) }]} />
-      <View pointerEvents="none" style={[styles.letterbox, { bottom: 0, height: Math.min(height * 0.075, 64) }]} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Skip Shivti opening" onPress={finish} style={[styles.skip, { top: Math.max(insets.top + 12, 22) }]}><Text style={styles.skipText}>SKIP INTRO  ›</Text></Pressable>
+    <Animated.View testID="shivti-logo-puzzle" accessibilityViewIsModal style={[styles.overlay, { opacity: fade }]}>
+      <View pointerEvents="none" style={styles.composition}>
+        <Text style={styles.eyebrow}>A LITTLE MOMENT OF TORAH</Text>
+        <View accessibilityLabel="Shivti" accessible style={styles.puzzle}>
+          {reduceMotion ? <Image source={logo} contentFit="contain" style={styles.wholeLogo} /> : PIECES.map(({ column, row }, index) => {
+            const start = 0.04 + index * 0.035;
+            return <Animated.View key={index} style={[styles.tile, {
+              left: column * 60, top: row * 60,
+              opacity: interpolate([start, start + 0.16], [0, 1]),
+              transform: [
+                { translateX: interpolate([start, start + 0.22], [(column - 1.5) * 10, 0]) },
+                { translateY: interpolate([start, start + 0.22], [row === 0 ? -14 : 14, 0]) },
+              ],
+            }]}><Image accessible={false} source={logo} contentFit="contain" style={[styles.wholeLogo, { left: -column * 60, top: -row * 60 }]} /></Animated.View>;
+          })}
+        </View>
+        <View style={styles.notes}>
+          {[0, 1, 2, 3, 4].map((index) => <Animated.View key={index} style={[styles.note, {
+            backgroundColor: index % 2 === 0 ? '#087f83' : '#bb975c',
+            height: [10, 18, 26, 18, 10][index],
+            opacity: interpolate([0.35, 0.5, 1], [0, 1, 1]),
+            transform: [{ scaleY: interpolate([0.38 + index * 0.025, 0.56 + index * 0.025, 0.75, 1], [0.3, 1.12, 1, 1]) }],
+          }]} />)}
+        </View>
+        <Animated.View style={{ opacity: interpolate([0.38, 0.58], [0, 1]) }}>
+          <Text style={styles.title}>Great learning starts small.</Text>
+          <Text style={styles.subtitle}>One shiur. A world of inspiration.</Text>
+        </Animated.View>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Skip Shivti opening" onPress={finish} style={[styles.skip, { top: Math.max(insets.top + 12, 22) }]}><Text style={styles.skipText}>Start listening  ›</Text></Pressable>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#030d18', zIndex: 1000, elevation: 100, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  world: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  portal: { position: 'absolute', borderWidth: 2, backgroundColor: 'transparent', shadowColor: '#43c4c4', shadowOpacity: 0.55, shadowRadius: 14 },
-  railLeft: { position: 'absolute', bottom: 0, left: '25%', width: 2, height: '25%', backgroundColor: '#c8b68c' },
-  railRight: { position: 'absolute', bottom: 0, right: '25%', width: 2, height: '25%', backgroundColor: '#c8b68c' },
-  destination: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, width: '100%' },
-  halo: { position: 'absolute', width: 260, height: 260, borderRadius: 130, backgroundColor: '#0d555f', opacity: 0.2, shadowColor: '#168e94', shadowRadius: 80, shadowOpacity: 0.5 },
-  logo: { height: 130 },
-  rule: { backgroundColor: '#c4a46c', width: 44, height: 1, marginTop: 24, marginBottom: 19 },
-  verse: { color: '#f8edd8', fontFamily: 'serif', fontSize: 24, lineHeight: 38, textAlign: 'center', writingDirection: 'rtl' },
-  tagline: { color: '#9ab8bb', fontSize: 10, fontWeight: '700', letterSpacing: 3, marginTop: 15, textAlign: 'center' },
-  letterbox: { position: 'absolute', left: 0, right: 0, backgroundColor: '#02070d' },
-  skip: { position: 'absolute', right: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 999, borderWidth: 1, borderColor: '#4b6375', backgroundColor: '#071725' },
-  skipText: { color: '#d4e5e7', fontSize: 10, letterSpacing: 1.5, fontWeight: '700' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#f5f8f5', zIndex: 1000, elevation: 100, alignItems: 'center', justifyContent: 'center' },
+  composition: { alignItems: 'center', paddingHorizontal: 24, width: '100%' },
+  eyebrow: { color: '#617a78', fontSize: 9, letterSpacing: 2, fontWeight: '700', marginBottom: 36, textAlign: 'center' },
+  puzzle: { width: 240, height: 120 },
+  tile: { position: 'absolute', width: 60, height: 60, overflow: 'hidden' },
+  wholeLogo: { position: 'absolute', width: 240, height: 120 },
+  notes: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 30, marginTop: 28, marginBottom: 24 },
+  note: { width: 5, borderRadius: 3 },
+  title: { color: '#172c44', fontFamily: 'serif', fontSize: 25, lineHeight: 34, textAlign: 'center' },
+  subtitle: { color: '#637286', fontSize: 13, lineHeight: 22, marginTop: 8, textAlign: 'center' },
+  skip: { position: 'absolute', right: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: '#cdded7', backgroundColor: '#ffffff' },
+  skipText: { color: '#086368', fontSize: 12, fontWeight: '700' },
 });
