@@ -1,15 +1,35 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { apiUrl } from '@/lib/api';
+import { fetchPublicJson } from '@/lib/public-api-cache';
 
-const STORAGE_KEY = 'shivti-logo-puzzle-v1';
+const STORAGE_KEY = 'shivti-rabbi-gallery-v1';
 const logo = require('@/assets/images/shivti-logo.png');
-const PIECES = Array.from({ length: 8 }, (_, index) => ({ column: index % 4, row: Math.floor(index / 4) }));
+type RabbiCover = { name: string; photoUrl: string };
+// Live-catalog portraits provide immediate artwork while shared catalog data loads.
+const initialCovers: RabbiCover[] = [{"name": "Rabbi Dov Kielson", "photoUrl": "/api/rabbis/1jZ1I_CLH9XoHTYWpRNY-vDWntPsDgFWt/photo"}, {"name": "Rabbi Eisen", "photoUrl": "/api/rabbis/1QxBBOurQdTPUZH2YeW9bbypf2rP_06vc/photo"}, {"name": "Rabbi M Pfeifer", "photoUrl": "/api/rabbis/1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh/photo"}, {"name": "Rabbi S Feldman", "photoUrl": "/api/rabbis/1pXvygqjWTD8hY-9FB7U_ojfYpEPsJ9NG/photo"}, {"name": "Rabbi Yaakov Bender", "photoUrl": "/api/rabbis/1TpJt2G7KeTjLnJelL2LFIcH-h3BOl24E/photo"}];
+
+function RabbiArtwork({ rabbi }: { rabbi: RabbiCover }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <View style={styles.artFallback}><Image source={logo} contentFit="contain" style={{ width: '75%', height: '75%' }} /></View> : <Image accessibilityLabel={rabbi.name} source={{ uri: apiUrl(rabbi.photoUrl) }} cachePolicy="memory-disk" contentFit="cover" onError={() => setFailed(true)} style={StyleSheet.absoluteFillObject} />;
+}
 
 export function AnimatedSplashOverlay() {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const [covers, setCovers] = useState(initialCovers);
+  useEffect(() => {
+    let active = true;
+    fetchPublicJson<{ rabbis?: Array<{ name: string; photoUrl?: string | null }> }>('/api/home?summary=1')
+      .then((data) => {
+        const next = (data.rabbis || []).filter((rabbi): rabbi is RabbiCover => Boolean(rabbi.photoUrl)).slice(0, 5);
+        if (active && next.length) setCovers(next);
+      }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
   const [visible, setVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const timeline = useRef(new Animated.Value(0)).current;
@@ -36,44 +56,50 @@ export function AnimatedSplashOverlay() {
 
   useEffect(() => {
     if (!visible || reduceMotion === null) return;
-    const deadline = setTimeout(finish, reduceMotion ? 700 : 2700);
+    const deadline = setTimeout(finish, reduceMotion ? 1100 : 3500);
     if (reduceMotion) { timeline.setValue(1); return () => clearTimeout(deadline); }
     timeline.setValue(0);
-    const assembly = Animated.timing(timeline, { toValue: 1, duration: 2300, easing: Easing.linear, useNativeDriver: true });
+    const assembly = Animated.timing(timeline, { toValue: 1, duration: 3100, easing: Easing.linear, useNativeDriver: true });
     assembly.start(({ finished }) => { if (finished) finish(); });
     return () => { clearTimeout(deadline); assembly.stop(); };
   }, [finish, reduceMotion, timeline, visible]);
 
   if (!visible) return null;
   const interpolate = (inputRange: number[], outputRange: number[]) => timeline.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  const compact = width < 600;
+  const short = height < 620;
+  const visibleCovers = covers.slice(0, compact ? 3 : 5);
+  const cardWidth = compact ? Math.min(116, width * 0.30) : 156;
+  const cardHeight = short ? 146 : compact ? 174 : 220;
+  const spacing = cardWidth * 0.78;
   return (
-    <Animated.View testID="shivti-logo-puzzle" accessibilityViewIsModal style={[styles.overlay, { opacity: fade }]}>
+    <Animated.View testID="shivti-rabbi-gallery" accessibilityViewIsModal style={[styles.overlay, { opacity: fade }]}>
       <View pointerEvents="none" style={styles.composition}>
-        <Text style={styles.eyebrow}>A LITTLE MOMENT OF TORAH</Text>
-        <View accessibilityLabel="Shivti" accessible style={styles.puzzle}>
-          {reduceMotion ? <Image source={logo} contentFit="contain" style={styles.wholeLogo} /> : PIECES.map(({ column, row }, index) => {
-            const start = 0.04 + index * 0.035;
-            return <Animated.View key={index} style={[styles.tile, {
-              left: column * 60, top: row * 60,
-              opacity: interpolate([start, start + 0.16], [0, 1]),
+        <Text style={styles.eyebrow}>VOICES THAT INSPIRE.</Text>
+        <View style={[styles.gallery, { height: cardHeight + 38, marginTop: short ? 16 : 28 }]}>
+          {visibleCovers.map((rabbi, index) => {
+            const offset = index - (visibleCovers.length - 1) / 2;
+            const start = 0.02 + index * 0.035;
+            return <Animated.View key={rabbi.photoUrl} style={[styles.card, {
+              width: cardWidth, height: cardHeight, marginLeft: -cardWidth / 2,
+              zIndex: 10 - Math.abs(offset),
+              opacity: reduceMotion ? 1 : interpolate([start, start + 0.18], [0, 1]),
               transform: [
-                { translateX: interpolate([start, start + 0.22], [(column - 1.5) * 10, 0]) },
-                { translateY: interpolate([start, start + 0.22], [row === 0 ? -14 : 14, 0]) },
+                { translateX: offset * spacing },
+                { translateY: reduceMotion ? Math.abs(offset) * 9 : interpolate([start, start + 0.22], [Math.abs(offset) * 9 + 18, Math.abs(offset) * 9]) },
+                { rotate: `${offset * 4}deg` },
               ],
-            }]}><Image accessible={false} source={logo} contentFit="contain" style={[styles.wholeLogo, { left: -column * 60, top: -row * 60 }]} /></Animated.View>;
+            }]}>
+              <RabbiArtwork rabbi={rabbi} />
+              <View style={styles.nameplate}><Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text></View>
+            </Animated.View>;
           })}
         </View>
-        <View style={styles.notes}>
-          {[0, 1, 2, 3, 4].map((index) => <Animated.View key={index} style={[styles.note, {
-            backgroundColor: index % 2 === 0 ? '#087f83' : '#bb975c',
-            height: [10, 18, 26, 18, 10][index],
-            opacity: interpolate([0.35, 0.5, 1], [0, 1, 1]),
-            transform: [{ scaleY: interpolate([0.38 + index * 0.025, 0.56 + index * 0.025, 0.75, 1], [0.3, 1.12, 1, 1]) }],
-          }]} />)}
-        </View>
-        <Animated.View style={{ opacity: interpolate([0.38, 0.58], [0, 1]) }}>
-          <Text style={styles.title}>Great learning starts small.</Text>
-          <Text style={styles.subtitle}>One shiur. A world of inspiration.</Text>
+        <Animated.View style={[styles.welcome, { opacity: reduceMotion ? 1 : interpolate([0.20, 0.4], [0, 1]) }]}>
+          <Image accessibilityLabel="Shivti" source={logo} contentFit="contain" style={[styles.logo, { height: short ? 60 : 84 }]} />
+          <Text style={styles.title}>Your seat at the shiur.</Text>
+          <Text style={styles.subtitle}>Familiar voices. Fresh inspiration.</Text>
+          <View style={styles.signature}><View style={styles.rule} /><Text style={styles.signatureText}>SHIVTI TORAH</Text><View style={styles.rule} /></View>
         </Animated.View>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="Skip Shivti opening" onPress={finish} style={[styles.skip, { top: Math.max(insets.top + 12, 22) }]}><Text style={styles.skipText}>Start listening  ›</Text></Pressable>
@@ -82,16 +108,21 @@ export function AnimatedSplashOverlay() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#f5f8f5', zIndex: 1000, elevation: 100, alignItems: 'center', justifyContent: 'center' },
-  composition: { alignItems: 'center', paddingHorizontal: 24, width: '100%' },
-  eyebrow: { color: '#617a78', fontSize: 9, letterSpacing: 2, fontWeight: '700', marginBottom: 36, textAlign: 'center' },
-  puzzle: { width: 240, height: 120 },
-  tile: { position: 'absolute', width: 60, height: 60, overflow: 'hidden' },
-  wholeLogo: { position: 'absolute', width: 240, height: 120 },
-  notes: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 30, marginTop: 28, marginBottom: 24 },
-  note: { width: 5, borderRadius: 3 },
-  title: { color: '#172c44', fontFamily: 'serif', fontSize: 25, lineHeight: 34, textAlign: 'center' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#f1f5f1', zIndex: 1000, elevation: 100, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  composition: { alignItems: 'center', paddingHorizontal: 20, width: '100%', maxWidth: 1000 },
+  eyebrow: { color: '#537772', fontSize: 10, letterSpacing: 3, fontWeight: '700', textAlign: 'center' },
+  gallery: { width: '100%', alignItems: 'center' },
+  card: { position: 'absolute', left: '50%', borderRadius: 18, borderWidth: 3, borderColor: '#ffffff', backgroundColor: '#dfe9e5', overflow: 'hidden', shadowColor: '#183c3c', shadowOffset: { width: 0, height: 10 }, shadowRadius: 20, shadowOpacity: 0.18 },
+  artFallback: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e5eee8' },
+  nameplate: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 44, paddingHorizontal: 7, paddingVertical: 9, backgroundColor: '#102b45ed', justifyContent: 'center' },
+  rabbiName: { color: '#ffffff', fontSize: 11, lineHeight: 15, fontWeight: '600', textAlign: 'center' },
+  welcome: { alignItems: 'center', width: '100%' },
+  logo: { width: 184, marginBottom: 14 },
+  title: { color: '#172c44', fontFamily: 'serif', fontSize: 30, lineHeight: 39, textAlign: 'center' },
   subtitle: { color: '#637286', fontSize: 13, lineHeight: 22, marginTop: 8, textAlign: 'center' },
+  signature: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 24 },
+  signatureText: { fontSize: 9, fontWeight: '700', letterSpacing: 2, color: '#64837d' },
+  rule: { width: 32, height: 1, backgroundColor: '#b99b63' },
   skip: { position: 'absolute', right: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: '#cdded7', backgroundColor: '#ffffff' },
   skipText: { color: '#086368', fontSize: 12, fontWeight: '700' },
 });
