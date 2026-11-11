@@ -37,11 +37,11 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   const isSpanish = language === 'es';
   const t = (english, spanish) => isSpanish ? spanish : english;
   const spanishVoice = { voice: 'Polly.Enrique', language: 'es-ES' };
-  const say = (text) => speak(text, isSpanish ? spanishVoice : undefined);
+  const say = (text) => speak(text, isSpanish ? spanishVoice : { yeshivish: true });
   const sayDate = (date) => spokenDate(date, isSpanish ? 'es-ES' : 'en-US');
 
   const playbackHelp = t("During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.", "Durante la reproducción, oprima 1 para retroceder 30 segundos, 3 para adelantar 30 segundos, 4 para retroceder un minuto, 6 para adelantar un minuto, 7 para retroceder 5 minutos o 9 para adelantar 5 minutos. Oprima 2 para pausar o continuar, 5 para la siguiente clase, numeral para reiniciar, asterisco para volver o 0 para el menú principal.");
-  const mainChoices = t("Press 1 for Featured Shiurim. Press 2 to Browse. Press 3 for this week’s Parsha. Press 4 for Categories. Press 5 for the Shmuz Hub. Press 6 for a random shiur. Press 7 for My Account. Press 0 for Dial Shortcuts.", "Oprima 1 para clases destacadas, 2 para explorar, 3 para la parashá de esta semana, 4 para categorías, 5 para el centro de Shmuz, 6 para una clase al azar, 7 para Mi cuenta o 0 para los atajos.");
+  const mainChoices = t("Press 1 for Featured Shiurim. Press 2 to Browse. Press 3 for shiurim on this week’s Parsha. Press 4 for Categories. Press 5 for the Shmuz Hub. Press 6 for a random shiur. Press 7 for My Account. Press 0 for Dial Shortcuts.", "Oprima 1 para clases destacadas, 2 para explorar, 3 para la parashá de esta semana, 4 para categorías, 5 para el centro de Shmuz, 6 para una clase al azar, 7 para Mi cuenta o 0 para los atajos.");
   const fullHelp = [
     t("Hotline help. From the main menu, ", "Ayuda de Shivti Torah. Desde el menú principal, ") + mainChoices,
     t("In Browse, press 1 to search by Rabbi name or 2 to enter a recording date. In this week’s Parsha, choose a Rabbi to hear their shiurim.", "En Explorar, oprima 1 para buscar por nombre de rabino o 2 para ingresar una fecha. En la parashá de esta semana, elija un rabino para escuchar sus clases."),
@@ -60,7 +60,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
     intro,
-    say(t("Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.")),
+    say(t("Sholom Aleichem. Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.")),
     isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice),
     say(mainChoices),
   ].filter(Boolean).join(''));
@@ -98,7 +98,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     if (!recording) return main(state, callId, t("This recording is no longer available. Please choose another shiur.", "Esta grabación ya no está disponible. Elija otra clase."));
     const offsetSeconds = position({ ...state, paused: true }, recording);
     const title = spokenRecordingLabel(recording);
-    const intro = prefix + (announce ? t(` Now playing: ${title}.`, ` Escuchando: ${title}.`) : '');
+    const intro = prefix + (announce ? t(` You’re listening to: ${title}.`, ` Escuchando: ${title}.`) : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
     const promptMs = intro.trim().split(/\s+/).filter(Boolean).length * 375;
     const next = { mode: 'playback', recordingId: recording.id, list: state.list || { kind: 'single', id: recording.id }, page: state.page || 0, offsetSeconds, paused: Boolean(state.paused), playedAt: now() + promptMs };
@@ -109,7 +109,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     const audioToken = audioTokenFor(recording, secret(), offsetSeconds);
     return listen(next, callId, (intro ? say(intro) : '')
       + `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioToken)}`)}</Play>`
-      + say(t("The audio has finished. Press 5 for the next shiur, pound to retry from the beginning, or star to return.", "La grabación ha terminado. Oprima 5 para la siguiente clase, numeral para volver al principio o asterisco para regresar.")));
+      + say(t("That’s the end of the shiur. Press 5 for the next shiur, pound to hear it again, or star to go back.", "La grabación ha terminado. Oprima 5 para la siguiente clase, numeral para volver al principio o asterisco para regresar.")));
   }
 
   function searchPrompt(callId, state, prefix = '') {
@@ -169,7 +169,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
 
   function listMenu(catalog, state, callId, prefix = '') {
     const items = itemsFor(catalog, state);
-    let title = t("Choose a shiur.", "Elija una clase.");
+    let title = t("Choose a shiur to listen to.", "Elija una clase.");
     if (state.mode === 'rabbis') title = state.savedOnly ? t("Saved Rabbis.", "Rabinos guardados.") : t("Rabbi directory, in alphabetical order.", "Directorio alfabético de rabinos.");
     if (state.mode === 'rabbis' && state.parshaOnly) title = t("This week’s Parsha. Choose a Rabbi.", "Parashá de esta semana. Elija un rabino.");
     if (state.list?.kind === 'parsha-rabbi') title = t(`This week’s Parsha with ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'this Rabbi'}.`, `Parashá de esta semana con ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'este rabino'}.`);
@@ -197,7 +197,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     });
     return listen(next, callId, [
       prefix && say(prefix),
-      page.page === 0 && say(title || t("Choose a shiur.", "Elija una clase.")),
+      page.page === 0 && say(title || t("Choose a shiur to listen to.", "Elija una clase.")),
       page.page === 0 && say(items.length ? t(`${items.length} ${state.mode === 'recordings' ? 'shiurim' : 'choices'}. Press the key when you hear your choice.`, `${items.length} ${state.mode === 'recordings' ? 'clases' : 'opciones'}. Oprima la tecla al escuchar su opción.`) : t("There are no matching results.", "No hay resultados.")),
       ...lines,
       !hasMore && say(t("Press 9 to hear the list from the beginning, star to go back, or 0 for the main menu.", "Oprima 9 para escuchar la lista desde el principio, asterisco para volver o 0 para el menú principal.")),
@@ -292,8 +292,8 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       if (state.mode === 'favorites') {
         if (digit === '3') {
           const resume = state.resume || profile.resume;
-          return resume ? playback(catalog, { ...resume, paused: false }, callId, t("Continuing your shiur.", "Continuando su clase."), true)
-            : favoritesPrompt(callId, state, t("You have no saved listening position yet.", "Todavía no tiene un punto de escucha guardado."));
+          return resume ? playback(catalog, { ...resume, paused: false }, callId, t("Picking up where you left off in the shiur.", "Continuando su clase."), true)
+            : favoritesPrompt(callId, state, t("You have no saved listening position yet. Once you start a shiur, you can pick up where you left off.", "Todavía no tiene un punto de escucha guardado."));
         }
         return listMenu(catalog, digit === '1'
           ? { mode: 'recordings', list: { kind: 'saved' }, resume: state.resume }

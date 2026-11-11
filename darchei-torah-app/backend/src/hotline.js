@@ -37,9 +37,19 @@ function twiml(parts) {
 
 function say(text, options = {}) {
   const voice = xmlEscape(options.voice || 'man');
-  const spokenText = String(text || '')
+  let spokenText = String(text || '')
     .replace(/\bshiurim\b/gi, 'shee-oor-im')
     .replace(/\bshiur\b/gi, 'shee-oor');
+  if (options.yeshivish) {
+    const pronunciations = {
+      shivti: 'Shiv-ti', torah: 'Toy-reh', parsha: 'par-shuh', parshas: 'par-shus',
+      shmuz: 'shmooz', shmuzin: 'shmoo-zin', shmuessin: 'shmoo-sin',
+      daf: 'dahf', gemara: 'geh-mah-ruh', halacha: 'hah-lah-khuh', halachos: 'hah-lah-khos',
+      mishnah: 'mish-nuh', shabbat: 'Shabbos', mitzvot: 'mitzvos', berachot: 'brachos',
+    };
+    spokenText = spokenText.replace(/\b(?:shivti|torah|parshas?|shmuz(?:in)?|shmuessin|daf|gemara|halachos|halacha|mishnah|shabbat|mitzvot|berachot)\b/gi,
+      (word) => pronunciations[word.toLowerCase()]);
+  }
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
   return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
 }

@@ -42,13 +42,16 @@ async function run() {
   const initial = menu.voice('call-a', 'https://example.com/intro.mp3');
   assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
   assert.ok(initial.indexOf('<Gather') < initial.indexOf('<Play>'), 'Keypad input works during the intro');
-  assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shivti Torah'), 'Intro plays before the welcome');
+  assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shiv-ti Toy-reh'), 'Intro plays before the welcome');
+  assert.match(initial, /Sholom Aleichem\. Welcome to Shiv-ti Toy-reh/);
+  assert.match(initial, /this week’s par-shuh/);
+  assert.match(initial, /the shmooz Hub/);
   assert.ok(initial.indexOf('Para español, oprima nueve.') < initial.indexOf('Press 1 for Featured'));
   const spanish = await step(initial, '9');
   assert.match(spanish, /<Say voice="Polly\.Enrique" language="es-ES">Bienvenido/);
   assert.doesNotMatch(spanish, /<Play>|Press 1/);
   assert.equal(state(spanish).value.language, 'es');
-  assert.match(await step(spanish, '9'), /Welcome to Shivti Torah/);
+  assert.match(await step(spanish, '9'), /Welcome to Shiv-ti Toy-reh/);
   const exploreSpanish = await step(spanish, '2');
   assert.match(exploreSpanish, /Oprima 1 para buscar por nombre/);
   const dateSpanish = await step(exploreSpanish, '2');
@@ -63,17 +66,17 @@ async function run() {
   assert.match(await step(spanish, '5'), /Cuántos minutos tiene/);
   assert.match(await step(spanish, '3'), /Elija un rabino/);
   assert.match(await step(await step(spanish, '0'), '1'), /Ayuda de Shivti Torah/);
-  assert.match(await step(spanish, '2', 'other-call'), /Welcome to Shivti Torah/);
+  assert.match(await step(spanish, '2', 'other-call'), /Welcome to Shiv-ti Toy-reh/);
   requests = 0;
   const home = await step(initial);
   assert.doesNotMatch(home, /<Play>/);
   assert.equal(requests, 0, 'Main menu does not wait for the catalog');
   const shortcuts = await step(home, '0');
   assert.match(await step(shortcuts, '1'), /Lists continue automatically/);
-  assert.match(await step(home, '6'), /Now playing/);
+  assert.match(await step(home, '6'), /You’re listening to/);
   const parsha = await step(home, '3');
   assert.match(parsha, /Press 1 for Rabbi Cohen/);
-  assert.doesNotMatch(parsha, /Understanding the Mishnah/);
+  assert.doesNotMatch(parsha, /Understanding the mish-nuh/);
   const parshaRecordings = await step(parsha, '1');
   assert.match(parshaRecordings, /part 2/);
   assert.doesNotMatch(parshaRecordings, /part 3/);
@@ -91,7 +94,7 @@ async function run() {
   const list = await step(children, '1');
   assert.match(list, /500 shee-oor-im/);
   assert.deepEqual(pageItems(recordings, 1).items.map((recording) => recording.id), recordings.slice(6, 12).map((recording) => recording.id));
-  assert.match(list, /Press 1 for Understanding the Mishnah, part 1/);
+  assert.match(list, /Press 1 for Understanding the mish-nuh, part 1/);
   assert.match(list, /timeout="2"/);
   let continuing = list;
   const heard = [];
@@ -102,7 +105,7 @@ async function run() {
     if (index + 1 < Math.ceil(500 / 6)) continuing = await step(continuing);
   }
   assert.deepEqual(heard, recordings.filter((recording) => recording.categoryId === 'bekiyus').map((recording) => recording.id));
-  assert.match(continuing, /Understanding the Mishnah, part 999/);
+  assert.match(continuing, /Understanding the mish-nuh, part 999/);
   assert.match(continuing, /Press 9 to hear the list from the beginning/);
   assert.equal(state(await step(continuing, '9')).value.page, 0);
   assert.match(await step(list, '*'), /Press 1 for Bekiyus/g);
@@ -113,7 +116,7 @@ async function run() {
   catalog.recordings.reverse();
   let playing = await step(list, '1');
   let playingState = state(playing).value;
-  assert.match(playing, /Now playing: Understanding the Mishnah, part 1\./);
+  assert.match(playing, /You’re listening to: Understanding the mish-nuh, part 1\./);
   assert.match(playing, /<Play>/);
   clock = playingState.playedAt + 60_000;
   playing = await step(playing, '1');
@@ -155,7 +158,7 @@ async function run() {
   const search = await step(shortcuts, '2');
   assert.match(search, /numDigits="24"/);
   const searchResults = await step(search, '6474624');
-  assert.match(searchResults, /Understanding the Mishnah/);
+  assert.match(searchResults, /Understanding the mish-nuh/);
   assert.match(await step(search, '99'), /no matching results/);
   const browse = await step(home, '2');
   assert.match(browse, /Press 1 to search by Rabbi name/);
@@ -166,7 +169,7 @@ async function run() {
   const dateResults = await step(dates, '11526');
   assert.match(dateResults, /November 5, 2026/);
   assert.match(dateResults, /1000 shee-oor-im/);
-  assert.match(dateResults, /Understanding the Mishnah/);
+  assert.match(dateResults, /Understanding the mish-nuh/);
   assert.equal(state(await step(dates, '110526')).value.list.id, '2026-11-05');
   assert.match(await step(dates, '011526'), /January 15, 2026/);
   assert.match(await step(dates, '23026'), /date is invalid/);
@@ -178,7 +181,7 @@ async function run() {
   assert.match(await step(saving, '1', 'call-a', callerId), /Saved to favorites/);
   assert.match(await step(saving, '2', 'call-a', callerId), /Saved to favorites/);
   const favorites = await step(home, '7', 'call-a', callerId);
-  assert.match(await step(favorites, '1', 'call-a', callerId), /Understanding the Mishnah, part 1/);
+  assert.match(await step(favorites, '1', 'call-a', callerId), /Understanding the mish-nuh, part 1/);
   assert.match(await step(favorites, '2', 'call-a', callerId), /Rabbi Cohen/);
   const restarted = await step(saving, '3', 'call-a', callerId);
   clock = state(restarted).value.playedAt + 38_000;
