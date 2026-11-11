@@ -42,7 +42,7 @@ function say(text, options = {}) {
     .replace(/\bshiur\b/gi, 'shee-oor');
   if (options.yeshivish) {
     const pronunciations = {
-      shivti: 'Shiv-ti', torah: 'Toy-reh', parsha: 'par-shuh', parshas: 'par-shus',
+      shivti: 'Shiv-ti', torah: 'Toi-reh', parsha: 'parshu', parshas: 'parshus',
       shmuz: 'shmooz', shmuzin: 'shmoo-zin', shmuessin: 'shmoo-sin',
       daf: 'dahf', gemara: 'geh-mah-ruh', halacha: 'hah-lah-khuh', halachos: 'hah-lah-khos',
       mishnah: 'mish-nuh', shabbat: 'Shabbos', mitzvot: 'mitzvos', berachot: 'brachos',

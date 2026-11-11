@@ -60,7 +60,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
     intro,
-    say(t("Sholom Aleichem. Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.")),
+    say(t("Shalom Aliekhem. Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.")),
     isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice),
     say(mainChoices),
   ].filter(Boolean).join(''));
