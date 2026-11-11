@@ -80,7 +80,7 @@ function run() {
 
   const menu = menuPrompt('https://example.com/gather', 'https://example.com/shivti-intro.mp3');
   assert.equal(menu.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < menu.indexOf('Welcome to Shivti Torah.'), true);
-  assert.match(menu, /Press 1 for featured shee-oor-im/);
+  assert.match(menu, /Press 1 for featured shiurim/);
   assert.match(menu, /Press 2 to browse by Rabbi/);
   assert.match(menu, /Press 3 to browse by Category/);
   assert.match(menu, /Press 4 for this week&apos;s Parsha/);
@@ -93,19 +93,18 @@ function run() {
   assert.deepEqual(menuSectionForDigit('4', catalog), ["This week's Parsha", catalog.parsha]);
   assert.equal(menuSectionForDigit('5', catalog), null);
   assert.match(categorySelectionPrompt(catalog.categories), /Choose a category/);
-  assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oor-im\. Please choose a shee-oor\./);
-  assert.doesNotMatch(say('Featured shiurim. Please choose a shiur.'), /\bshiurim?\b/);
-  assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), 'No metadata title');
-  assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), 'Recording filename');
+  assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shiurim\. Please choose a shiur\./);
+  assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), '');
+  assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), '');
   const selection = selectionPrompt(catalog.featured, 'Featured shiurim.');
-  assert.match(selection, /Saturday Nov 7 2026 Another long title/);
+  assert.match(selection, /Rabbi Cohen\. Nov 7 2026\. Emunah/);
   const dateRecording = { ...recordings[0], title: 'Sunday Nov 8 2026 Weekly shiur - Rabbi Cohen' };
-  assert.equal(spokenRecordingLabel(dateRecording), dateRecording.title);
-  assert.equal(spokenRecordingLabel(recordings[0]), recordings[0].title);
-  assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), 'Sunday November 8 2026 Weekly shiur');
+  assert.equal(spokenRecordingLabel(dateRecording), 'Rabbi Cohen. Nov 8 2026. Halacha');
+  assert.equal(spokenRecordingLabel(recordings[0]), 'Rabbi Cohen. Nov 8 2026. Halacha');
+  assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), '');
   const playbackAction = 'https://example.com/api/hotline/gather?state=playback-token';
   const playback = playbackPrompt(playbackAction, dateRecording, 'https://example.com/audio');
-  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST" actionOnEmptyResult="true" finishOnKey=""><Say voice="man">Now playing: Sunday Nov 8 2026 Weekly shee-oor - Rabbi Cohen\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
+  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST" actionOnEmptyResult="true" finishOnKey=""><Say voice="man">Now playing: Rabbi Cohen\. Nov 8 2026\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
   assert.ok(playback.indexOf('<Play>') > playback.indexOf('<Gather'));
   assert.ok(playback.indexOf('</Play>') < playback.indexOf('</Gather>'));
   assert.match(playback, /Now playing/);

@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const { RestClient } = require('@signalwire/compatibility-api');
 const { getDescendantCategoryIds } = require('./category-tree');
-const { indexLibrary } = require('./hotline-library');
+const { indexLibrary, spokenDate } = require('./hotline-library');
 
 const maxMenuItems = 9;
 const tokenLifetimeSeconds = 15 * 60;
@@ -37,9 +37,7 @@ function twiml(parts) {
 
 function say(text, options = {}) {
   const voice = xmlEscape(options.voice || 'man');
-  const spokenText = String(text || '')
-    .replace(/\bshiurim\b/gi, 'shee-oor-im')
-    .replace(/\bshiur\b/gi, 'shee-oor');
+  const spokenText = String(text || '');
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
   return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
 }
@@ -99,12 +97,28 @@ function recordingLabel(recording) {
   return title || String(recording?.name || '').trim() || 'Untitled shiur';
 }
 
-function spokenRecordingLabel(recording) {
-  return recordingLabel(recording);
+const shortDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function spokenRecordingLabel(recording, locale = 'en-US') {
+  let date;
+  for (const value of [recording?.recordingDate, recording?.recordedAt, recording?.englishDate, recording?.date]) {
+    const day = String(value || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day))) continue;
+    const parsed = new Date(day);
+    if (parsed.toISOString().slice(0, 10) !== day) continue;
+    date = locale === 'en-US'
+      ? shortDate.formatToParts(parsed).filter((part) => part.type !== 'literal').map((part) => part.value).join(' ')
+      : spokenDate(day, locale);
+    break;
+  }
+  return [recording?.rabbiName || recording?.rabbi, date, recording?.category || recording?.categoryPath?.at(-1)?.name]
+    .map((value) => String(value || '').trim()).filter(Boolean).join('. ');
 }
 
 function selectionPrompt(items, intro) {
-  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingLabel(item)}`);
+  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingLabel(item) || 'Recording details unavailable'}`);
   return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
 }
 
@@ -160,7 +174,7 @@ function categoryMenuItems(catalog, parentId = null) {
 function playbackPrompt(actionUrl, recording, audioUrl) {
   return twiml([
     gather(actionUrl, [
-      say(`Now playing: ${spokenRecordingLabel(recording)}.`),
+      say(`Now playing: ${spokenRecordingLabel(recording) || 'Recording details unavailable'}.`),
       `<Play>${xmlEscape(audioUrl)}</Play>`,
       say('Press 1 to go back 30 seconds.'),
       say('Press 3 to go forward 30 seconds.'),

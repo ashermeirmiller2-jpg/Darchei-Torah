@@ -42,13 +42,16 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   const spanishVoice = { voice: 'Polly.Enrique', language: 'es-ES' };
   const hebrewVoice = { voice: 'gcloud.he-IL-Standard-B', language: 'he-IL' };
   const say = (text) => speak(text, isHebrew ? hebrewVoice : isSpanish ? spanishVoice : undefined);
-  const sayDate = (date) => spokenDate(date, t('en-US', 'es-ES', 'he-IL'));
+  const locale = t('en-US', 'es-ES', 'he-IL');
+  const sayDate = (date) => spokenDate(date, locale);
+  const recordingDetails = (recording) => spokenRecordingLabel(recording, locale)
+    || t('Recording details unavailable', 'Datos de la grabación no disponibles', 'פרטי ההקלטה אינם זמינים');
 
   const playbackHelp = t("During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.", "Durante la reproducción, oprima 1 para retroceder 30 segundos, 3 para adelantar 30 segundos, 4 para retroceder un minuto, 6 para adelantar un minuto, 7 para retroceder 5 minutos o 9 para adelantar 5 minutos. Oprima 2 para pausar o continuar, 5 para la siguiente clase, numeral para reiniciar, asterisco para volver o 0 para el menú principal.", "בזמן ההשמעה, הקישו 1 לחזרה של שלושים שניות, 3 לדילוג קדימה של שלושים שניות, 4 לחזרה של דקה, 6 לדילוג קדימה של דקה, 7 לחזרה של חמש דקות, או 9 לדילוג קדימה של חמש דקות. הקישו 2 להשהיה או להמשך, 5 לשיעור הבא, סולמית להתחלה מחדש, כוכבית לחזרה, או 0 לתפריט הראשי.");
   const mainChoices = t("Press 1 for Featured Shiurim. Press 2 to Browse. Press 3 for this week’s Parsha. Press 4 for Categories. Press 5 for the Shmuz Hub. Press 6 for a random shiur. Press 7 for My Account. Press 0 for Dial Shortcuts.", "Oprima 1 para clases destacadas, 2 para explorar, 3 para la parashá de esta semana, 4 para categorías, 5 para el centro de Shmuz, 6 para una clase al azar, 7 para Mi cuenta o 0 para los atajos.", "הקישו 1 לשיעורים נבחרים, 2 לחיפוש, 3 לשיעורים על פרשת השבוע, 4 לקטגוריות, 5 לשיחות חיזוק לפי אורך, 6 לשיעור אקראי, 7 לחשבון שלי, או 0 לקיצורי דרך.");
   const fullHelp = [
     t("Hotline help. From the main menu, ", "Ayuda de Shivti Torah. Desde el menú principal, ", "עזרה לקו שבתי תורה. בתפריט הראשי, ") + mainChoices,
-    t("In Browse, press 1 to search by Rabbi name or 2 to enter a recording date. In this week’s Parsha, choose a Rabbi to hear their shiurim.", "En Explorar, oprima 1 para buscar por nombre de rabino o 2 para ingresar una fecha. En la parashá de esta semana, elija un rabino para escuchar sus clases.", "בתפריט החיפוש, הקישו 1 לחיפוש לפי שם הרב, או 2 לחיפוש לפי תאריך. בפרשת השבוע בחרו רב כדי לשמוע את שיעוריו."),
+    t("In Browse, press 1 to search by Rabbi last name or 2 to enter a recording date. In this week’s Parsha, choose a Rabbi to hear their shiurim.", "En Explorar, oprima 1 para buscar por nombre de rabino o 2 para ingresar una fecha. En la parashá de esta semana, elija un rabino para escuchar sus clases.", "בתפריט החיפוש, הקישו 1 לחיפוש לפי שם הרב, או 2 לחיפוש לפי תאריך. בפרשת השבוע בחרו רב כדי לשמוע את שיעוריו."),
     t("In the Shmuz Hub, enter how many minutes you have, then press pound. My Account has saved shiurim, saved Rabbis, and Continue Listening.", "En el centro de Shmuz, ingrese los minutos disponibles y oprima numeral. En Mi cuenta encontrará las clases y los rabinos guardados, y podrá continuar escuchando.", "בשיחות חיזוק הזינו את מספר הדקות שיש לכם והקישו סולמית. בחשבון שלי תמצאו שיעורים ורבנים ששמרתם, ותוכלו להמשיך להאזין."),
     t("In Dial Shortcuts, press 2 for title search. During playback, press 8 twice to save a shiur or Rabbi.", "En Atajos, oprima 2 para buscar por título. Durante la reproducción, oprima 8 dos veces para guardar la clase o el rabino.", "בקיצורי דרך הקישו 2 לחיפוש לפי כותרת. בזמן ההשמעה הקישו 8 פעמיים לשמירת השיעור או הרב."),
     t("Lists continue automatically. Press the announced key when you hear your choice, 9 to repeat the list, star to go back, or 0 for the main menu.", "Las listas continúan automáticamente. Oprima la tecla anunciada al escuchar su opción, 9 para repetir la lista, asterisco para volver o 0 para el menú principal.", "הרשימות ממשיכות באופן אוטומטי. הקישו על המקש המתאים כשתשמעו את הבחירה שלכם. הקישו 9 להשמעת הרשימה מהתחלה, כוכבית לחזרה, או 0 לתפריט הראשי."),
@@ -102,7 +105,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     const recording = catalog.recordingsById.get(state.recordingId);
     if (!recording) return main(state, callId, t("This recording is no longer available. Please choose another shiur.", "Esta grabación ya no está disponible. Elija otra clase.", "ההקלטה אינה זמינה עוד. אנא בחרו שיעור אחר."));
     const offsetSeconds = position({ ...state, paused: true }, recording);
-    const title = spokenRecordingLabel(recording);
+    const title = recordingDetails(recording);
     const intro = prefix + (announce ? t(` Now playing: ${title}.`, ` Escuchando: ${title}.`, ` השיעור המושמע כעת: ${title}.`) : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
     const promptMs = intro.trim().split(/\s+/).filter(Boolean).length * 375;
@@ -125,7 +128,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
 
   function browsePrompt(callId, state) {
     return listen({ mode: 'browse', resume: state.resume }, callId,
-      say(t("Browse. Press 1 to search by Rabbi name, 2 to search by date, or star to go back.", "Explorar. Oprima 1 para buscar por nombre de rabino, 2 para buscar por fecha o asterisco para volver.", "חיפוש. הקישו 1 לחיפוש לפי שם הרב, 2 לחיפוש לפי תאריך, או כוכבית לחזרה.")));
+      say(t("Browse. Press 1 to search by Rabbi last name, 2 to search by date, or star to go back.", "Explorar. Oprima 1 para buscar por nombre de rabino, 2 para buscar por fecha o asterisco para volver.", "חיפוש. הקישו 1 לחיפוש לפי שם הרב, 2 לחיפוש לפי תאריך, או כוכבית לחזרה.")));
   }
 
   function shortcutsPrompt(callId, state) {
@@ -135,8 +138,8 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
 
   function rabbiSearchPrompt(callId, state, prefix = '') {
     return listen({ mode: 'rabbi-search', resume: state.resume }, callId,
-      say(prefix + t(" Enter the keypad letters for a Rabbi’s name, then press pound. For Feldstein, start with 3 3 5 3. Press pound by itself for the alphabetical directory. To go back, press star, then pound.", " Ingrese los números correspondientes al nombre del rabino y oprima numeral. Para Feldstein, empiece con 3 3 5 3. Oprima solo numeral para el directorio alfabético. Para volver, oprima asterisco y luego numeral.", " הזינו את הספרות שמתאימות לאותיות באנגלית בשם הרב והקישו סולמית. לפלדשטיין התחילו עם 3, 3, 5, 3. לרשימת הרבנים לפי האלף בית הקישו רק סולמית. לחזרה הקישו כוכבית ואז סולמית.")),
-      { digits: 24, timeout: 7, finishOnKey: '#' });
+      say(prefix + t(" Enter the keypad digits for the first three letters of the Rabbi’s last name. For Feldstein, press 3, 3, 5. Press pound for the alphabetical directory, or star then pound to go back.", " Marque los números de las tres primeras letras del apellido del rabino. Para Feldstein, marque 3, 3, 5. Oprima numeral para el directorio alfabético, o asterisco y numeral para volver.", " הקישו את שלוש הספרות המתאימות לשלוש האותיות הראשונות באנגלית של שם המשפחה של הרב. לפלדשטיין, הקישו 3, 3, 5. לרשימת הרבנים הקישו סולמית. לחזרה הקישו כוכבית ואז סולמית.")),
+      { digits: 3, timeout: 7, finishOnKey: '#' });
   }
 
   function shmuzPrompt(callId, state, prefix = '') {
@@ -166,7 +169,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     if (state.mode === 'rabbis') {
       if (state.savedOnly) return catalog.rabbis.filter((rabbi) => catalog.profile.rabbis.includes(rabbi.id));
       if (state.parshaOnly) return catalog.rabbis.filter((rabbi) => catalog.parshaByRabbi.has(rabbi.id));
-      if (state.query) return catalog.rabbis.filter((rabbi) => titleKeys(rabbi.name).some((word) => word.startsWith(state.query)));
+      if (state.query) return catalog.rabbis.filter((rabbi) => titleKeys(rabbi.name.replace(/\s+(?:Jr|Sr|II|III|IV)\.?$/i, '')).at(-1)?.startsWith(state.query));
       return catalog.rabbis;
     }
     return recordsFor(catalog, state.list);
@@ -194,7 +197,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     const hasMore = page.page + 1 < page.pages;
     const next = { ...state, page: page.page, choices: page.items.map((item) => item.id) };
     const lines = page.items.map((item, index) => {
-      let label = state.mode === 'recordings' ? spokenRecordingLabel(item) : item.name;
+      let label = state.mode === 'recordings' ? recordingDetails(item) : item.name;
       if ((isSpanish || isHebrew) && state.mode === 'categories' && item.recordingsOnly) {
         label = label.replace(/^All shiurim in /, t('All shiurim in ', 'Todas las clases de ', 'כל השיעורים בקטגוריה '));
       }
@@ -265,7 +268,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     }
     if (state.mode === 'rabbi-search') {
       if (digit === '*' || digit === '0') return browsePrompt(callId, state);
-      if (digit && !/^[2-9]{2,24}$/.test(digit)) return rabbiSearchPrompt(callId, state, t("Enter at least two digits from 2 through 9.", "Ingrese al menos dos dígitos del 2 al 9.", "הזינו לפחות שתי ספרות בין 2 ל-9."));
+      if (digit && !/^[2-9]{3}$/.test(digit)) return rabbiSearchPrompt(callId, state, t("Enter three digits from 2 through 9.", "Ingrese tres dígitos del 2 al 9.", "הזינו שלוש ספרות בין 2 ל-9."));
     }
     let shmuzMinutes;
     if (state.mode === 'shmuz-time') {
