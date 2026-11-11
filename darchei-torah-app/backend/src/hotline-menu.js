@@ -1,6 +1,6 @@
 const {
   audioTokenFor, categoryMenuItems, decodeToken, encodeToken, gather,
-  say, spokenRecordingLabel, twiml, xmlEscape,
+  say: speak, spokenRecordingLabel, twiml, xmlEscape,
 } = require('./hotline');
 
 const { keypadDate, spokenDate, titleKeys } = require('./hotline-library');
@@ -9,36 +9,60 @@ const { withDeadline } = require('./hotline-reliability');
 const pageSize = 6;
 const stateLifetimeSeconds = 6 * 60 * 60;
 
-const playbackHelp = 'During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.';
-const mainChoices = 'Press 1 for Featured Shiurim. Press 2 to Browse. Press 3 for this week’s Parsha. Press 4 for Categories. Press 5 for the Shmuz Hub. Press 6 for a random shiur. Press 7 for My Account. Press 0 for Dial Shortcuts.';
-const fullHelp = [
-  'Hotline help. From the main menu, ' + mainChoices,
-  'In Browse, press 1 to search by Rabbi name or 2 to enter a recording date. In this week’s Parsha, choose a Rabbi to hear their shiurim.',
-  'In the Shmuz Hub, enter how many minutes you have, then press pound. My Account has saved shiurim, saved Rabbis, and Continue Listening.',
-  'In Dial Shortcuts, press 2 for title search. During playback, press 8 twice to save a shiur or Rabbi.',
-  'Lists continue automatically. Press the announced key when you hear your choice, 9 to repeat the list, star to go back, or 0 for the main menu.',
-  playbackHelp,
-  'Press 8 during playback to pause and hear the controls. Press 0 before hanging up to save your place. On your next call from the same number, press 7, then 3 to continue.',
-].join(' ');
-
 function pageItems(items, requestedPage = 0) {
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.max(0, Math.min(pages - 1, Math.floor(Number(requestedPage) || 0)));
   return { items: items.slice(page * pageSize, (page + 1) * pageSize), page, pages };
 }
 
-function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, now = Date.now, log = () => {} }) {
+function createHotlineMenu(options) {
+  const english = createLanguageMenu(options, 'en');
+  const spanish = createLanguageMenu(options, 'es');
+  function respond(input = {}) {
+    const { token = '', callId = '', digit = '' } = input;
+    const decoded = token.length < 4096
+      ? decodeToken(token, options.secret(), (options.now || Date.now)()) : null;
+    const state = decoded?.v === 2 && decoded.callId === callId ? decoded : null;
+    const menu = state?.language === 'es' ? spanish : english;
+    if (state?.mode === 'main' && String(digit).trim() === '9') {
+      const switched = menu === english ? spanish : english;
+      return switched.main(state, callId);
+    }
+    return menu.respond(input, state);
+  }
+  return { voice: english.voice, respond };
+}
+
+function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, now = Date.now, log = () => {} }, language) {
+  const isSpanish = language === 'es';
+  const t = (english, spanish) => isSpanish ? spanish : english;
+  const spanishVoice = { voice: 'alice', language: 'es-ES' };
+  const say = (text) => speak(text, isSpanish ? spanishVoice : undefined);
+  const sayDate = (date) => spokenDate(date, isSpanish ? 'es-ES' : 'en-US');
+
+  const playbackHelp = t("During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.", "Durante la reproducción, oprima 1 para retroceder 30 segundos, 3 para adelantar 30 segundos, 4 para retroceder un minuto, 6 para adelantar un minuto, 7 para retroceder 5 minutos o 9 para adelantar 5 minutos. Oprima 2 para pausar o continuar, 5 para la siguiente clase, numeral para reiniciar, asterisco para volver o 0 para el menú principal.");
+  const mainChoices = t("Press 1 for Featured Shiurim. Press 2 to Browse. Press 3 for this week’s Parsha. Press 4 for Categories. Press 5 for the Shmuz Hub. Press 6 for a random shiur. Press 7 for My Account. Press 0 for Dial Shortcuts.", "Oprima 1 para clases destacadas, 2 para explorar, 3 para la parashá de esta semana, 4 para categorías, 5 para el centro de Shmuz, 6 para una clase al azar, 7 para Mi cuenta o 0 para los atajos.");
+  const fullHelp = [
+    t("Hotline help. From the main menu, ", "Ayuda de Shivti Torah. Desde el menú principal, ") + mainChoices,
+    t("In Browse, press 1 to search by Rabbi name or 2 to enter a recording date. In this week’s Parsha, choose a Rabbi to hear their shiurim.", "En Explorar, oprima 1 para buscar por nombre de rabino o 2 para ingresar una fecha. En la parashá de esta semana, elija un rabino para escuchar sus clases."),
+    t("In the Shmuz Hub, enter how many minutes you have, then press pound. My Account has saved shiurim, saved Rabbis, and Continue Listening.", "En el centro de Shmuz, ingrese los minutos disponibles y oprima numeral. En Mi cuenta encontrará las clases y los rabinos guardados, y podrá continuar escuchando."),
+    t("In Dial Shortcuts, press 2 for title search. During playback, press 8 twice to save a shiur or Rabbi.", "En Atajos, oprima 2 para buscar por título. Durante la reproducción, oprima 8 dos veces para guardar la clase o el rabino."),
+    t("Lists continue automatically. Press the announced key when you hear your choice, 9 to repeat the list, star to go back, or 0 for the main menu.", "Las listas continúan automáticamente. Oprima la tecla anunciada al escuchar su opción, 9 para repetir la lista, asterisco para volver o 0 para el menú principal."),
+    playbackHelp,
+    t("Press 8 during playback to pause and hear the controls. Press 0 before hanging up to save your place. On your next call from the same number, press 7, then 3 to continue.", "Oprima 8 durante la reproducción para pausar y escuchar los controles. Oprima 0 antes de colgar para guardar su lugar. La próxima vez que llame desde el mismo número, oprima 7 y luego 3 para continuar."),
+  ].join(' ');
   function url(state, callId) {
     const action = new URL(actionUrl());
-    action.searchParams.set('state', encodeToken({ ...state, v: 2, callId }, secret(), now(), stateLifetimeSeconds));
+    action.searchParams.set('state', encodeToken({ ...state, v: 2, callId, language }, secret(), now(), stateLifetimeSeconds));
     return action.toString();
   }
   const listen = (state, callId, prompt, options) => twiml([gather(url(state, callId), prompt, options)]);
   const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
     intro,
-    say('Welcome to Shivti Torah.'),
-    say(mainChoices + ' Press 9 to repeat.'),
+    say(t("Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.")),
+    isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice),
+    say(mainChoices),
   ].filter(Boolean).join(''));
 
   function recordsFor(catalog, list) {
@@ -71,65 +95,65 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
 
   function renderPlayback(callerId, catalog, state, callId, prefix = '', announce = false) {
     const recording = catalog.recordingsById.get(state.recordingId);
-    if (!recording) return main(state, callId, 'This recording is no longer available. Please choose another shiur.');
+    if (!recording) return main(state, callId, t("This recording is no longer available. Please choose another shiur.", "Esta grabación ya no está disponible. Elija otra clase."));
     const offsetSeconds = position({ ...state, paused: true }, recording);
     const title = spokenRecordingLabel(recording);
-    const intro = prefix + (announce ? ` Now playing: ${title}.` : '');
+    const intro = prefix + (announce ? t(` Now playing: ${title}.`, ` Escuchando: ${title}.`) : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
     const promptMs = intro.trim().split(/\s+/).filter(Boolean).length * 375;
     const next = { mode: 'playback', recordingId: recording.id, list: state.list || { kind: 'single', id: recording.id }, page: state.page || 0, offsetSeconds, paused: Boolean(state.paused), playedAt: now() + promptMs };
     library?.track(callerId, callId, next, recording);
     if (state.paused) {
-      return listen(next, callId, say(prefix || 'Paused. Press 2 to resume, 5 for the next shiur, pound to restart, or star to return.') + '<Pause length="60"/>');
+      return listen(next, callId, say(prefix || t("Paused. Press 2 to resume, 5 for the next shiur, pound to restart, or star to return.", "Reproducción en pausa. Oprima 2 para continuar, 5 para la siguiente clase, numeral para reiniciar o asterisco para volver.")) + '<Pause length="60"/>');
     }
     const audioToken = audioTokenFor(recording, secret(), offsetSeconds);
     return listen(next, callId, (intro ? say(intro) : '')
       + `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioToken)}`)}</Play>`
-      + say('The audio has finished. Press 5 for the next shiur, pound to retry from the beginning, or star to return.'));
+      + say(t("The audio has finished. Press 5 for the next shiur, pound to retry from the beginning, or star to return.", "La grabación ha terminado. Oprima 5 para la siguiente clase, numeral para volver al principio o asterisco para regresar.")));
   }
 
   function searchPrompt(callId, state, prefix = '') {
     return listen({ mode: 'search', resume: state.resume }, callId,
-      say(prefix + ' Enter the keypad digits for the start of a word in the title, then press pound. For example, for Torah, enter 8 6 7 2 4. To go back, press star, then pound.'),
+      say(prefix + t(" Enter the keypad digits for the start of a word in the title, then press pound. For example, for Torah, enter 8 6 7 2 4. To go back, press star, then pound.", " Ingrese los números que corresponden al comienzo de una palabra del título y oprima numeral. Para Torá, marque 8 6 7 2 4. Para volver, oprima asterisco y luego numeral.")),
       { digits: 24, timeout: 7, finishOnKey: '#' });
   }
 
   function browsePrompt(callId, state) {
     return listen({ mode: 'browse', resume: state.resume }, callId,
-      say('Browse. Press 1 to search by Rabbi name, 2 to search by date, or star to go back.'));
+      say(t("Browse. Press 1 to search by Rabbi name, 2 to search by date, or star to go back.", "Explorar. Oprima 1 para buscar por nombre de rabino, 2 para buscar por fecha o asterisco para volver.")));
   }
 
   function shortcutsPrompt(callId, state) {
     return listen({ mode: 'shortcuts', resume: state.resume }, callId,
-      say('Dial Shortcuts. Press 1 to hear all features and playback keys, 2 to search by shiur title, or star for the main menu.'));
+      say(t("Dial Shortcuts. Press 1 to hear all features and playback keys, 2 to search by shiur title, or star for the main menu.", "Atajos. Oprima 1 para escuchar todas las funciones y los controles, 2 para buscar por título o asterisco para el menú principal.")));
   }
 
   function rabbiSearchPrompt(callId, state, prefix = '') {
     return listen({ mode: 'rabbi-search', resume: state.resume }, callId,
-      say(prefix + ' Enter the keypad letters for a Rabbi’s name, then press pound. For Feldstein, start with 3 3 5 3. Press pound by itself for the alphabetical directory. To go back, press star, then pound.'),
+      say(prefix + t(" Enter the keypad letters for a Rabbi’s name, then press pound. For Feldstein, start with 3 3 5 3. Press pound by itself for the alphabetical directory. To go back, press star, then pound.", " Ingrese los números correspondientes al nombre del rabino y oprima numeral. Para Feldstein, empiece con 3 3 5 3. Oprima solo numeral para el directorio alfabético. Para volver, oprima asterisco y luego numeral.")),
       { digits: 24, timeout: 7, finishOnKey: '#' });
   }
 
   function shmuzPrompt(callId, state, prefix = '') {
     return listen({ mode: 'shmuz-time', resume: state.resume }, callId,
-      say(prefix + ' Shmuz Hub. How many minutes do you have? Enter a number of minutes, then press pound. To go back, press star, then pound.'),
+      say(prefix + t(" Shmuz Hub. How many minutes do you have? Enter a number of minutes, then press pound. To go back, press star, then pound.", " Centro de Shmuz. ¿Cuántos minutos tiene? Ingrese la cantidad y oprima numeral. Para volver, oprima asterisco y luego numeral.")),
       { digits: 4, timeout: 7, finishOnKey: '#' });
   }
 
   function datePrompt(callId, state, prefix = '') {
     return listen({ mode: 'dates', resume: state.resume }, callId,
-      say(prefix + ' Enter the month, day, and last two digits of the year, then press pound. For November 5, 2026, enter 1 1 5 2 6, then pound. You can also enter two digits each for the month and day. To go back, press star, then pound.'),
+      say(prefix + t(" Enter the month, day, and last two digits of the year, then press pound. For November 5, 2026, enter 1 1 5 2 6, then pound. You can also enter two digits each for the month and day. To go back, press star, then pound.", " Ingrese el mes, el día y los últimos dos dígitos del año, y oprima numeral. Para el 5 de noviembre de 2026, marque 1 1 5 2 6 y luego numeral. También puede usar dos dígitos para el mes y dos para el día. Para volver, oprima asterisco y luego numeral.")),
       { digits: 7, timeout: 7, finishOnKey: '#' });
   }
 
   function favoritesPrompt(callId, state, prefix = '') {
     return listen({ mode: 'favorites', resume: state.resume }, callId,
-      say(prefix + ' My Account. Press 1 for saved shiurim, 2 for saved Rabbis, 3 to continue listening, or star to go back.'));
+      say(prefix + t(" My Account. Press 1 for saved shiurim, 2 for saved Rabbis, 3 to continue listening, or star to go back.", " Mi cuenta. Oprima 1 para clases guardadas, 2 para rabinos guardados, 3 para continuar escuchando o asterisco para volver.")));
   }
 
   function savePrompt(callId, state, prefix = '') {
     return listen({ ...state, mode: 'save' }, callId,
-      say(prefix + ' Press 1 to save this shiur, 2 to save its Rabbi, or 3 to resume listening. Press star for playback controls.'));
+      say(prefix + t(" Press 1 to save this shiur, 2 to save its Rabbi, or 3 to resume listening. Press star for playback controls.", " Oprima 1 para guardar esta clase, 2 para guardar su rabino o 3 para continuar escuchando. Oprima asterisco para los controles.")));
   }
 
   function itemsFor(catalog, state) {
@@ -145,46 +169,51 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
 
   function listMenu(catalog, state, callId, prefix = '') {
     const items = itemsFor(catalog, state);
-    let title = 'Choose a shiur.';
-    if (state.mode === 'rabbis') title = state.savedOnly ? 'Saved Rabbis.' : 'Rabbi directory, in alphabetical order.';
-    if (state.mode === 'rabbis' && state.parshaOnly) title = 'This week’s Parsha. Choose a Rabbi.';
-    if (state.list?.kind === 'parsha-rabbi') title = `This week’s Parsha with ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'this Rabbi'}.`;
-    if (state.list?.kind === 'shmuz') title = `Shmuessin within one minute of ${state.list.minutes} minutes.`;
-    if (state.list?.kind === 'date') title = `Shiurim recorded on ${spokenDate(state.list.id)}.`;
+    let title = t("Choose a shiur.", "Elija una clase.");
+    if (state.mode === 'rabbis') title = state.savedOnly ? t("Saved Rabbis.", "Rabinos guardados.") : t("Rabbi directory, in alphabetical order.", "Directorio alfabético de rabinos.");
+    if (state.mode === 'rabbis' && state.parshaOnly) title = t("This week’s Parsha. Choose a Rabbi.", "Parashá de esta semana. Elija un rabino.");
+    if (state.list?.kind === 'parsha-rabbi') title = t(`This week’s Parsha with ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'this Rabbi'}.`, `Parashá de esta semana con ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'este rabino'}.`);
+    if (state.list?.kind === 'shmuz') title = t(`Shmuessin within one minute of ${state.list.minutes} minutes.`, `Clases de Shmuz de aproximadamente ${state.list.minutes} minutos.`);
+    if (state.list?.kind === 'date') title = t(`Shiurim recorded on ${sayDate(state.list.id)}.`, `Clases grabadas el ${sayDate(state.list.id)}.`);
     if (state.mode === 'categories') {
       const parent = catalog.categories.find((item) => item.id === state.parentId);
-      title = parent ? `${parent.name}. Choose a subcategory.` : 'Choose a category.';
+      title = parent ? t(`${parent.name}. Choose a subcategory.`, `${parent.name}. Elija una subcategoría.`) : t("Choose a category.", "Elija una categoría.");
     }
     if (state.list?.kind === 'rabbi') title = catalog.rabbis.find((item) => item.id === state.list.id)?.name;
     if (state.list?.kind === 'category') title = catalog.categories.find((item) => item.id === state.list.id)?.name;
-    if (state.list?.kind === 'parsha') title = "This week's Parsha.";
-    if (state.list?.kind === 'featured') title = 'Featured shiurim.';
-    if (state.list?.kind === 'search') title = 'Title search results.';
-    if (state.list?.kind === 'saved') title = 'Saved shiurim.';
+    if (state.list?.kind === 'parsha') title = t("This week's Parsha.", "Parashá de esta semana.");
+    if (state.list?.kind === 'featured') title = t("Featured shiurim.", "Clases destacadas.");
+    if (state.list?.kind === 'search') title = t("Title search results.", "Resultados de búsqueda por título.");
+    if (state.list?.kind === 'saved') title = t("Saved shiurim.", "Clases guardadas.");
     const page = pageItems(items, state.page);
     const hasMore = page.page + 1 < page.pages;
     const next = { ...state, page: page.page, choices: page.items.map((item) => item.id) };
-    const lines = page.items.map((item, index) => say(`Press ${index + 1} for ${state.mode === 'recordings' ? spokenRecordingLabel(item) : item.name}.`));
+    const lines = page.items.map((item, index) => {
+      let label = state.mode === 'recordings' ? spokenRecordingLabel(item) : item.name;
+      if (isSpanish && state.mode === 'categories' && item.recordingsOnly) {
+        label = label.replace(/^All shiurim in /, 'Todas las clases de ');
+      }
+      return say(t(`Press ${index + 1} for ${label}.`, `Oprima ${index + 1} para ${label}.`));
+    });
     return listen(next, callId, [
       prefix && say(prefix),
-      page.page === 0 && say(title || 'Choose a shiur.'),
-      page.page === 0 && say(items.length ? `${items.length} ${state.mode === 'recordings' ? 'shiurim' : 'choices'}. Press the key when you hear your choice.` : 'There are no matching results.'),
+      page.page === 0 && say(title || t("Choose a shiur.", "Elija una clase.")),
+      page.page === 0 && say(items.length ? t(`${items.length} ${state.mode === 'recordings' ? 'shiurim' : 'choices'}. Press the key when you hear your choice.`, `${items.length} ${state.mode === 'recordings' ? 'clases' : 'opciones'}. Oprima la tecla al escuchar su opción.`) : t("There are no matching results.", "No hay resultados.")),
       ...lines,
-      !hasMore && say('Press 9 to hear the list from the beginning, star to go back, or 0 for the main menu.'),
+      !hasMore && say(t("Press 9 to hear the list from the beginning, star to go back, or 0 for the main menu.", "Oprima 9 para escuchar la lista desde el principio, asterisco para volver o 0 para el menú principal.")),
     ].filter(Boolean).join(''), hasMore ? { timeout: 2 } : undefined);
   }
 
   function loading(state, digit, callId) {
     // Store only a single pending action, never a growing history or recording-ID array.
     return listen({ mode: 'loading', next: state, digit }, callId,
-      say('The library is loading. Please stay on the line. Press 0 for the main menu.') + '<Pause length="2"/>', { timeout: 1 });
+      say(t("The library is loading. Please stay on the line. Press 0 for the main menu.", "La biblioteca se está cargando. Permanezca en la línea. Oprima 0 para el menú principal.")) + '<Pause length="2"/>', { timeout: 1 });
   }
 
-  async function respond({ digit = '', token = '', callId = '', callerId = null } = {}) {
+  async function respond({ digit = '', token = '', callId = '', callerId = null }, state) {
     const playback = (...args) => renderPlayback(callerId, ...args);
     digit = String(digit).trim();
-    let state = token.length < 4096 ? decodeToken(token, secret(), now()) : null;
-    if (!state || state.v !== 2 || state.callId !== callId) return main({}, callId, token ? 'The menu has refreshed.' : '');
+    if (!state) return main({}, callId, token ? t("The menu has refreshed.", "El menú se ha actualizado.") : '');
     const { exp, v, callId: ignoredCallId, ...current } = state;
     state = current;
     if (state.mode === 'loading') {
@@ -199,7 +228,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       if (digit === '2') return browsePrompt(callId, state);
       if (digit === '5') return shmuzPrompt(callId, state);
       if (digit === '7') return favoritesPrompt(callId, state);
-      if (!['1', '3', '4', '6'].includes(digit)) return main(state, callId, 'Please choose one of the listed options.');
+      if (!['1', '3', '4', '6'].includes(digit)) return main(state, callId, t("Please choose one of the listed options.", "Elija una de las opciones anunciadas."));
     }
     if (state.mode === 'browse') {
       if (digit === '1') return rabbiSearchPrompt(callId, state);
@@ -221,28 +250,28 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
     }
     if (state.mode === 'search') {
       if (digit === '*' || digit === '0') return shortcutsPrompt(callId, state);
-      if (!/^[2-9]{2,24}$/.test(digit)) return searchPrompt(callId, state, digit ? 'Enter at least two digits from 2 through 9.' : '');
+      if (!/^[2-9]{2,24}$/.test(digit)) return searchPrompt(callId, state, digit ? t("Enter at least two digits from 2 through 9.", "Ingrese al menos dos dígitos del 2 al 9.") : '');
     }
     let requestedDate;
     if (state.mode === 'dates') {
       if (digit === '*' || digit === '0') return browsePrompt(callId, state);
       requestedDate = keypadDate(digit);
-      if (!requestedDate) return datePrompt(callId, state, digit ? 'That date is invalid. Please try again.' : '');
+      if (!requestedDate) return datePrompt(callId, state, digit ? t("That date is invalid. Please try again.", "Esa fecha no es válida. Intente de nuevo.") : '');
     }
     if (state.mode === 'rabbi-search') {
       if (digit === '*' || digit === '0') return browsePrompt(callId, state);
-      if (digit && !/^[2-9]{2,24}$/.test(digit)) return rabbiSearchPrompt(callId, state, 'Enter at least two digits from 2 through 9.');
+      if (digit && !/^[2-9]{2,24}$/.test(digit)) return rabbiSearchPrompt(callId, state, t("Enter at least two digits from 2 through 9.", "Ingrese al menos dos dígitos del 2 al 9."));
     }
     let shmuzMinutes;
     if (state.mode === 'shmuz-time') {
       if (digit === '*') return main(state, callId);
-      if (!/^\d{1,3}$/.test(digit) || Number(digit) < 1) return shmuzPrompt(callId, state, digit ? 'Enter a positive number of minutes.' : '');
+      if (!/^\d{1,3}$/.test(digit) || Number(digit) < 1) return shmuzPrompt(callId, state, digit ? t("Enter a positive number of minutes.", "Ingrese una cantidad de minutos mayor que cero.") : '');
       shmuzMinutes = Number(digit);
     }
     if (state.mode === 'favorites') {
       if (digit === '*') return main(state, callId);
       if (!['1', '2', '3'].includes(digit)) return favoritesPrompt(callId, state);
-      if (!callerId && !(digit === '3' && state.resume)) return favoritesPrompt(callId, state, 'Saved items require a visible caller ID.');
+      if (!callerId && !(digit === '3' && state.resume)) return favoritesPrompt(callId, state, t("Saved items require a visible caller ID.", "Los elementos guardados requieren que su número de teléfono sea visible."));
     }
     const needsProfile = state.mode === 'favorites' || state.savedOnly || state.list?.kind === 'saved'
       || state.list?.savedOnly;
@@ -251,10 +280,10 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       : Promise.resolve({ recordings: [], rabbis: [], resume: null });
     try {
       const [source, profile] = await Promise.all([getCatalog(), profileRequest]);
-      if (!profile) return main(state, callId, 'Your saved library is temporarily unavailable. Please try again.');
+      if (!profile) return main(state, callId, t("Your saved library is temporarily unavailable. Please try again.", "Su biblioteca guardada no está disponible en este momento. Intente de nuevo."));
       const catalog = needsProfile ? { ...source, profile } : source;
       if (requestedDate) {
-        if (!catalog.dates.has(requestedDate)) return datePrompt(callId, state, `No shiurim were found for ${spokenDate(requestedDate)}. Try another date.`);
+        if (!catalog.dates.has(requestedDate)) return datePrompt(callId, state, t(`No shiurim were found for ${sayDate(requestedDate)}. Try another date.`, `No hay clases para el ${sayDate(requestedDate)}. Intente con otra fecha.`));
         return listMenu(catalog, { mode: 'recordings', list: { kind: 'date', id: requestedDate }, resume: state.resume }, callId);
       }
       if (state.mode === 'search') return listMenu(catalog, { mode: 'recordings', list: { kind: 'search', digits: digit }, resume: state.resume }, callId);
@@ -263,8 +292,8 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       if (state.mode === 'favorites') {
         if (digit === '3') {
           const resume = state.resume || profile.resume;
-          return resume ? playback(catalog, { ...resume, paused: false }, callId, 'Continuing your shiur.', true)
-            : favoritesPrompt(callId, state, 'You have no saved listening position yet.');
+          return resume ? playback(catalog, { ...resume, paused: false }, callId, t("Continuing your shiur.", "Continuando su clase."), true)
+            : favoritesPrompt(callId, state, t("You have no saved listening position yet.", "Todavía no tiene un punto de escucha guardado."));
         }
         return listMenu(catalog, digit === '1'
           ? { mode: 'recordings', list: { kind: 'saved' }, resume: state.resume }
@@ -272,17 +301,17 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       }
       if (state.mode === 'save') {
         if (digit === '3') return playback(catalog, { ...state, paused: false }, callId);
-        if (digit === '*') return playback(catalog, { ...state, paused: true }, callId, 'Paused. Press 2 to resume or 8 for favorites.');
+        if (digit === '*') return playback(catalog, { ...state, paused: true }, callId, t("Paused. Press 2 to resume or 8 for favorites.", "En pausa. Oprima 2 para continuar u 8 para favoritos."));
         if (!['1', '2'].includes(digit)) return savePrompt(callId, state);
-        if (!callerId || !library) return savePrompt(callId, state, 'Saving requires a visible caller ID.');
+        if (!callerId || !library) return savePrompt(callId, state, t("Saving requires a visible caller ID.", "Para guardar, su número de teléfono debe ser visible."));
         const recording = catalog.recordingsById.get(state.recordingId);
         const id = digit === '1' ? recording?.id : recording?.rabbiId || recording?.rabbiName;
-        if (!id) return savePrompt(callId, state, 'That item is unavailable.');
+        if (!id) return savePrompt(callId, state, t("That item is unavailable.", "Esa opción no está disponible."));
         try {
           const saved = await withDeadline(library.save(callerId, digit === '1' ? 'recordings' : 'rabbis', id), 1800);
-          return savePrompt(callId, state, saved ? 'Saved to favorites.' : 'Already in favorites.');
+          return savePrompt(callId, state, saved ? t("Saved to favorites.", "Guardado en favoritos.") : t("Already in favorites.", "Ya está en favoritos."));
         } catch {
-          return savePrompt(callId, state, 'Saving could not be confirmed. Check your favorites or try again.');
+          return savePrompt(callId, state, t("Saving could not be confirmed. Check your favorites or try again.", "No se pudo confirmar que se guardó. Revise sus favoritos o intente de nuevo."));
         }
       }
       if (state.mode === 'playback') {
@@ -295,7 +324,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
           library?.stop(callerId, callId, finished ? null : resume);
           return listMenu(catalog, { mode: 'recordings', list: state.list, page: state.page, resume: finished ? null : resume }, callId);
         }
-        if (!recording) return main({}, callId, 'This recording is no longer available.');
+        if (!recording) return main({}, callId, t("This recording is no longer available.", "Esta grabación ya no está disponible."));
         if (!digit) return playback(catalog, state, callId);
         if (digit === '8' && state.paused) return savePrompt(callId, state);
         if (digit === '2') return playback(catalog, { ...state, offsetSeconds, paused: !state.paused }, callId);
@@ -305,12 +334,12 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
           const index = recordings.findIndex((item) => item.id === recording.id);
           const next = recordings[index + 1];
           return index >= 0 && next ? playback(catalog, { ...state, recordingId: next.id, offsetSeconds: 0, paused: false, page: Math.floor((index + 1) / pageSize) }, callId, '', true)
-            : listMenu(catalog, { mode: 'recordings', list: state.list, page: state.page, resume }, callId, 'You have reached the last shiur in this list.');
+            : listMenu(catalog, { mode: 'recordings', list: state.list, page: state.page, resume }, callId, t("You have reached the last shiur in this list.", "Ha llegado a la última clase de esta lista."));
         }
         const seek = { '1': -30, '3': 30, '4': -60, '6': 60, '7': -300, '9': 300 }[digit];
         if (seek !== undefined) return playback(catalog, { ...state, offsetSeconds: offsetSeconds + seek }, callId);
         return playback(catalog, { ...state, offsetSeconds, paused: true }, callId,
-          playbackHelp + ' Press 2 to resume, or 8 again to save favorites.');
+          playbackHelp + t(" Press 2 to resume, or 8 again to save favorites.", " Oprima 2 para continuar u 8 otra vez para guardar en favoritos."));
       }
       if (state.mode === 'main') {
         if (digit === '3') return listMenu(catalog, { mode: 'rabbis', parshaOnly: true, resume: state.resume }, callId);
@@ -318,7 +347,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
         if (digit === '6') {
           const recording = catalog.recordings[Math.floor(Math.random() * catalog.recordings.length)];
           return recording ? playback(catalog, { recordingId: recording.id, offsetSeconds: 0 }, callId, '', true)
-            : main(state, callId, 'There are no available shiurim right now.');
+            : main(state, callId, t("There are no available shiurim right now.", "No hay clases disponibles en este momento."));
         }
         return listMenu(catalog, { mode: 'recordings', list: { kind: 'featured' }, resume: state.resume }, callId);
       }
@@ -345,7 +374,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       const selected = /^[1-6]$/.test(digit)
         ? selectedId ? items.find((item) => item.id === selectedId) : page.items[Number(digit) - 1]
         : null;
-      if (!selected) return listMenu(catalog, state, callId, 'Please press a key for one of the choices you hear.');
+      if (!selected) return listMenu(catalog, state, callId, t("Please press a key for one of the choices you hear.", "Oprima la tecla correspondiente a una opción anunciada."));
       if (state.mode === 'rabbis') return listMenu(catalog, { mode: 'recordings', list: { kind: state.parshaOnly ? 'parsha-rabbi' : 'rabbi', id: selected.id, savedOnly: state.savedOnly, query: state.query, parentPage: page.page }, resume: state.resume }, callId);
       if (state.mode === 'categories') {
         if (!selected.recordingsOnly && categoryMenuItems(catalog, selected.id).length) return listMenu(catalog, { mode: 'categories', parentId: selected.id, resume: state.resume }, callId);
@@ -363,7 +392,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
     try { const value = new URL(introAudioUrl); if (value.protocol === 'https:') intro = `<Play>${xmlEscape(value.toString())}</Play>`; } catch {}
     return main({}, callId, '', intro);
   }
-  return { voice, respond };
+  return { voice, respond, main };
 }
 
 module.exports = { createHotlineMenu, pageItems, pageSize };

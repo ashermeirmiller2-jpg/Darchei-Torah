@@ -40,7 +40,8 @@ function say(text, options = {}) {
   const spokenText = String(text || '')
     .replace(/\bshiurim\b/gi, 'shee-oor-im')
     .replace(/\bshiur\b/gi, 'shee-oor');
-  return `<Say voice="${voice}">${xmlEscape(spokenText)}</Say>`;
+  const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
+  return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {

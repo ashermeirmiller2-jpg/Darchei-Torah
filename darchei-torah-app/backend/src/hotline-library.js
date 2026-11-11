@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 
 const alphabet = '22233344455566677778889999';
-const dateFormatter = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+const dateFormatters = Object.fromEntries(['en-US', 'es-ES'].map((locale) => [locale, new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })]));
 
 function keypadDate(digits) {
   if (!/^\d{4,6}$/.test(digits)) return null;
@@ -21,7 +21,7 @@ function keypadDate(digits) {
   return null;
 }
 
-const spokenDate = (date) => dateFormatter.format(new Date(date));
+const spokenDate = (date, locale = 'en-US') => dateFormatters[locale].format(new Date(date));
 
 function titleKeys(title) {
   return String(title || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
