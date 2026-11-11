@@ -6,27 +6,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiUrl } from '@/lib/api';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 
-const STORAGE_KEY = 'shivti-rabbi-gallery-v1';
+const STORAGE_KEY = 'shivti-rabbi-gallery-v2';
 const logo = require('@/assets/images/shivti-logo.png');
-type RabbiCover = { name: string; photoUrl: string };
-// Live-catalog portraits provide immediate artwork while shared catalog data loads.
-const initialCovers: RabbiCover[] = [{"name": "Rabbi Dov Kielson", "photoUrl": "/api/rabbis/1jZ1I_CLH9XoHTYWpRNY-vDWntPsDgFWt/photo"}, {"name": "Rabbi Eisen", "photoUrl": "/api/rabbis/1QxBBOurQdTPUZH2YeW9bbypf2rP_06vc/photo"}, {"name": "Rabbi M Pfeifer", "photoUrl": "/api/rabbis/1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh/photo"}, {"name": "Rabbi S Feldman", "photoUrl": "/api/rabbis/1pXvygqjWTD8hY-9FB7U_ojfYpEPsJ9NG/photo"}, {"name": "Rabbi Yaakov Bender", "photoUrl": "/api/rabbis/1TpJt2G7KeTjLnJelL2LFIcH-h3BOl24E/photo"}];
+type RabbiCover = { id: string; name: string; photoUrl?: string | null };
 
 function RabbiArtwork({ rabbi }: { rabbi: RabbiCover }) {
   const [failed, setFailed] = useState(false);
-  return failed ? <View style={styles.artFallback}><Image source={logo} contentFit="contain" style={{ width: '75%', height: '75%' }} /></View> : <Image accessibilityLabel={rabbi.name} source={{ uri: apiUrl(rabbi.photoUrl) }} cachePolicy="memory-disk" contentFit="cover" onError={() => setFailed(true)} style={StyleSheet.absoluteFillObject} />;
+  return failed || !rabbi.photoUrl ? <View style={styles.artFallback}><Image source={logo} contentFit="contain" style={{ width: '75%', height: '75%' }} /></View> : <Image accessibilityLabel={rabbi.name} source={{ uri: apiUrl(rabbi.photoUrl) }} cachePolicy="memory-disk" contentFit="cover" onError={() => setFailed(true)} style={StyleSheet.absoluteFillObject} />;
 }
 
 export function AnimatedSplashOverlay() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [covers, setCovers] = useState(initialCovers);
+  const [covers, setCovers] = useState<RabbiCover[]>([]);
   useEffect(() => {
     let active = true;
-    fetchPublicJson<{ rabbis?: Array<{ name: string; photoUrl?: string | null }> }>('/api/home?summary=1')
+    fetchPublicJson<{ rabbis?: RabbiCover[] }>('/api/home?summary=1')
       .then((data) => {
-        const next = (data.rabbis || []).filter((rabbi): rabbi is RabbiCover => Boolean(rabbi.photoUrl)).slice(0, 5);
-        if (active && next.length) setCovers(next);
+        if (active && data.rabbis) setCovers(data.rabbis);
       }).catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -68,33 +65,33 @@ export function AnimatedSplashOverlay() {
   const interpolate = (inputRange: number[], outputRange: number[]) => timeline.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
   const compact = width < 600;
   const short = height < 620;
-  const visibleCovers = covers.slice(0, compact ? 3 : 5);
-  const cardWidth = compact ? Math.min(116, width * 0.30) : 156;
-  const cardHeight = short ? 146 : compact ? 174 : 220;
-  const spacing = cardWidth * 0.78;
+  const gap = compact ? 6 : 10;
+  const columns = Math.max(1, Math.min(covers.length, compact ? 4 : width < 900 ? 6 : 7));
+  const rows = Math.max(1, Math.ceil(covers.length / columns));
+  const cardWidth = Math.min(124, (Math.min(width, 1000) - 40 - (columns - 1) * gap) / columns);
+  const cardHeight = Math.min(cardWidth * 1.25, (height * 0.46 - (rows - 1) * gap) / rows);
   return (
     <Animated.View testID="shivti-rabbi-gallery" accessibilityViewIsModal style={[styles.overlay, { opacity: fade }]}>
       <View pointerEvents="none" style={styles.composition}>
         <Text style={styles.eyebrow}>VOICES THAT INSPIRE.</Text>
-        <View style={[styles.gallery, { height: cardHeight + 38, marginTop: short ? 16 : 28 }]}>
-          {visibleCovers.map((rabbi, index) => {
-            const offset = index - (visibleCovers.length - 1) / 2;
-            const start = 0.02 + index * 0.035;
-            return <Animated.View key={rabbi.photoUrl} style={[styles.card, {
-              width: cardWidth, height: cardHeight, marginLeft: -cardWidth / 2,
-              zIndex: 10 - Math.abs(offset),
-              opacity: reduceMotion ? 1 : interpolate([start, start + 0.18], [0, 1]),
-              transform: [
-                { translateX: offset * spacing },
-                { translateY: reduceMotion ? Math.abs(offset) * 9 : interpolate([start, start + 0.22], [Math.abs(offset) * 9 + 18, Math.abs(offset) * 9]) },
-                { rotate: `${offset * 4}deg` },
-              ],
-            }]}>
-              <RabbiArtwork rabbi={rabbi} />
-              <View style={styles.nameplate}><Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text></View>
-            </Animated.View>;
-          })}
-        </View>
+        {covers.length > 0 && (
+          <View style={[styles.gallery, { gap, marginVertical: short ? 12 : 20 }]}>
+            {covers.map((rabbi, index) => {
+              const start = 0.04 + (index / covers.length) * 0.20;
+              return (
+                <Animated.View key={rabbi.id} style={[styles.card, {
+                  width: cardWidth,
+                  height: cardHeight,
+                  opacity: reduceMotion ? 1 : interpolate([start, start + 0.16], [0, 1]),
+                  transform: [{ translateY: reduceMotion ? 0 : interpolate([start, start + 0.18], [8, 0]) }],
+                }]}>
+                  <RabbiArtwork rabbi={rabbi} />
+                  <View style={styles.nameplate}><Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text></View>
+                </Animated.View>
+              );
+            })}
+          </View>
+        )}
         <Animated.View style={[styles.welcome, { opacity: reduceMotion ? 1 : interpolate([0.20, 0.4], [0, 1]) }]}>
           <Image accessibilityLabel="Shivti" source={logo} contentFit="contain" style={[styles.logo, { height: short ? 60 : 84 }]} />
           <Text style={styles.title}>Your seat at the shiur.</Text>
@@ -111,11 +108,11 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#f1f5f1', zIndex: 1000, elevation: 100, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   composition: { alignItems: 'center', paddingHorizontal: 20, width: '100%', maxWidth: 1000 },
   eyebrow: { color: '#537772', fontSize: 10, letterSpacing: 3, fontWeight: '700', textAlign: 'center' },
-  gallery: { width: '100%', alignItems: 'center' },
-  card: { position: 'absolute', left: '50%', borderRadius: 18, borderWidth: 3, borderColor: '#ffffff', backgroundColor: '#dfe9e5', overflow: 'hidden', shadowColor: '#183c3c', shadowOffset: { width: 0, height: 10 }, shadowRadius: 20, shadowOpacity: 0.18 },
+  gallery: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
+  card: { borderRadius: 12, borderWidth: 2, borderColor: '#ffffff', backgroundColor: '#dfe9e5', overflow: 'hidden', shadowColor: '#183c3c', shadowOffset: { width: 0, height: 10 }, shadowRadius: 20, shadowOpacity: 0.18 },
   artFallback: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e5eee8' },
-  nameplate: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 44, paddingHorizontal: 7, paddingVertical: 9, backgroundColor: '#102b45ed', justifyContent: 'center' },
-  rabbiName: { color: '#ffffff', fontSize: 11, lineHeight: 15, fontWeight: '600', textAlign: 'center' },
+  nameplate: { position: 'absolute', bottom: 0, left: 0, right: 0, minHeight: 28, paddingHorizontal: 3, paddingVertical: 3, backgroundColor: '#102b45ed', justifyContent: 'center' },
+  rabbiName: { color: '#ffffff', fontSize: 10, lineHeight: 12, fontWeight: '600', textAlign: 'center' },
   welcome: { alignItems: 'center', width: '100%' },
   logo: { width: 184, marginBottom: 14 },
   title: { color: '#172c44', fontFamily: 'serif', fontSize: 30, lineHeight: 39, textAlign: 'center' },

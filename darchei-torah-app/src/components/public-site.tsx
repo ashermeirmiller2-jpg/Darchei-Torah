@@ -412,7 +412,7 @@ function useCountdownLabel(countdownAt?: string | null) {
 function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   const countdown = useCountdownLabel(item.countdownAt);
   const card = <Pressable accessibilityLabel={item.altText || item.title} style={[carouselStyles.card, { width }]}>
-    {item.coverUrl ? <Image accessibilityLabel={item.altText || item.title} contentFit="cover" source={{ uri: item.coverUrl.startsWith('http://') || item.coverUrl.startsWith('https://') ? item.coverUrl : apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : null}
+    {item.coverUrl ? <Image accessibilityLabel={item.altText || item.title} contentFit="contain" source={{ uri: item.coverUrl.startsWith('http://') || item.coverUrl.startsWith('https://') ? item.coverUrl : apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : null}
     {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
     <View style={carouselStyles.cardBody}>
       <Text numberOfLines={2} style={carouselStyles.cardTitle}>{item.title}</Text>
@@ -489,7 +489,7 @@ const carouselStyles = StyleSheet.create({
   section: { alignItems: 'center', justifyContent: 'center', position: 'relative', width: '100%' },
   activeSlide: { alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   card: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 22, borderWidth: 1, overflow: 'hidden', shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.06, shadowRadius: 20 },
-  cardCover: { aspectRatio: 2.35, backgroundColor: design.colors.border, width: '100%' },
+  cardCover: { aspectRatio: 2.35, backgroundColor: design.colors.surface, width: '100%' },
   cardBody: { paddingHorizontal: 20, paddingVertical: 16 },
   cardTitle: { color: design.colors.ink, fontSize: 15, fontWeight: '600', lineHeight: 22 },
   cardSubtitle: { color: design.colors.muted, fontSize: 12, lineHeight: 19, marginTop: 6 },
