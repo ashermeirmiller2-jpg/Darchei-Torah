@@ -36,8 +36,8 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
   const listen = (state, callId, prompt, options) => twiml([gather(url(state, callId), prompt, options)]);
   const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
-    say('Welcome to Shivti Torah.'),
     intro,
+    say('Welcome to Shivti Torah.'),
     say(mainChoices + ' Press 9 to repeat.'),
   ].filter(Boolean).join(''));
 

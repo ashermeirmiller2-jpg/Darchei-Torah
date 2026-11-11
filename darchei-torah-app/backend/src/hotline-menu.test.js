@@ -42,7 +42,7 @@ async function run() {
   const initial = menu.voice('call-a', 'https://example.com/intro.mp3');
   assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
   assert.ok(initial.indexOf('<Gather') < initial.indexOf('<Play>'), 'Keypad input works during the intro');
-  assert.ok(initial.indexOf('Welcome to Shivti Torah') < initial.indexOf('<Play>'), 'Greeting does not wait for intro audio');
+  assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shivti Torah'), 'Intro plays before the welcome');
   const home = await step(initial);
   assert.doesNotMatch(home, /<Play>/);
   assert.equal(requests, 0, 'Main menu does not wait for the catalog');
