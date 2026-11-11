@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 
 const alphabet = '22233344455566677778889999';
-const dateFormatters = Object.fromEntries(['en-US', 'es-ES'].map((locale) => [locale, new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })]));
+const dateFormatters = Object.fromEntries(['en-US', 'es-ES', 'he-IL'].map((locale) => [locale, new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })]));
 
 function keypadDate(digits) {
   if (!/^\d{4,6}$/.test(digits)) return null;

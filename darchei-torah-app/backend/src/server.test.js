@@ -118,7 +118,7 @@ async function request(pathname) {
   const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
   assert.equal(introToken.url, 'https://example.com/shivti-intro.mp3');
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
-  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shiv-ti Toi-reh.'));
+  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
   async function phoneStep(xml, digit, signatureOverride) {
     const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
     const parsed = new URL(action);
@@ -140,7 +140,7 @@ async function request(pathname) {
     assert.match(menu.xml, /<Gather/);
   }
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 11);
+  assert.equal((await health.json()).version, 12);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
