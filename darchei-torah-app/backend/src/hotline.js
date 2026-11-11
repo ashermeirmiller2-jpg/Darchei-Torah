@@ -93,40 +93,16 @@ function exactWebhookUrl(configuredUrl, requestUrl) {
 }
 
 function recordingLabel(recording) {
-  const title = String(recording?.title || recording?.name || '').trim();
-  return title || 'Untitled shiur';
+  const title = String(recording?.title || '').trim();
+  return title || String(recording?.name || '').trim() || 'Untitled shiur';
 }
 
 function spokenRecordingLabel(recording) {
-  const label = recordingLabel(recording);
-  const datePrefix = label.match(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{4}\b/i);
-  return datePrefix ? datePrefix[0] : label;
-}
-
-function spokenRecordingSummary(recording) {
-  const dateValue = recording?.recordingDate || recording?.englishDate || recording?.date || recording?.recordedAt;
-  let date = '';
-  if (dateValue) {
-    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(String(dateValue))
-      ? new Date(`${dateValue}T12:00:00.000Z`)
-      : new Date(dateValue);
-    if (!Number.isNaN(parsed.getTime())) {
-      const currentYear = new Date().getUTCFullYear();
-      const parts = new Intl.DateTimeFormat('en-US', {
-        month: 'short',
-        day: 'numeric',
-        ...(parsed.getUTCFullYear() === currentYear ? {} : { year: 'numeric' }),
-        timeZone: 'UTC',
-      }).formatToParts(parsed);
-      date = parts.filter((part) => part.type !== 'literal').map((part) => part.value).join(' ');
-    }
-  }
-  const category = recording?.category || recording?.categoryPath?.at(-1)?.name;
-  return [date, recording?.rabbiName || recording?.rabbi, category].filter((value) => String(value || '').trim()).join('. ');
+  return recordingLabel(recording);
 }
 
 function selectionPrompt(items, intro) {
-  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingSummary(item) || (item.streamUrl ? 'Recording' : spokenRecordingLabel(item))}`);
+  const lines = items.slice(0, maxMenuItems).map((item, index) => `${index + 1}. ${spokenRecordingLabel(item)}`);
   return `${say(intro)}${lines.map((line) => say(line)).join('')}${say('Enter a number to listen. Press 9 to repeat or 0 for the main menu.')}`;
 }
 
@@ -182,7 +158,7 @@ function categoryMenuItems(catalog, parentId = null) {
 function playbackPrompt(actionUrl, recording, audioUrl) {
   return twiml([
     gather(actionUrl, [
-      say(`Now playing: ${spokenRecordingSummary(recording) || spokenRecordingLabel(recording)}.`),
+      say(`Now playing: ${spokenRecordingLabel(recording)}.`),
       `<Play>${xmlEscape(audioUrl)}</Play>`,
       say('Press 1 to go back 30 seconds.'),
       say('Press 3 to go forward 30 seconds.'),
@@ -270,7 +246,6 @@ module.exports = {
   playbackPrompt,
   recordingLabel,
   spokenRecordingLabel,
-  spokenRecordingSummary,
   redirect,
   selectionForDigit,
   selectionPrompt,

@@ -1124,7 +1124,7 @@ app.post('/api/hotline/voice', requireHotline, (req, res) => {
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {
   hotlineResponse(res, await hotlineMenus.respond({ digit: req.body?.Digits, token: String(req.query?.state || ''), callId: String(req.body?.CallSid || '') }));
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 2 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 3 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));

@@ -1,6 +1,6 @@
 const {
   audioTokenFor, categoryMenuItems, decodeToken, encodeToken, gather,
-  say, spokenRecordingSummary, twiml, xmlEscape,
+  say, spokenRecordingLabel, twiml, xmlEscape,
 } = require('./hotline');
 
 const pageSize = 6;
@@ -19,9 +19,11 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
     return action.toString();
   }
   const listen = (state, callId, prompt, options) => twiml([gather(url(state, callId), prompt, options)]);
-  const main = (state, callId, prefix = '') => listen({ mode: 'main', resume: state.resume }, callId, [
+  const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
-    say('Welcome to Shivti Torah. Press 1 for featured shiurim. Press 2 for Rabbis. Press 3 for categories. Press 4 for this week\'s Parsha.'),
+    say('Welcome to Shivti Torah.'),
+    intro,
+    say('Press 1 for featured shiurim. Press 2 for Rabbis. Press 3 for categories. Press 4 for this week\'s Parsha.'),
     state.resume && say('Press 5 to continue your last shiur from this call.'),
     say('Press 6 for help, or 9 to repeat. You may press a key at any time.'),
   ].filter(Boolean).join(''));
@@ -52,8 +54,8 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
     const recording = catalog.recordings.find((item) => item.id === state.recordingId);
     if (!recording) return main(state, callId, 'This recording is no longer available. Please choose another shiur.');
     const offsetSeconds = position({ ...state, paused: true }, recording);
-    const summary = spokenRecordingSummary(recording) || 'Selected shiur';
-    const intro = prefix + (announce ? ` Now playing: ${summary}. Press 8 for playback help.` : '');
+    const title = spokenRecordingLabel(recording);
+    const intro = prefix + (announce ? ` Now playing: ${title}. Press 8 for playback help.` : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
     const promptMs = intro.trim().split(/\s+/).filter(Boolean).length * 375;
     const next = { mode: 'playback', recordingId: recording.id, list: state.list, page: state.page || 0, offsetSeconds, paused: Boolean(state.paused), playedAt: now() + promptMs };
@@ -82,16 +84,16 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
           : state.list?.kind === 'parsha' ? 'This week\'s Parsha' : 'Featured shiurim';
     }
     const page = pageItems(items, state.page);
+    const hasMore = page.page + 1 < page.pages;
     const next = { ...state, page: page.page, choices: page.items.map((item) => item.id) };
-    const lines = page.items.map((item, index) => say(`${index + 1}. ${state.mode === 'recordings' ? spokenRecordingSummary(item) || 'Shiur' : item.name}`));
+    const lines = page.items.map((item, index) => say(`Press ${index + 1} for ${state.mode === 'recordings' ? spokenRecordingLabel(item) : item.name}.`));
     return listen(next, callId, [
-      prefix && say(prefix), say(title || 'Choose a shiur.'),
-      !items.length ? say('There are no shiurim here right now.') : say(`${items.length} ${state.mode === 'recordings' ? 'shiurim' : 'choices'}. Page ${page.page + 1} of ${page.pages}.`),
+      prefix && say(prefix),
+      page.page === 0 && say(title || 'Choose a shiur.'),
+      page.page === 0 && say(items.length ? `${items.length} ${state.mode === 'recordings' ? 'shiurim' : 'choices'}. Press the key when you hear your choice.` : 'There are no shiurim here right now.'),
       ...lines,
-      page.page > 0 && say('Press 7 for the previous page.'),
-      page.page + 1 < page.pages && say('Press 8 for the next page.'),
-      say('Press 9 to repeat, star to go back, or 0 for the main menu.'),
-    ].filter(Boolean).join(''));
+      !hasMore && say('Press 9 to hear the list from the beginning, star to go back, or 0 for the main menu.'),
+    ].filter(Boolean).join(''), hasMore ? { timeout: 2 } : undefined);
   }
 
   function loading(state, digit, callId) {
@@ -114,7 +116,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
     if (!state || !['main', 'rabbis', 'categories', 'recordings', 'playback'].includes(state.mode)) return main({}, callId);
     if (state.mode === 'main' && ['', '*', '0', '9'].includes(digit)) return main(state, callId);
     if (state.mode === 'main' && digit === '6') return main(state, callId,
-      'Choose any menu item while it is being read. Menus use 1 through 6 for choices, 7 and 8 for pages, 9 to repeat, star to go back, and 0 for the main menu. During audio, press 8 for controls.');
+      'Choose any menu item while it is being read. Lists continue automatically. Press the key when you hear your choice, 9 to start the list again, star to go back, or 0 for the main menu. During audio, press 8 for controls.');
     if (digit === '0' && state.mode !== 'playback') return main(state, callId);
     if (state.mode === 'main' && !['1', '2', '3', '4', '5'].includes(digit)) return main(state, callId, 'Please choose one of the listed options.');
     if (digit === '0' && state.mode === 'playback') return main({ resume: snapshot(state) }, callId);
@@ -158,13 +160,13 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
       }
       const items = state.mode === 'rabbis' ? catalog.rabbis : state.mode === 'categories' ? categoryMenuItems(catalog, state.parentId) : recordsFor(catalog, state.list);
       const page = pageItems(items, state.page);
-      if (digit === '7' || digit === '8') return listMenu(catalog, { ...state, page: page.page + (digit === '8' ? 1 : -1) }, callId);
-      if (!digit || digit === '9') return listMenu(catalog, state, callId);
+      if (!digit) return listMenu(catalog, { ...state, page: Math.min(page.page + 1, page.pages - 1) }, callId);
+      if (digit === '9') return listMenu(catalog, { ...state, page: 0 }, callId);
       const selectedId = state.choices?.[Number(digit) - 1];
       const selected = /^[1-6]$/.test(digit)
         ? selectedId ? items.find((item) => item.id === selectedId) : page.items[Number(digit) - 1]
         : null;
-      if (!selected) return listMenu(catalog, state, callId, 'That choice is not on this page.');
+      if (!selected) return listMenu(catalog, state, callId, 'Please press a key for one of the choices you hear.');
       if (state.mode === 'rabbis') return listMenu(catalog, { mode: 'recordings', list: { kind: 'rabbi', id: selected.id, parentPage: page.page }, resume: state.resume }, callId);
       if (state.mode === 'categories') {
         if (!selected.recordingsOnly && categoryMenuItems(catalog, selected.id).length) return listMenu(catalog, { mode: 'categories', parentId: selected.id, resume: state.resume }, callId);
@@ -180,8 +182,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, now = 
   function voice(callId = '', introAudioUrl = '') {
     let intro = '';
     try { const value = new URL(introAudioUrl); if (value.protocol === 'https:') intro = `<Play>${xmlEscape(value.toString())}</Play>`; } catch {}
-    const menu = main({}, callId);
-    return intro ? menu.replace('<Response>', `<Response>${intro}`) : menu;
+    return main({}, callId, '', intro);
   }
   return { voice, respond };
 }
