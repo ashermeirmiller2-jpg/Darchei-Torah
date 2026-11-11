@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiUrl } from '@/lib/api';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 
-const STORAGE_KEY = 'shivti-rabbi-gallery-v2';
+const STORAGE_KEY = 'shivti-rabbi-gallery-v3';
+const OPENING_DURATION_MS = 7000;
+const EXIT_FADE_MS = 200;
 const logo = require('@/assets/images/shivti-logo.png');
 type RabbiCover = { id: string; name: string; photoUrl?: string | null };
 
@@ -36,7 +38,7 @@ export function AnimatedSplashOverlay() {
     if (closing.current) return;
     closing.current = true;
     try { window.sessionStorage.setItem(STORAGE_KEY, '1'); } catch { /* Storage is optional. */ }
-    Animated.timing(fade, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+    Animated.timing(fade, { toValue: 0, duration: EXIT_FADE_MS, useNativeDriver: true }).start(({ finished }) => {
       if (finished) setVisible(false);
     });
   }, [fade]);
@@ -53,11 +55,11 @@ export function AnimatedSplashOverlay() {
 
   useEffect(() => {
     if (!visible || reduceMotion === null) return;
-    const deadline = setTimeout(finish, reduceMotion ? 1100 : 3500);
+    const deadline = setTimeout(finish, OPENING_DURATION_MS - EXIT_FADE_MS);
     if (reduceMotion) { timeline.setValue(1); return () => clearTimeout(deadline); }
     timeline.setValue(0);
     const assembly = Animated.timing(timeline, { toValue: 1, duration: 3100, easing: Easing.linear, useNativeDriver: true });
-    assembly.start(({ finished }) => { if (finished) finish(); });
+    assembly.start();
     return () => { clearTimeout(deadline); assembly.stop(); };
   }, [finish, reduceMotion, timeline, visible]);
 
