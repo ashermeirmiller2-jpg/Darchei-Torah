@@ -11,7 +11,7 @@ async function run() {
   const recordings = Array.from({ length: 1000 }, (_, index) => ({
     id: `recording-${index}`, streamUrl: '/audio', title: `Understanding the Mishnah, part ${index + 1}`,
     rabbiId: 'rabbi', rabbiName: 'Rabbi Cohen', categoryId: index % 2 ? 'biyun' : 'bekiyus',
-    category: index % 2 ? 'Biyun' : 'Bekiyus', recordingDate: '2026-11-08', durationSeconds: 3600,
+    category: index % 2 ? 'Biyun' : 'Bekiyus', recordingDate: '2026-11-05', durationSeconds: 3600,
   }));
   const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: recordings, categories: [
     { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' },
@@ -91,7 +91,7 @@ async function run() {
   const next = await step(replayed, '5');
   assert.equal(state(next).value.recordingId, 'recording-2');
   const help = await step(next, '8');
-  assert.match(help, /2 pause or resume/);
+  assert.match(help, /2 to pause or resume/);
   assert.equal(state(help).value.paused, true);
   unavailable = true;
   const returningHome = await step(next, '0');
@@ -119,8 +119,16 @@ async function run() {
   assert.match(searchResults, /Understanding the Mishnah/);
   assert.match(await step(search, '99'), /no matching results/);
   const dates = await step(home, '8');
-  assert.match(dates, /November 8, 2026/);
-  assert.match(await step(dates, '1'), /Understanding the Mishnah/);
+  assert.match(dates, /finishOnKey="#"/);
+  const dateResults = await step(dates, '11526');
+  assert.match(dateResults, /November 5, 2026/);
+  assert.match(dateResults, /1000 shee-oor-im/);
+  assert.match(dateResults, /Understanding the Mishnah/);
+  assert.equal(state(await step(dates, '110526')).value.list.id, '2026-11-05');
+  assert.match(await step(dates, '011526'), /January 15, 2026/);
+  assert.match(await step(dates, '23026'), /date is invalid/);
+  assert.match(await step(dates, '110626'), /No shee-oor-im were found/);
+  assert.equal(state(await step(dateResults, '*')).value.mode, 'dates');
   const started = await step(list, '1', 'call-a', callerId);
   const controls = await step(started, '8', 'call-a', callerId);
   const saving = await step(controls, '8', 'call-a', callerId);

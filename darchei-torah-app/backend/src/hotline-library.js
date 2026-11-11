@@ -3,6 +3,26 @@ const crypto = require('node:crypto');
 const alphabet = '22233344455566677778889999';
 const dateFormatter = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
 
+function keypadDate(digits) {
+  if (!/^\d{4,6}$/.test(digits)) return null;
+  const year = 2000 + Number(digits.slice(-2));
+  const monthDay = digits.slice(0, -2);
+  // Prefer a two-digit month so 11526 means November 5. January 15 can be entered as 011526.
+  for (const monthLength of [2, 1]) {
+    const dayPart = monthDay.slice(monthLength);
+    if (dayPart.length < 1 || dayPart.length > 2) continue;
+    const month = Number(monthDay.slice(0, monthLength));
+    const day = Number(dayPart);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      return date.toISOString().slice(0, 10);
+    }
+  }
+  return null;
+}
+
+const spokenDate = (date) => dateFormatter.format(new Date(date));
+
 function titleKeys(title) {
   return String(title || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .split(/[^a-z]+/).filter(Boolean)
@@ -23,7 +43,6 @@ function indexLibrary(recordings) {
   return {
     recordingsById: new Map(recordings.map((recording) => [recording.id, recording])),
     dates,
-    dateChoices: [...dates.keys()].sort().reverse().map((id) => ({ id, name: dateFormatter.format(new Date(id)) })),
     search: (digits) => titles.filter(({ words }) => words.some((word) => word.startsWith(digits))).map(({ recording }) => recording),
   };
 }
@@ -116,4 +135,4 @@ function createCallerLibrary({ read, write, secret, log = () => {}, now = Date.n
   return { callerId, get, track, finish, stop, save };
 }
 
-module.exports = { createCallerLibrary, indexLibrary, titleKeys };
+module.exports = { createCallerLibrary, indexLibrary, titleKeys, keypadDate, spokenDate };

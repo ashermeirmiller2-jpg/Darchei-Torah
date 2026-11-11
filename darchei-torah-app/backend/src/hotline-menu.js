@@ -3,10 +3,21 @@ const {
   say, spokenRecordingLabel, twiml, xmlEscape,
 } = require('./hotline');
 
+const { keypadDate, spokenDate } = require('./hotline-library');
 const { withDeadline } = require('./hotline-reliability');
 
 const pageSize = 6;
 const stateLifetimeSeconds = 6 * 60 * 60;
+
+const playbackHelp = 'During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.';
+const fullHelp = [
+  'Hotline help. From the main menu, press 1 for featured shiurim, 2 for the alphabetical Rabbi directory, 3 for categories, 4 for this week’s Parsha, or 5 to continue listening.',
+  'Press 7 to search for a word in a title using the letters on your keypad, or 8 to enter a recording date. For November 5, 2026, enter 1 1 5 2 6, then pound.',
+  'Press pound from the main menu for saved shiurim and Rabbis. During playback, press 8 twice to save the current shiur or Rabbi.',
+  'Lists continue automatically. Press the announced key when you hear your choice, 9 to repeat the list, star to go back, or 0 for the main menu.',
+  playbackHelp,
+  'Press 8 during playback to pause and hear the controls. Press 0 before hanging up to save your place. On your next call from the same number, press 5 to continue.',
+].join(' ');
 
 function pageItems(items, requestedPage = 0) {
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
@@ -27,7 +38,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
     intro,
     say('Press 1 for featured shiurim. Press 2 for Rabbis. Press 3 for categories. Press 4 for this week\'s Parsha.'),
     say(state.resume ? 'Press 5 to continue your last shiur from this call.' : 'Press 5 to continue listening.'),
-    say('Press 6 for help, 7 to search by title, 8 to browse by date, or pound for favorites. Press 9 to repeat.'),
+    say('Press 6 for all hotline features and controls, 7 to search by title, 8 to browse by date, or pound for favorites. Press 9 to repeat.'),
   ].filter(Boolean).join(''));
 
   function recordsFor(catalog, list) {
@@ -81,6 +92,12 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       { digits: 24, timeout: 7, finishOnKey: '#' });
   }
 
+  function datePrompt(callId, state, prefix = '') {
+    return listen({ mode: 'dates', resume: state.resume }, callId,
+      say(prefix + ' Enter the month, day, and last two digits of the year, then press pound. For November 5, 2026, enter 1 1 5 2 6, then pound. You can also enter two digits each for the month and day. To go back, press star, then pound.'),
+      { digits: 7, timeout: 7, finishOnKey: '#' });
+  }
+
   function favoritesPrompt(callId, state, prefix = '') {
     return listen({ mode: 'favorites', resume: state.resume }, callId,
       say(prefix + ' Favorites. Press 1 for saved shiurim, 2 for saved Rabbis, or star to go back.'));
@@ -92,7 +109,6 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
   }
 
   function itemsFor(catalog, state) {
-    if (state.mode === 'dates') return catalog.dateChoices;
     if (state.mode === 'categories') return categoryMenuItems(catalog, state.parentId);
     if (state.mode === 'rabbis') return state.savedOnly
       ? catalog.rabbis.filter((rabbi) => catalog.profile.rabbis.includes(rabbi.id))
@@ -104,7 +120,7 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
     const items = itemsFor(catalog, state);
     let title = 'Choose a shiur.';
     if (state.mode === 'rabbis') title = state.savedOnly ? 'Saved Rabbis.' : 'Rabbi directory, in alphabetical order.';
-    if (state.mode === 'dates') title = 'Choose a recording date. Most recent first.';
+    if (state.list?.kind === 'date') title = `Shiurim recorded on ${spokenDate(state.list.id)}.`;
     if (state.mode === 'categories') {
       const parent = catalog.categories.find((item) => item.id === state.parentId);
       title = parent ? `${parent.name}. Choose a subcategory.` : 'Choose a category.';
@@ -148,8 +164,8 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
     }
     if (!state || !['main', 'rabbis', 'categories', 'recordings', 'playback', 'dates', 'search', 'favorites', 'save'].includes(state.mode)) return main({}, callId);
     if (state.mode === 'main' && ['', '*', '0', '9'].includes(digit)) return main(state, callId);
-    if (state.mode === 'main' && digit === '6') return main(state, callId,
-      'Choose any menu item while it is being read. Lists continue automatically. Press the key when you hear your choice, 9 to start the list again, star to go back, or 0 for the main menu. During audio, press 8 for controls, or press 8 twice to save favorites.');
+    if (state.mode === 'main' && digit === '6') return main(state, callId, fullHelp);
+    if (state.mode === 'main' && digit === '8') return datePrompt(callId, state);
     if (state.mode === 'main' && digit === '7') return searchPrompt(callId, state);
     if (state.mode === 'main' && digit === '#') return callerId
       ? favoritesPrompt(callId, state)
@@ -165,6 +181,12 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       if (digit === '*' || digit === '0') return main(state, callId);
       if (!/^[2-9]{2,24}$/.test(digit)) return searchPrompt(callId, state, digit ? 'Enter at least two digits from 2 through 9.' : '');
     }
+    let requestedDate;
+    if (state.mode === 'dates') {
+      if (digit === '*' || digit === '0') return main(state, callId);
+      requestedDate = keypadDate(digit);
+      if (!requestedDate) return datePrompt(callId, state, digit ? 'That date is invalid. Please try again.' : '');
+    }
     if (state.mode === 'favorites') {
       if (digit === '*') return main(state, callId);
       if (!['1', '2'].includes(digit)) return favoritesPrompt(callId, state);
@@ -178,6 +200,10 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
       const [source, profile] = await Promise.all([getCatalog(), profileRequest]);
       if (!profile) return main(state, callId, 'Your saved library is temporarily unavailable. Please try again.');
       const catalog = needsProfile ? { ...source, profile } : source;
+      if (requestedDate) {
+        if (!catalog.dates.has(requestedDate)) return datePrompt(callId, state, `No shiurim were found for ${spokenDate(requestedDate)}. Try another date.`);
+        return listMenu(catalog, { mode: 'recordings', list: { kind: 'date', id: requestedDate }, resume: state.resume }, callId);
+      }
       if (state.mode === 'search') return listMenu(catalog, { mode: 'recordings', list: { kind: 'search', digits: digit }, resume: state.resume }, callId);
       if (state.mode === 'favorites') return listMenu(catalog, digit === '1'
         ? { mode: 'recordings', list: { kind: 'saved' }, resume: state.resume }
@@ -222,19 +248,18 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
         const seek = { '1': -30, '3': 30, '4': -60, '6': 60, '7': -300, '9': 300 }[digit];
         if (seek !== undefined) return playback(catalog, { ...state, offsetSeconds: offsetSeconds + seek }, callId);
         return playback(catalog, { ...state, offsetSeconds, paused: true }, callId,
-          'Playback controls. 1 back 30 seconds. 3 forward 30 seconds. 4 back 1 minute. 6 forward 1 minute. 7 back 5 minutes. 9 forward 5 minutes. 2 pause or resume. 5 next shiur. Pound restart. Star previous menu. 0 main menu. Press 2 to resume, or 8 again to save favorites.');
+          playbackHelp + ' Press 2 to resume, or 8 again to save favorites.');
       }
       if (state.mode === 'main') {
         if (digit === '5') {
           const resume = state.resume || profile.resume;
           return resume ? playback(catalog, { ...resume, paused: false }, callId, 'Continuing your shiur.', true) : main(state, callId, 'You have no saved listening position yet.');
         }
-        if (digit === '8') return listMenu(catalog, { mode: 'dates', resume: state.resume }, callId);
         if (digit === '2' || digit === '3') return listMenu(catalog, { mode: digit === '2' ? 'rabbis' : 'categories', resume: state.resume }, callId);
         return listMenu(catalog, { mode: 'recordings', list: { kind: digit === '1' ? 'featured' : 'parsha' }, resume: state.resume }, callId);
       }
       if (digit === '*') {
-        if (state.list?.kind === 'date') return listMenu(catalog, { mode: 'dates', page: state.list.parentPage, resume: state.resume }, callId);
+        if (state.list?.kind === 'date') return datePrompt(callId, state);
         if (state.list?.kind === 'search') return searchPrompt(callId, state);
         if (state.list?.kind === 'saved' || state.savedOnly) return favoritesPrompt(callId, state);
         if (state.mode === 'recordings' && state.list?.kind === 'rabbi') return listMenu(catalog, { mode: 'rabbis', savedOnly: state.list.savedOnly, page: state.list.parentPage, resume: state.resume }, callId);
@@ -254,7 +279,6 @@ function createHotlineMenu({ getCatalog, secret, actionUrl, audioBaseUrl, librar
         ? selectedId ? items.find((item) => item.id === selectedId) : page.items[Number(digit) - 1]
         : null;
       if (!selected) return listMenu(catalog, state, callId, 'Please press a key for one of the choices you hear.');
-      if (state.mode === 'dates') return listMenu(catalog, { mode: 'recordings', list: { kind: 'date', id: selected.id, parentPage: page.page }, resume: state.resume }, callId);
       if (state.mode === 'rabbis') return listMenu(catalog, { mode: 'recordings', list: { kind: 'rabbi', id: selected.id, savedOnly: state.savedOnly, parentPage: page.page }, resume: state.resume }, callId);
       if (state.mode === 'categories') {
         if (!selected.recordingsOnly && categoryMenuItems(catalog, selected.id).length) return listMenu(catalog, { mode: 'categories', parentId: selected.id, resume: state.resume }, callId);
