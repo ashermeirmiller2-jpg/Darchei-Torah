@@ -80,7 +80,7 @@ function run() {
 
   const menu = menuPrompt('https://example.com/gather', 'https://example.com/shivti-intro.mp3');
   assert.equal(menu.indexOf('<Play>https://example.com/shivti-intro.mp3</Play>') < menu.indexOf('Welcome to Shivti Torah.'), true);
-  assert.match(menu, /Press 1 for featured shiurim/);
+  assert.match(menu, /Press 1 for featured shee-oo-rim/);
   assert.match(menu, /Press 2 to browse by Rabbi/);
   assert.match(menu, /Press 3 to browse by Category/);
   assert.match(menu, /Press 4 for this week&apos;s Parsha/);
@@ -93,7 +93,7 @@ function run() {
   assert.deepEqual(menuSectionForDigit('4', catalog), ["This week's Parsha", catalog.parsha]);
   assert.equal(menuSectionForDigit('5', catalog), null);
   assert.match(categorySelectionPrompt(catalog.categories), /Choose a category/);
-  assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shiurim\. Please choose a shiur\./);
+  assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oo-rim\. Please choose a shee-oor\./);
   assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), '');
   assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), '');
   const selection = selectionPrompt(catalog.featured, 'Featured shiurim.');

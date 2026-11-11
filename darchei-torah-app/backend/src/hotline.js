@@ -37,7 +37,12 @@ function twiml(parts) {
 
 function say(text, options = {}) {
   const voice = xmlEscape(options.voice || 'man');
-  const spokenText = String(text || '');
+  const textToSpeak = String(text || '');
+  const isEnglish = !options.language || /^en(?:-|$)/i.test(options.language);
+  const spokenText = isEnglish
+    ? textToSpeak.replace(/\b(?:shiurim|shuirim)\b/gi, 'shee-oo-rim')
+      .replace(/\b(?:shiur|shuir)\b/gi, 'shee-oor')
+    : textToSpeak;
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
   return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
 }

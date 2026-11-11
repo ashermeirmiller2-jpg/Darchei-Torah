@@ -105,7 +105,7 @@ async function run() {
   assert.match(children, /Press 1 for Bekiyus/g);
   assert.match(children, /Press 2 for Biyun/);
   const list = await step(children, '1');
-  assert.match(list, /500 shiurim/);
+  assert.match(list, /500 shee-oo-rim/);
   assert.deepEqual(pageItems(recordings, 1).items.map((recording) => recording.id), recordings.slice(6, 12).map((recording) => recording.id));
   assert.match(list, /Press 1 for Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
   assert.match(list, /timeout="2"/);
@@ -184,12 +184,12 @@ async function run() {
   assert.match(dates, /finishOnKey="#"/);
   const dateResults = await step(dates, '11526');
   assert.match(dateResults, /November 5, 2026/);
-  assert.match(dateResults, /1000 shiurim/);
+  assert.match(dateResults, /1000 shee-oo-rim/);
   assert.match(dateResults, /Rabbi Cohen\. Nov 5 2026/);
   assert.equal(state(await step(dates, '110526')).value.list.id, '2026-11-05');
   assert.match(await step(dates, '011526'), /January 15, 2026/);
   assert.match(await step(dates, '23026'), /date is invalid/);
-  assert.match(await step(dates, '110626'), /No shiurim were found/);
+  assert.match(await step(dates, '110626'), /No shee-oo-rim were found/);
   assert.equal(state(await step(dateResults, '*')).value.mode, 'dates');
   const started = await step(list, '1', 'call-a', callerId);
   const controls = await step(started, '8', 'call-a', callerId);
