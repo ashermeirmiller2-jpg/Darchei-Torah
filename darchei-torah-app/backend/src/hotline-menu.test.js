@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { createCallerLibrary } = require('./hotline-library');
 const { createHotlineMenu, pageItems } = require('./hotline-menu');
 const { normalizeCatalog, decodeToken, encodeToken } = require('./hotline');
 
@@ -17,16 +18,23 @@ async function run() {
   ] });
   assert.equal(catalog.featured.length, 1000);
   assert.equal(catalog.rabbis[0].recordings.length, 1000);
-  const menu = createHotlineMenu({ getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock });
+  const storage = new Map();
+  const library = createCallerLibrary({
+    read: async (key) => storage.get(key), write: async (key, value) => storage.set(key, value),
+    secret: () => secret, now: () => clock,
+  });
+  const callerId = library.callerId('+12025550123');
+  const otherCaller = library.callerId('+12025550124');
+  const menu = createHotlineMenu({ library, getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock });
   function state(xml) {
-    assert.match(xml, /actionOnEmptyResult="true" finishOnKey=""/);
+    assert.match(xml, /actionOnEmptyResult="true" finishOnKey="#?"/);
     assert.doesNotMatch(xml, /<Hangup|Goodbye|Page [0-9]+ of|previous page|next page/i);
     const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
     assert.ok(action.length < 1600, 'Large catalogs must use compact callback URLs');
     const token = new URL(action).searchParams.get('state');
     return { token, value: decodeToken(token, secret, clock) };
   }
-  const step = (xml, digit = '', callId = 'call-a') => menu.respond({ digit, token: state(xml).token, callId });
+  const step = (xml, digit = '', callId = 'call-a', caller = null) => menu.respond({ digit, token: state(xml).token, callId, callerId: caller });
   const initial = menu.voice('call-a', 'https://example.com/intro.mp3');
   assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
   assert.ok(initial.indexOf('<Gather') < initial.indexOf('<Play>'), 'Keypad input works during the intro');
@@ -105,6 +113,30 @@ async function run() {
   for (const xml of [home, root, children, list, playing, paused]) {
     for (const digit of ['', '0', '*', '#', '1', '2', '3', '4', '5', '6', '7', '8', '9']) state(await step(xml, digit));
   }
+  const search = await step(home, '7');
+  assert.match(search, /numDigits="24"/);
+  const searchResults = await step(search, '6474624');
+  assert.match(searchResults, /Understanding the Mishnah/);
+  assert.match(await step(search, '99'), /no matching results/);
+  const dates = await step(home, '8');
+  assert.match(dates, /November 8, 2026/);
+  assert.match(await step(dates, '1'), /Understanding the Mishnah/);
+  const started = await step(list, '1', 'call-a', callerId);
+  const controls = await step(started, '8', 'call-a', callerId);
+  const saving = await step(controls, '8', 'call-a', callerId);
+  assert.match(await step(saving, '1', 'call-a', callerId), /Saved to favorites/);
+  assert.match(await step(saving, '2', 'call-a', callerId), /Saved to favorites/);
+  const favorites = await step(home, '#', 'call-a', callerId);
+  assert.match(await step(favorites, '1', 'call-a', callerId), /Understanding the Mishnah, part 1/);
+  assert.match(await step(favorites, '2', 'call-a', callerId), /Rabbi Cohen/);
+  const restarted = await step(saving, '3', 'call-a', callerId);
+  clock = state(restarted).value.playedAt + 38_000;
+  await library.finish(callerId, 'call-a');
+  const freshCall = menu.voice('new-call');
+  const bookmark = await step(freshCall, '5', 'new-call', callerId);
+  assert.equal(state(bookmark).value.offsetSeconds, 38);
+  assert.match(await step(freshCall, '5', 'new-call', otherCaller), /no saved listening position/);
+  assert.ok([...storage.entries()].every(([key, bytes]) => !key.includes('12025550123') && !bytes.includes('recording-0')));
   console.log('Hotline continuous lists, titles, long calls, pause/resume, seeking, isolation, and loading recovery passed');
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });

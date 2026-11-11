@@ -2,6 +2,7 @@
 
 const { stdin, stdout } = require('node:process');
 const readline = require('node:readline/promises');
+const { RestClient } = require('@signalwire/compatibility-api');
 
 const spaceUrl = String(process.env.SIGNALWIRE_SPACE_URL || 'https://shivti.signalwire.com').replace(/\/+$/, '');
 const phoneNumber = String(process.env.SIGNALWIRE_PHONE_NUMBER || '+12097744884').trim();
@@ -113,8 +114,32 @@ function resourceConfig(body) {
   return body?.cxml_webhook || body;
 }
 
+async function configureStatusCallback({ projectId, apiToken }) {
+  const statusUrl = new URL('/api/hotline/status', webhookUrl).toString();
+  const client = RestClient(projectId, apiToken, { signalwireSpaceUrl: new URL(spaceUrl).host });
+  const numbers = await client.incomingPhoneNumbers.list({ phoneNumber, limit: 2 });
+  const number = numbers.find((entry) => entry.phoneNumber === phoneNumber);
+  if (!number) throw new Error('The hotline number was not found in the Compatibility API.');
+  if (number.statusCallback && number.statusCallback !== statusUrl) {
+    throw new Error('The number already uses a different status callback. Review its configuration before replacing it.');
+  }
+  if (number.statusCallback === statusUrl && number.statusCallbackMethod === 'POST') {
+    console.log('The hotline status callback is already configured.');
+    return;
+  }
+  if (!(await confirm(`Set the completed-call webhook for ${phoneNumber} to ${statusUrl}?`))) return;
+  const resource = client.incomingPhoneNumbers(number.sid);
+  await resource.update({ statusCallback: statusUrl, statusCallbackMethod: 'POST' });
+  const verified = await resource.fetch();
+  if (verified.statusCallback !== statusUrl || verified.statusCallbackMethod !== 'POST') {
+    throw new Error('The status callback update could not be verified.');
+  }
+  console.log(`Verified hotline status callback: ${statusUrl}`);
+}
+
 async function main() {
   const credentialsValue = await credentials();
+  if (process.argv.includes('--configure-status')) return configureStatusCallback(credentialsValue);
   const numbers = await request('/api/relay/rest/phone_numbers', credentialsValue);
   const number = findNumber(numbers);
   if (!number?.id) {

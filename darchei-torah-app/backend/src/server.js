@@ -18,6 +18,7 @@ const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
 const { audioTokenFor, decodeToken, exactWebhookUrl, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
 const { createHotlineMenu } = require('./hotline-menu');
+const { createCallerLibrary } = require('./hotline-library');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
 const { withDeadline, unavailableAudio } = require('./hotline-reliability');
 
@@ -256,7 +257,7 @@ async function ensureGithubBranch() {
   }
 }
 
-async function readStoredFile(relativePath) {
+async function readStoredFile(relativePath, { strict = false } = {}) {
   const cached = persistentCache.get(relativePath);
   if (cached && Date.now() - cached.createdAt < persistentCacheTtlMs) return cached.value;
   if (!githubContentsEnabled) {
@@ -271,7 +272,10 @@ async function readStoredFile(relativePath) {
   }
   await ensureGithubBranch();
   const result = await githubRequest(`/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}?ref=${encodeURIComponent(githubContentsBranch)}`);
-  if (!result.response.ok) return null;
+  if (!result.response.ok) {
+    if (strict && result.response.status !== 404) throw storageError('Unable to read hotline library', result.response.status);
+    return null;
+  }
   let content = result.body;
   if (content.encoding !== 'base64') {
     const blob = await githubRequest(`/repos/${githubContentsRepository}/git/blobs/${content.sha}`);
@@ -1045,7 +1049,7 @@ function hotlineBaseUrl() {
 function hotlineWebhookUrl(kind, req) {
   const configured = kind === 'voice'
     ? process.env.SIGNALWIRE_VOICE_WEBHOOK_URL
-    : process.env.SIGNALWIRE_GATHER_WEBHOOK_URL;
+    : kind === 'status' ? `${hotlineBaseUrl()}/api/hotline/status` : process.env.SIGNALWIRE_GATHER_WEBHOOK_URL;
   if (!configured) return null;
   return exactWebhookUrl(configured, req.originalUrl);
 }
@@ -1053,7 +1057,7 @@ function hotlineSecret() {
   return String(process.env.HOTLINE_STATE_SECRET || process.env.SIGNALWIRE_SIGNING_KEY || '').trim();
 }
 function hotlineRequestIsValid(req) {
-  const kind = req.path.endsWith('/voice') ? 'voice' : 'gather';
+  const kind = req.path.split('/').at(-1);
   const url = hotlineWebhookUrl(kind, req);
   return isHotlineEnabled()
     && Boolean(url)
@@ -1090,9 +1094,16 @@ async function getHotlineCatalogForCall() {
     refresh.catch(() => {});
     return hotlineCatalogCache.value;
   }
-  return withDeadline(refresh, 1000, 'Hotline library is loading');
+  return withDeadline(refresh, 350, 'Hotline library is loading');
 }
+const hotlineCallerLibrary = createCallerLibrary({
+  read: (file) => readStoredFile(file, { strict: true }),
+  write: writeStoredFile,
+  secret: hotlineSecret,
+  log: () => { hotlineDiagnostics.libraryWriteFailures = (hotlineDiagnostics.libraryWriteFailures || 0) + 1; },
+});
 const hotlineMenus = createHotlineMenu({
+  library: hotlineCallerLibrary,
   getCatalog: getHotlineCatalogForCall,
   secret: hotlineSecret,
   actionUrl: () => process.env.SIGNALWIRE_GATHER_WEBHOOK_URL,
@@ -1122,9 +1133,30 @@ app.post('/api/hotline/voice', requireHotline, (req, res) => {
   getHotlineCatalog().catch(() => {});
 });
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {
-  hotlineResponse(res, await hotlineMenus.respond({ digit: req.body?.Digits, token: String(req.query?.state || ''), callId: String(req.body?.CallSid || '') }));
+  hotlineResponse(res, await hotlineMenus.respond({
+    digit: req.body?.Digits,
+    token: String(req.query?.state || ''),
+    callId: String(req.body?.CallSid || ''),
+    callerId: hotlineCallerLibrary.callerId(req.body?.From),
+  }));
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 3 }));
+app.post('/api/hotline/status', requireHotline, async (req, res) => {
+  if (req.body?.CallStatus !== 'completed') return res.status(204).end();
+  const timestamp = Date.parse(req.body?.Timestamp);
+  const completedAt = Number.isFinite(timestamp) ? Math.min(timestamp, Date.now()) : Date.now();
+  try {
+    await hotlineCallerLibrary.finish(
+      hotlineCallerLibrary.callerId(req.body?.From),
+      String(req.body?.CallSid || ''),
+      completedAt,
+    );
+    return res.status(204).end();
+  } catch {
+    hotlineDiagnostics.libraryWriteFailures = (hotlineDiagnostics.libraryWriteFailures || 0) + 1;
+    return res.status(503).end();
+  }
+});
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 4 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));

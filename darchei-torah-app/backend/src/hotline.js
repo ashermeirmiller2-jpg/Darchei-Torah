@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { RestClient } = require('@signalwire/compatibility-api');
 const { getDescendantCategoryIds } = require('./category-tree');
+const { indexLibrary } = require('./hotline-library');
 
 const maxMenuItems = 9;
 const tokenLifetimeSeconds = 15 * 60;
@@ -46,7 +47,7 @@ function gather(action, prompt, options = {}) {
   const digits = options.digits || 1;
   const timeout = options.timeout || 15;
   // Continue with the same signed menu if the caller needs more time.
-  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST" actionOnEmptyResult="true" finishOnKey="">${prompt}</Gather>${redirect(action)}`;
+  return `<Gather input="dtmf" numDigits="${digits}" timeout="${timeout}" action="${xmlEscape(action)}" method="POST" actionOnEmptyResult="true" finishOnKey="${xmlEscape(options.finishOnKey || '')}">${prompt}</Gather>${redirect(action)}`;
 }
 
 function redirect(url) {
@@ -187,11 +188,13 @@ function normalizeCatalog(catalog) {
     .filter((category) => category.recordingIds.length);
   return {
     recordings,
+    ...indexLibrary(recordings),
     featured: (catalog?.featured || recordings.filter((recording) => recording.featured)),
     parsha: (catalog?.parsha || []),
     pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
     categories,
-    rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id) })).filter((rabbi) => rabbi.recordings.length),
+    rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id) })).filter((rabbi) => rabbi.recordings.length)
+      .sort((left, right) => left.name.replace(/^rabbi\s+/i, '').localeCompare(right.name.replace(/^rabbi\s+/i, ''), 'en', { sensitivity: 'base' })),
   };
 }
 
