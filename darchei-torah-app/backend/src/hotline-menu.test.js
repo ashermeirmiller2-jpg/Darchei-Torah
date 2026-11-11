@@ -45,7 +45,7 @@ async function run() {
   assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shivti Torah'), 'Intro plays before the welcome');
   assert.ok(initial.indexOf('Para español, oprima nueve.') < initial.indexOf('Press 1 for Featured'));
   const spanish = await step(initial, '9');
-  assert.match(spanish, /<Say voice="alice" language="es-ES">Bienvenido/);
+  assert.match(spanish, /<Say voice="Polly\.Enrique" language="es-ES">Bienvenido/);
   assert.doesNotMatch(spanish, /<Play>|Press 1/);
   assert.equal(state(spanish).value.language, 'es');
   assert.match(await step(spanish, '9'), /Welcome to Shivti Torah/);

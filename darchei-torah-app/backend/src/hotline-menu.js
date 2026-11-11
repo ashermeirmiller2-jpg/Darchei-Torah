@@ -36,7 +36,7 @@ function createHotlineMenu(options) {
 function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, now = Date.now, log = () => {} }, language) {
   const isSpanish = language === 'es';
   const t = (english, spanish) => isSpanish ? spanish : english;
-  const spanishVoice = { voice: 'alice', language: 'es-ES' };
+  const spanishVoice = { voice: 'Polly.Enrique', language: 'es-ES' };
   const say = (text) => speak(text, isSpanish ? spanishVoice : undefined);
   const sayDate = (date) => spokenDate(date, isSpanish ? 'es-ES' : 'en-US');
 
