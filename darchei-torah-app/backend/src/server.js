@@ -594,17 +594,23 @@ async function assertFolderUnderRoot(requestedFolderId) {
   throw error;
 }
 
+function canonicalRabbiName(value) {
+  return typeof value === 'string'
+    ? value.replace(/\bRabbi\s+[EY]\.?\s+Feldst(?:ei|ie)n\b/gi, 'Rabbi Y Feldstein')
+    : value;
+}
+
 function publicFolder(folder, parentId) {
-  return { id: folder.id, name: folder.name, parentId };
+  return { id: folder.id, name: canonicalRabbiName(folder.name), parentId };
 }
 
 function toRabbiFromFolder(folder, saved = {}) {
-  const name = String(saved.name || folder.name || '').trim();
+  const name = canonicalRabbiName(String(saved.name || folder.name || '').trim());
   return {
     id: saved.id || folder.id,
     name: name || folder.name,
-    description: saved.description || saved.biography || `Explore ${folder.name}'s shiurim`,
-    biography: saved.biography || '',
+    description: canonicalRabbiName(saved.description || saved.biography || `Explore ${folder.name}'s shiurim`),
+    biography: canonicalRabbiName(saved.biography || ''),
     photoUrl: saved.photoUrl || null,
     featured: Boolean(saved.featured),
     enabled: saved.enabled !== false,
@@ -617,7 +623,7 @@ function mergeRabbis(content, folders = []) {
   const byId = new Map();
   const byName = new Map();
   const assign = (value) => {
-    const candidate = value && value.name ? { ...value, name: String(value.name).trim() } : value;
+    const candidate = value && value.name ? { ...value, name: canonicalRabbiName(String(value.name).trim()), description: canonicalRabbiName(value.description), biography: canonicalRabbiName(value.biography) } : value;
     if (!candidate || !candidate.name) return;
     const idKey = String(candidate.id || candidate.name).trim();
     if (idKey) byId.set(idKey, { ...(byId.get(idKey) || {}), ...candidate });
@@ -631,7 +637,7 @@ function mergeRabbis(content, folders = []) {
 
   for (const folder of folders) {
     if (!folder || !folder.id || !folder.name) continue;
-    const savedRabbi = byId.get(folder.id) || byName.get(String(folder.name).trim().toLowerCase()) || {};
+    const savedRabbi = byId.get(folder.id) || byName.get(canonicalRabbiName(String(folder.name).trim()).toLowerCase()) || {};
     const candidate = toRabbiFromFolder(folder, savedRabbi);
     assign(candidate);
   }
@@ -900,9 +906,11 @@ function recordingMetadata(content, file) {
   const recordingDate = recordingDateForFile(file, recordingTimeZone, hebcalIsrael);
   return {
     ...publicSaved,
+    description: canonicalRabbiName(saved.description),
     id: file.id,
-    title: displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael, file.name, recordingDate.recordedDateLabel),
-    name: file.name,
+    title: canonicalRabbiName(displayRecordingTitle(saved.title, recordingTimeZone, hebcalIsrael, file.name, recordingDate.recordedDateLabel)),
+    rabbiName: canonicalRabbiName(saved.rabbiName),
+    name: canonicalRabbiName(file.name),
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
     durationSeconds: asFiniteNumber(saved.durationSeconds, file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null),
@@ -933,7 +941,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
     ], saved.categoryId);
     return {
       ...recording,
-      rabbiName: recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null,
+      rabbiName: canonicalRabbiName(recording.rabbiName || saved.rabbiName || resolvedRabbi?.name || null),
       rabbiId: recording.rabbiId || saved.rabbiId || resolvedRabbi?.id || null,
       categoryId: recording.categoryId || saved.categoryId || matchedCategory?.id || null,
       category: (recording.categoryId || saved.categoryId) && content.categories.some((category) => category.id === (recording.categoryId || saved.categoryId))
@@ -946,7 +954,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
       // Keep recording artwork distinct so a Rabbi photo is only used as a fallback.
       coverUrl: content.recordings[recording.id]?.coverUrl || covers[recording.id]?.coverUrl || null,
       rabbiPhotoUrl: resolvedRabbi?.photoUrl || null,
-      folderPath: Array.isArray(file._folderPath) ? file._folderPath.map((folder) => ({ id: folder.id, name: folder.name })) : [],
+      folderPath: Array.isArray(file._folderPath) ? file._folderPath.map((folder) => ({ id: folder.id, name: canonicalRabbiName(folder.name) })) : [],
     };
   }), ...additionalRecordings].filter((recording) => recording.visible !== false).sort(newestRecordingFirst);
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
@@ -971,8 +979,8 @@ function buildCarousel(content, recordings) {
     return {
       id: item.id,
       kind: item.kind || (recording ? 'recording' : 'custom'),
-      title: item.title || (recording ? normalizeRecordingTitleForCarousel(recording) : 'Shivti'),
-      subtitle: item.subtitle || recording?.rabbiName || '',
+      title: canonicalRabbiName(item.title || (recording ? normalizeRecordingTitleForCarousel(recording) : 'Shivti')),
+      subtitle: canonicalRabbiName(item.subtitle || recording?.rabbiName || ''),
       coverUrl: item.coverUrl || (item.imageFile ? `/api/carousel/${encodeURIComponent(item.id)}/image` : null) || recording?.coverUrl || recording?.rabbiPhotoUrl || null,
       altText: item.altText || item.title || 'Shivti',
       recordingId: item.recordingId || null,
@@ -1156,7 +1164,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 5 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 6 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));

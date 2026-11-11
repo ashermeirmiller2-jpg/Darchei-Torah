@@ -13,8 +13,12 @@ async function run() {
     rabbiId: 'rabbi', rabbiName: 'Rabbi Cohen', categoryId: index % 2 ? 'biyun' : 'bekiyus',
     category: index % 2 ? 'Biyun' : 'Bekiyus', recordingDate: '2026-11-05', durationSeconds: 3600,
   }));
-  const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: recordings, categories: [
-    { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' },
+  for (const [index, duration] of [[0, 540], [2, 660], [4, 661]]) {
+    recordings[index].durationSeconds = duration;
+    recordings[index].categoryPath = [{ id: 'shmuzin', name: 'Shmuzin' }];
+  }
+  const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: [recordings[0], recordings[1]], categories: [
+    { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' }, { id: 'shmuzin', name: 'Shmuzin' },
   ] });
   assert.equal(catalog.featured.length, 1000);
   assert.equal(catalog.rabbis[0].recordings.length, 1000);
@@ -42,8 +46,21 @@ async function run() {
   const home = await step(initial);
   assert.doesNotMatch(home, /<Play>/);
   assert.equal(requests, 0, 'Main menu does not wait for the catalog');
-  assert.match(await step(home, '6'), /Lists continue automatically/);
-  const root = await step(home, '3');
+  const shortcuts = await step(home, '0');
+  assert.match(await step(shortcuts, '1'), /Lists continue automatically/);
+  assert.match(await step(home, '6'), /Now playing/);
+  const parsha = await step(home, '3');
+  assert.match(parsha, /Press 1 for Rabbi Cohen/);
+  assert.doesNotMatch(parsha, /Understanding the Mishnah/);
+  const parshaRecordings = await step(parsha, '1');
+  assert.match(parshaRecordings, /part 2/);
+  assert.doesNotMatch(parshaRecordings, /part 3/);
+  assert.match(await step(parshaRecordings, '*'), /Press 1 for Rabbi Cohen/);
+  const shmuz = await step(home, '5');
+  const timed = await step(shmuz, '10');
+  assert.deepEqual(state(timed).value.choices, ['recording-0', 'recording-2']);
+  assert.match(await step(shmuz, '2'), /no matching results/);
+  const root = await step(home, '4');
   assert.match(root, /Press 1 for Kiddushin/g);
   assert.doesNotMatch(root, /Press 1 for Bekiyus/g);
   const children = await step(root, '1');
@@ -95,8 +112,8 @@ async function run() {
   assert.equal(state(help).value.paused, true);
   unavailable = true;
   const returningHome = await step(next, '0');
-  assert.match(returningHome, /continue your last shee-oor from this call/);
-  const pending = await step(home, '3');
+  assert.match(returningHome, /Press 7 for My Account/);
+  const pending = await step(home, '4');
   assert.equal(state(pending).value.mode, 'loading');
   let waiting = pending;
   for (let index = 0; index < 30; index += 1) waiting = await step(waiting);
@@ -104,7 +121,7 @@ async function run() {
   assert.equal(state(await step(waiting, '0')).value.mode, 'main');
   unavailable = false;
   assert.match(await step(waiting), /Press 1 for Kiddushin/g);
-  const continued = await step(returningHome, '5');
+  const continued = await step(await step(returningHome, '7'), '3');
   assert.equal(state(continued).value.recordingId, state(next).value.recordingId);
   const otherCall = await step(continued, '1', 'call-b');
   assert.equal(state(otherCall).value.mode, 'main');
@@ -113,12 +130,16 @@ async function run() {
   for (const xml of [home, root, children, list, playing, paused]) {
     for (const digit of ['', '0', '*', '#', '1', '2', '3', '4', '5', '6', '7', '8', '9']) state(await step(xml, digit));
   }
-  const search = await step(home, '7');
+  const search = await step(shortcuts, '2');
   assert.match(search, /numDigits="24"/);
   const searchResults = await step(search, '6474624');
   assert.match(searchResults, /Understanding the Mishnah/);
   assert.match(await step(search, '99'), /no matching results/);
-  const dates = await step(home, '8');
+  const browse = await step(home, '2');
+  assert.match(browse, /Press 1 to search by Rabbi name/);
+  const rabbiSearch = await step(browse, '1');
+  assert.match(await step(rabbiSearch, '26436'), /Press 1 for Rabbi Cohen/);
+  const dates = await step(browse, '2');
   assert.match(dates, /finishOnKey="#"/);
   const dateResults = await step(dates, '11526');
   assert.match(dateResults, /November 5, 2026/);
@@ -134,16 +155,16 @@ async function run() {
   const saving = await step(controls, '8', 'call-a', callerId);
   assert.match(await step(saving, '1', 'call-a', callerId), /Saved to favorites/);
   assert.match(await step(saving, '2', 'call-a', callerId), /Saved to favorites/);
-  const favorites = await step(home, '#', 'call-a', callerId);
+  const favorites = await step(home, '7', 'call-a', callerId);
   assert.match(await step(favorites, '1', 'call-a', callerId), /Understanding the Mishnah, part 1/);
   assert.match(await step(favorites, '2', 'call-a', callerId), /Rabbi Cohen/);
   const restarted = await step(saving, '3', 'call-a', callerId);
   clock = state(restarted).value.playedAt + 38_000;
   await library.finish(callerId, 'call-a');
   const freshCall = menu.voice('new-call');
-  const bookmark = await step(freshCall, '5', 'new-call', callerId);
+  const bookmark = await step(await step(freshCall, '7', 'new-call', callerId), '3', 'new-call', callerId);
   assert.equal(state(bookmark).value.offsetSeconds, 38);
-  assert.match(await step(freshCall, '5', 'new-call', otherCaller), /no saved listening position/);
+  assert.match(await step(await step(freshCall, '7', 'new-call', otherCaller), '3', 'new-call', otherCaller), /no saved listening position/);
   assert.ok([...storage.entries()].every(([key, bytes]) => !key.includes('12025550123') && !bytes.includes('recording-0')));
   console.log('Hotline continuous lists, titles, long calls, pause/resume, seeking, isolation, and loading recovery passed');
 }

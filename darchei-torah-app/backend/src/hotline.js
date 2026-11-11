@@ -186,11 +186,25 @@ function normalizeCatalog(catalog) {
       };
     })
     .filter((category) => category.recordingIds.length);
+  const parsha = catalog?.parsha || [];
+  const parshaByRabbi = new Map();
+  for (const recording of parsha) {
+    const id = recording.rabbiId || recording.rabbiName || 'unknown';
+    if (!parshaByRabbi.has(id)) parshaByRabbi.set(id, []);
+    parshaByRabbi.get(id).push(recording);
+  }
+  const isShmuzCategory = (name) => /^(?:shm[ou]+z(?:in|im)?|shm[ou]+e?ss?(?:en|in|im)|שמועס(?:ין|ים)?)$/i.test(String(name || '').trim());
+  const shmuzIds = new Set(categories.filter((category) => isShmuzCategory(category.name)).flatMap((category) => category.recordingIds));
+  const shmuz = recordings.filter((recording) => Number(recording.durationSeconds) > 0
+    && (shmuzIds.has(recording.id) || isShmuzCategory(recording.category)
+      || recording.categoryPath?.some((category) => isShmuzCategory(category.name))));
   return {
     recordings,
     ...indexLibrary(recordings),
     featured: (catalog?.featured || recordings.filter((recording) => recording.featured)),
-    parsha: (catalog?.parsha || []),
+    parsha,
+    parshaByRabbi,
+    shmuz,
     pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
     categories,
     rabbis: [...new Map(recordings.map((recording) => [recording.rabbiId || recording.rabbiName || 'unknown', { id: recording.rabbiId || recording.rabbiName || 'unknown', name: recording.rabbiName || 'Other', recordings: [] }])).values()].map((rabbi) => ({ ...rabbi, recordings: recordings.filter((recording) => (recording.rabbiId || recording.rabbiName || 'unknown') === rabbi.id) })).filter((rabbi) => rabbi.recordings.length)
