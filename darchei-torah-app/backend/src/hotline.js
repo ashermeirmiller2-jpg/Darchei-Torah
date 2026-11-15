@@ -48,7 +48,7 @@ function say(text, options = {}) {
       .replace(/\b(?:(?:Rabbi|Reb)\s+)?Sruly\s+Bornstein\b/gi, 'Reb Srooly Bornsteen')
     : textToSpeak;
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
-  return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
+  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${xmlEscape(spokenText)}</prosody>` : xmlEscape(spokenText)}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {

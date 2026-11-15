@@ -47,10 +47,10 @@ function indexLibrary(recordings) {
   };
 }
 
-function createCallerLibrary({ read, write, secret, log = () => {}, now = Date.now }) {
+function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus = () => null, now = Date.now }) {
   const pending = new Map();
   const activeCalls = new Map();
-  const empty = () => ({ recordings: [], rabbis: [], resume: null });
+  const empty = () => ({ recordings: [], rabbis: [], recent: [], resume: null });
   const key = (purpose) => crypto.createHmac('sha256', secret()).update(purpose).digest();
   function callerId(number) {
     const normalized = String(number || '').replace(/[\s().-]/g, '');
@@ -91,9 +91,10 @@ function createCallerLibrary({ read, write, secret, log = () => {}, now = Date.n
     operation.then(clear, clear);
     return operation;
   }
-  function bookmark(id, resume, updatedAt = now()) {
+  function bookmark(id, resume, updatedAt = now(), recentId = null) {
     return update(id, (profile) => {
       if ((profile.updatedAt || 0) > updatedAt) return false;
+      if (recentId) profile.recent = [recentId, ...(profile.recent || []).filter((id) => id !== recentId)].slice(0, 10);
       profile.resume = resume;
       profile.updatedAt = updatedAt;
     });
@@ -107,14 +108,16 @@ function createCallerLibrary({ read, write, secret, log = () => {}, now = Date.n
     if (activeCalls.size > 500) activeCalls.delete(activeCalls.keys().next().value);
     if (previous?.state.recordingId !== state.recordingId || state.paused) {
       const { recordingId, offsetSeconds } = state;
-      bookmark(id, { recordingId, offsetSeconds }).catch(log);
+      bookmark(id, { recordingId, offsetSeconds }, now(), recordingId).catch(log);
     }
   }
   function finish(id, callId, completedAt = now()) {
     const active = activeCalls.get(callId);
     if (!active || active.id !== id) return Promise.resolve(false);
     const { state, duration } = active;
-    const elapsed = state.paused ? 0 : Math.max(0, completedAt - state.playedAt) / 1000;
+    const status = audioStatus(state.playbackId);
+    const startedAt = Math.max(state.playedAt || 0, status?.startedAt || 0);
+    const elapsed = state.paused || status?.failed || !startedAt ? 0 : Math.max(0, completedAt - startedAt) / 1000;
     const offsetSeconds = Math.floor(state.offsetSeconds + elapsed);
     return bookmark(id, duration && offsetSeconds >= duration ? null : { recordingId: state.recordingId, offsetSeconds }, completedAt).then((saved) => {
       if (activeCalls.get(callId) === active) activeCalls.delete(callId);
@@ -132,7 +135,14 @@ function createCallerLibrary({ read, write, secret, log = () => {}, now = Date.n
       profile[kind] = [...profile[kind].slice(-99), itemId];
     });
   }
-  return { callerId, get, track, finish, stop, save };
+  function remove(id, kind, itemId) {
+    if (!itemId || !['recordings', 'rabbis'].includes(kind)) return Promise.resolve(false);
+    return update(id, (profile) => {
+      if (!profile[kind].includes(itemId)) return false;
+      profile[kind] = profile[kind].filter((saved) => saved !== itemId);
+    });
+  }
+  return { callerId, get, track, finish, stop, save, remove };
 }
 
 module.exports = { createCallerLibrary, indexLibrary, titleKeys, keypadDate, spokenDate };

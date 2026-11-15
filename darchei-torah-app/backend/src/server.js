@@ -1118,7 +1118,21 @@ function hotlineRequestIsValid(req) {
       params: req.body || {},
     });
 }
-const hotlineDiagnostics = { catalogWaits: 0, signatureFailures: 0, audioFailures: 0 };
+const hotlineDiagnostics = {
+  catalogWaits: 0, signatureFailures: 0, audioFailures: 0,
+  completions: 0, completionBookmarks: 0, providerCallFailures: 0, timings: {},
+};
+function recordHotlineTiming(stage, started, slowMs) {
+  const elapsed = Math.round(performance.now() - started);
+  const timing = hotlineDiagnostics.timings[stage] ||= { count: 0, totalMs: 0, maxMs: 0, slowCount: 0 };
+  timing.count += 1;
+  timing.totalMs += elapsed;
+  timing.maxMs = Math.max(timing.maxMs, elapsed);
+  if (elapsed >= slowMs) {
+    timing.slowCount += 1;
+    console.warn('slow hotline stage', { stage, elapsedMs: elapsed });
+  }
+}
 const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotline-audio'));
 const hotlineFallbackAudio = unavailableAudio();
 async function getHotlineCatalog() {
@@ -1147,6 +1161,7 @@ async function getHotlineCatalogForCall() {
   return withDeadline(refresh, 350, 'Hotline library is loading');
 }
 const hotlineCallerLibrary = createCallerLibrary({
+  audioStatus: (id) => hotlinePlaybackStatus.get(id),
   read: (file) => readStoredFile(file, { strict: true }),
   write: writeStoredFile,
   secret: hotlineSecret,
@@ -1185,6 +1200,7 @@ function requireHotline(req, res, next) {
   next();
 }
 app.post('/api/hotline/voice', requireHotline, async (req, res) => {
+  const started = performance.now();
   // Keep the greeting independent of catalog availability and bound the bookmark lookup.
   getHotlineCatalog().catch(() => {});
   let introUrl;
@@ -1195,32 +1211,42 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
   const callerId = hotlineCallerLibrary.callerId(req.body?.From);
   const profile = callerId ? await withDeadline(hotlineCallerLibrary.get(callerId), 350).catch(() => null) : null;
   hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl, profile?.resume));
+  recordHotlineTiming('answerWebhook', started, 500);
 });
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {
+  const started = performance.now();
   hotlineResponse(res, await hotlineMenus.respond({
     digit: req.body?.Digits,
     token: String(req.query?.state || ''),
     callId: String(req.body?.CallSid || ''),
     callerId: hotlineCallerLibrary.callerId(req.body?.From),
   }));
+  recordHotlineTiming('keypadWebhook', started, 500);
 });
 app.post('/api/hotline/status', requireHotline, async (req, res) => {
+  if (req.body?.CallStatus === 'failed') hotlineDiagnostics.providerCallFailures += 1;
   if (req.body?.CallStatus !== 'completed') return res.status(204).end();
+  hotlineDiagnostics.completions += 1;
+  hotlineDiagnostics.lastCompletionAt = new Date().toISOString();
+  // SignalWire reports when the call was created, followed by the total call duration.
   const timestamp = Date.parse(req.body?.Timestamp);
-  const completedAt = Number.isFinite(timestamp) ? Math.min(timestamp, Date.now()) : Date.now();
+  const duration = String(req.body?.CallDuration ?? '');
+  const completedAt = Number.isFinite(timestamp) && /^\d{1,7}$/.test(duration)
+    ? Math.min(timestamp + Number(duration) * 1000, Date.now()) : Date.now();
   try {
-    await hotlineCallerLibrary.finish(
+    const saved = await hotlineCallerLibrary.finish(
       hotlineCallerLibrary.callerId(req.body?.From),
       String(req.body?.CallSid || ''),
       completedAt,
     );
+    if (saved) hotlineDiagnostics.completionBookmarks += 1;
     return res.status(204).end();
   } catch {
     hotlineDiagnostics.libraryWriteFailures = (hotlineDiagnostics.libraryWriteFailures || 0) + 1;
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 17 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 18 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1255,14 +1281,19 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
   if (!isHotlineEnabled()) return res.status(404).end();
   const token = decodeToken(req.params.token, hotlineSecret());
   if (!token || !['drive', 'external'].includes(token.kind)) return res.status(404).end();
-  const onStart = () => updateHotlinePlayback(token.playbackId, { startedAt: Date.now() });
+  const started = performance.now();
+  const offset = Math.max(0, Number(token.offsetSeconds) || 0);
+  const stage = token.playbackId ? offset ? 'seekFirstByte' : 'playFirstByte' : 'otherAudioFirstByte';
+  const onStart = () => {
+    recordHotlineTiming(stage, started, 1000);
+    updateHotlinePlayback(token.playbackId, { startedAt: Date.now(), failed: false });
+  };
   const unavailable = () => {
     if (res.destroyed) return;
     updateHotlinePlayback(token.playbackId, { failed: true });
     hotlineAudioUnavailable(res);
   };
   try {
-    const offset = Math.max(0, Number(token.offsetSeconds) || 0);
     const entry = await hotlineAudioCache.open(token, async (source) => {
       const controller = new AbortController();
       try { return await withDeadline(openHotlineAudioSource(source, controller.signal), 4000); }

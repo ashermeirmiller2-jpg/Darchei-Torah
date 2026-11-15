@@ -139,7 +139,7 @@ async function request(pathname, options) {
   // Proactive hotline warmup must see the same outage used by the fallback checks.
   torahAnytimeAvailable = false;
   const hotlineUrl = 'https://darchei-torah.onrender.com/api/hotline/voice';
-  const hotlineParams = { CallSid: 'CA123' };
+  const hotlineParams = { CallSid: 'CA123', From: '+12025550123' };
   const hotlineSignatureData = Object.keys(hotlineParams).sort().reduce((result, key) => `${result}${key}${hotlineParams[key]}`, hotlineUrl);
   const hotlineSignature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(hotlineSignatureData).digest('base64');
   const hotlineResponse = await fetch(`${serverUrl(appServer)}/api/hotline/voice`, {
@@ -155,11 +155,11 @@ async function request(pathname, options) {
   const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
   assert.equal(introToken.url, 'https://example.com/shivti-intro.mp3');
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
-  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
+  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah!'));
   async function phoneStep(xml, digit, signatureOverride) {
     const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
     const parsed = new URL(action);
-    const params = { CallSid: 'CA123', ...(digit === undefined ? {} : { Digits: digit }) };
+    const params = { ...hotlineParams, ...(digit === undefined ? {} : { Digits: digit }) };
     const data = Object.keys(params).sort().reduce((value, key) => `${value}${key}${params[key]}`, action);
     const signature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(data).digest('base64');
     const response = await fetch(`${serverUrl(appServer)}${parsed.pathname}${parsed.search}`, {
@@ -176,8 +176,30 @@ async function request(pathname, options) {
     assert.equal(menu.status, 200);
     assert.match(menu.xml, /<Gather/);
   }
+  menu = await phoneStep(voiceBody, '6');
+  assert.match(menu.xml, /Now playing/);
+  const seek = await phoneStep(menu.xml, '3');
+  const seekUrl = new URL(seek.xml.match(/<Play>([^<]+)<\/Play>/)[1]);
+  const seekResponse = await fetch(`${serverUrl(appServer)}${seekUrl.pathname}`);
+  assert.match(seekResponse.headers.get('content-type'), /audio\/mpeg/);
+  await seekResponse.arrayBuffer();
+  const statusUrl = 'https://darchei-torah.onrender.com/api/hotline/status';
+  const completion = { ...hotlineParams, CallStatus: 'completed', Timestamp: new Date(Date.now() - 59_000).toUTCString(), CallDuration: '60' };
+  const completionData = Object.keys(completion).sort().reduce((result, key) => `${result}${key}${completion[key]}`, statusUrl);
+  const completionSignature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(completionData).digest('base64');
+  const completed = await fetch(`${serverUrl(appServer)}/api/hotline/status`, {
+    method: 'POST', headers: {
+      'Content-Type': 'application/x-www-form-urlencoded', 'X-SignalWire-Signature': completionSignature,
+    }, body: new URLSearchParams(completion),
+  });
+  assert.equal(completed.status, 204);
+  const diagnostics = await request('/api/admin/hotline-status', { headers });
+  assert.equal(diagnostics.body.completions, 1);
+  assert.equal(diagnostics.body.completionBookmarks, 1);
+  assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
+  assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 17);
+  assert.equal((await health.json()).version, 18);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 

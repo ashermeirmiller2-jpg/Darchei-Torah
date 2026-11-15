@@ -28,7 +28,7 @@ async function run() {
   const storage = new Map();
   const library = createCallerLibrary({
     read: async (key) => storage.get(key), write: async (key, value) => storage.set(key, value),
-    secret: () => secret, now: () => clock,
+    secret: () => secret, now: () => clock, audioStatus: (id) => playbackStatus.get(id),
   });
   const callerId = library.callerId('+12025550123');
   const otherCaller = library.callerId('+12025550124');
@@ -47,7 +47,7 @@ async function run() {
   const step = stepWith.bind(null, multilingual);
   const englishOnly = menu.voice('call-a', 'https://example.com/intro.mp3');
   assert.doesNotMatch(englishOnly, /language=|Para español/);
-  assert.match(englishOnly, /<Say voice="Polly\.Joey">Welcome to Shivti Torah/);
+  assert.match(englishOnly, /<Say voice="Polly\.Joey"><prosody pitch="\+6%">Welcome to Shivti Torah!/);
   for (const key of ['9', '#']) {
     const response = await stepWith(menu, englishOnly, key);
     assert.doesNotMatch(response, /language=/);
@@ -246,7 +246,9 @@ async function run() {
   assert.match(await step(favorites, '1', 'call-a', callerId), /Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
   assert.match(await step(favorites, '2', 'call-a', callerId), /Rabbi Cohen/);
   const restarted = await step(saving, '3', 'call-a', callerId);
-  clock = state(restarted).value.playedAt + 38_000;
+  const restarting = state(restarted).value;
+  playbackStatus.set(restarting.playbackId, { startedAt: restarting.playedAt + 5_000 });
+  clock = restarting.playedAt + 43_000;
   await library.finish(callerId, 'call-a');
   const freshCall = menu.voice('new-call', '', (await library.get(callerId)).resume);
   assert.match(freshCall, /Welcome to Shivti Torah.*Press 8 to continue listening/);
@@ -254,6 +256,21 @@ async function run() {
   assert.equal(state(quickResume).value.offsetSeconds, 38);
   const bookmark = await step(await step(freshCall, '7', 'new-call', callerId), '3', 'new-call', callerId);
   assert.equal(state(bookmark).value.offsetSeconds, 38);
+  const recentlyPlayed = await step(favorites, '4', 'call-a', callerId);
+  assert.match(recentlyPlayed, /Recently played/);
+  assert.deepEqual(state(recentlyPlayed).value.choices, ['recording-0']);
+  const remove = await step(favorites, '5', 'call-a', callerId);
+  for (const key of ['1', '2']) {
+    const list = await step(remove, key, 'call-a', callerId);
+    const confirmation = await step(list, '1', 'call-a', callerId);
+    assert.match(confirmation, /Press 1 to confirm/);
+    const cancelled = await step(confirmation, '*', 'call-a', callerId);
+    assert.equal(state(cancelled).value.choices.length, 1);
+    const removed = await step(confirmation, '1', 'call-a', callerId);
+    assert.match(removed, /Removed from favorites/);
+    assert.deepEqual(state(removed).value.choices, []);
+  }
+  assert.deepEqual((await library.get(callerId)).recent, ['recording-0']);
   const otherGreeting = menu.voice('different-call');
   assert.match(await step(await step(otherGreeting, '7', 'different-call', otherCaller), '3', 'different-call', otherCaller), /no saved listening position/);
   assert.ok([...storage.entries()].every(([key, bytes]) => !key.includes('12025550123') && !bytes.includes('recording-0')));
