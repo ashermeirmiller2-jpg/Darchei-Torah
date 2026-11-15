@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const {
   getDateAwareFeaturedRecordings,
   getHomepageFeaturedRecordings,
+  getHolidayShelves,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
   getWeeklyParshaSourceCategoryId,
@@ -66,8 +67,28 @@ async function run() {
       now,
       timeZone,
     ).length,
-    12,
+    15,
   );
+
+  const fiveDays = [
+    { id: 'today', title: 'Today’s shiur', recordingDate: '2026-11-15' },
+    { id: 'title-date', title: 'Nov 11 2026 Torah study', recordedAt: '2026-10-01T15:00:00Z' },
+    { id: 'too-old', title: 'Nov 10 2026 Torah study', recordingDate: '2026-11-15' },
+    { id: 'future', title: 'Nov 16 2026 Torah study' },
+    { id: 'untitled', title: '', recordingDate: '2026-11-15' },
+  ];
+  assert.deepEqual(getHomepageFeaturedRecordings(
+    fiveDays, [], new Date('2026-11-15T16:00:00Z'), timeZone,
+  ).map((recording) => recording.id), ['today', 'title-date']);
+
+  const holidayRecordings = ['Chanukah', 'Hanukah', 'Chanookah', 'Hanukkah', 'חֲנוּכָּה', 'Unrelated shiur']
+    .map((title, index) => ({ title, id: String(index) }));
+  const chanukah = (day) => getHolidayShelves(holidayRecordings, new Date(day + 'T16:00:00Z'), timeZone)
+    .find((shelf) => shelf.name === 'Chanukah');
+  assert.equal(chanukah('2026-11-18'), undefined);
+  assert.deepEqual(chanukah('2026-11-19').recordings.map((recording) => recording.id), ['0', '1', '2', '3', '4']);
+  assert.equal(chanukah('2026-12-12').recordings.length, 5);
+  assert.equal(chanukah('2026-12-13'), undefined);
 
   const shabbatDate = new Date('2026-10-15T16:00:00.000Z');
   assert.deepEqual(getThisWeekParsha(shabbatDate, timeZone, false), ['Noach']);

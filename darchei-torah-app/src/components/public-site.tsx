@@ -53,9 +53,9 @@ function triggerDownload(recordingUrl: string, title: string) {
 type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
-type Category = { id: string; name: string; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
+type Category = { id: string; name: string; imageUrl?: string | null; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type CarouselItem = { id: string; kind: string; title: string; altText?: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
-type HomePayload = { recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
+type HomePayload = { holidayShelves?: { name: string; recordings: Recording[] }[]; recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
@@ -516,15 +516,28 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
   return <View style={styles.section}><SectionTitle title="Recordings" /><View style={folderStyles.folderGrid}>{folders.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => onOpen(folder)} />)}</View></View>;
 }
 
-function HomeCategorySection({ category, recordings }: { category: Category; recordings: Recording[] }) {
-  const categoryRecordings = recordings.filter((recording) => recording.categoryPath?.some((entry) => entry.id === category.id) || recording.categoryId === category.id);
-  return <View style={styles.homeCategorySection}>
-    <View style={styles.sectionTitleRow}>
-      <Link href={`/categories/${category.id}` as never}><Text style={styles.categoryShelfTitle}>{category.name}</Text></Link>
-      <Link href={`/categories/${category.id}` as never}><Text style={styles.viewAll}>Open category →</Text></Link>
-    </View>
-    {categoryRecordings.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{categoryRecordings.slice(0, 12).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView> : <Text style={styles.stateText}>No recordings available yet.</Text>}
+function CategoryShelf({ categories }: { categories: Category[] }) {
+  if (!categories.length) return null;
+  return <View style={styles.section}>
+    <SectionTitle title="Categories" link="/categories" />
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
+      {categories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
+        <Pressable style={styles.rabbiCard}>
+          {category.imageUrl
+            ? <Image contentFit="cover" source={{ uri: apiUrl(category.imageUrl) }} style={styles.rabbiPhoto} />
+            : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{category.name.slice(0, 2).toUpperCase()}</Text></View>}
+          <Text numberOfLines={2} style={styles.rabbiName}>{category.name}</Text>
+          {category.description ? <Text numberOfLines={2} style={styles.rabbiDescription}>{category.description}</Text> : null}
+        </Pressable>
+      </Link>)}
+    </ScrollView>
   </View>;
+}
+
+function HolidayShelves({ shelves }: { shelves?: HomePayload['holidayShelves'] }) {
+  return <>{shelves?.map(({ name, recordings }) => recordings.length
+    ? <Shelf key={name} title={`Explore ${name}`} recordings={recordings} groupByRabbi />
+    : <View key={name} style={styles.section}><SectionTitle title={`Explore ${name}`} /><Text style={styles.stateText}>No matching shiurim yet.</Text></View>)}</>;
 }
 
 function PublicFolderView({ folderId }: { folderId: string }) {
@@ -540,6 +553,14 @@ const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText
 
 export function PublicBrowse() {
   const [query, setQuery] = useState('');
+  const [holidayShelves, setHolidayShelves] = useState<HomePayload['holidayShelves']>();
+  useEffect(() => {
+    let active = true;
+    fetchPublicJson<HomePayload>('/api/home?summary=1')
+      .then((home) => { if (active) setHolidayShelves(home.holidayShelves); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const { width } = useWindowDimensions();
   const destinations = [
     { title: 'Rabbis', href: '/rabbis', description: 'Learn from familiar voices and discover a new teacher.' },
@@ -554,6 +575,7 @@ export function PublicBrowse() {
       <Text style={styles.pageEyebrow}>THE SHIVTI LIBRARY</Text>
       <Text style={styles.pageTitle}>Find your next shiur</Text>
       <Text style={styles.pageDescription}>Browse shiurim by Rabbi, topic, or collection, and return to your saved favorites.</Text>
+      <HolidayShelves shelves={holidayShelves} />
       <View style={styles.browseGrid}>{destinations.map((item) => <Link key={item.href} href={item.href as never} asChild>
         <Pressable style={({ pressed }) => [styles.browseCard, pressed && styles.cardActionPressed]}>
           <Text style={styles.categoryName}>{item.title}</Text>
@@ -619,10 +641,10 @@ export function PublicHome() {
       </View>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
-      {/* MIDDLE: Rabbis, then Time Frame */}
+      <HolidayShelves shelves={payload?.holidayShelves} />
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <TimeFrameBuilder recordings={recordings} />
-      <View style={styles.section}><SectionTitle title="Explore Categories" link="/categories" /><Text style={styles.sessionHint}>Browse by category and subcategory</Text>{homeCategories.map((category) => <HomeCategorySection key={category.id} category={category} recordings={recordings} />)}</View>
+      <CategoryShelf categories={homeCategories} />
       <Shelf title="Continue Where You Left Off" recordings={continueListening} />
       <Shelf title="Trending" recordings={payload?.trending || []} />
     </>}
@@ -715,8 +737,6 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 }
 
 const styles = StyleSheet.create({
-  categoryShelfTitle: { color: design.colors.ink, fontSize: 19, fontWeight: '600', letterSpacing: -0.4 },
-  homeCategorySection: { borderTopColor: design.colors.border, borderTopWidth: 1, marginTop: 24, paddingTop: 24 },
   sectionTitleInverse: { color: design.colors.surface },
   featuredEyebrow: { color: design.colors.onNavy, fontSize: 9, fontWeight: '700', letterSpacing: 1.9, marginBottom: 10 },
   mastheadLogo: { height: 190, width: 190 },

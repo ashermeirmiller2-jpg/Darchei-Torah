@@ -287,10 +287,53 @@ function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new 
   });
 }
 
-function getHomepageFeaturedRecordings(recordings, adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
-  const selected = getDateAwareFeaturedRecordings(recordings, [], now, timeZone, false, 3)
-    .filter((recording) => hasDisplayableRecordingTitle(recording.title));
-  return selected.slice(0, 12);
+function getHomepageFeaturedRecordings(recordings, _adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
+  const today = dateOnlyToUtc(dateString(localDateParts(now, timeZone))).getTime();
+  const dated = new Map();
+  for (const recording of recordings) {
+    if (!hasDisplayableRecordingTitle(recording.title)) continue;
+    const time = titleDateParts(recording, now, timeZone)?.time
+      ?? dateOnlyToUtc(recordingEnglishDate(recording, timeZone))?.getTime();
+    if (time <= today && time >= today - 4 * 86_400_000) dated.set(recording.id, { recording, time });
+  }
+  return [...dated.values()].sort((a, b) => b.time - a.time).map(({ recording }) => recording);
+}
+
+// Match complete words or phrases so, for example, Purim does not match Yom Kippurim.
+const holidays = [
+  { name: 'Chanukah', events: /^Chanukah:/, terms: /(?:ch|h)an+[uo]+k+[aeh]+|חנוכה/ },
+  { name: 'Purim', events: /^(?:Purim|Shushan Purim)$/, terms: /p[uo]rim|פורים/ },
+  { name: 'Pesach', events: /^Pesach [IVX]+\b/, terms: /pes[ae]ch|paysach|passover|פסח/ },
+  { name: 'Shavuot', events: /^Shavuot [IVX]+$/, terms: /shavu(?:ot|os|oth)|shavu[oa]s|sh[ae]vu[oa]t|sh[ae]v[uo]is|שבועות/ },
+  { name: 'Rosh Hashanah', events: /^Rosh Hashana (?:\d+|II)$/, terms: /rosh ha?sh[ao]n[ao]h?|ראש השנה/ },
+  { name: 'Yom Kippur', events: /^Yom Kippur$/, terms: /yom kip+p[uo]r(?:im)?|יום כיפור|יום הכיפורים/ },
+  { name: 'Sukkot', events: /^Sukkot [IVX]+\b/, terms: /s[uo]k+k?[uo](?:t|s|th)|succot|succos|סוכות/ },
+  { name: 'Shemini Atzeret & Simchat Torah', events: /^(?:Shmini Atzeret|Simchat Torah)$/, terms: /sh[ei]?mini at[sz]er[ei](?:t|s)|simch(?:at|as) torah|שמיני עצרת|שמחת תורה/ },
+  { name: 'Tu Bishvat', events: /^Tu BiShvat$/, terms: /tu b[ie]sh[ev][av]+t|tu bishvat|tu bshvat|טו בשבט/ },
+  { name: 'Lag BaOmer', events: /^Lag BaOmer$/, terms: /lag ba?omer|לג בעומר/ },
+  { name: 'Tisha B’Av', events: /^Tish.a B.Av$/, terms: /tish[ae]h? b[ea]?av|tisha bav|תשעה באב/ },
+].map((holiday) => ({ ...holiday, match: new RegExp(`(?:^| )(?:${holiday.terms.source})(?= |$)`, 'u') }));
+
+function getHolidayShelves(recordings, now = new Date(), timeZone = defaultTimeZone, israel = false) {
+  const today = new hebcal.HDate(dateOnlyToUtc(dateString(localDateParts(now, timeZone))));
+  const day = today.abs();
+  const events = hebcal.HebrewCalendar.calendar({
+    start: new hebcal.HDate(day - 10), end: new hebcal.HDate(day + 26),
+    il: israel, noRoshChodesh: true, noModern: true,
+  });
+  const titles = recordings.map((recording) => ({
+    recording,
+    title: normalizeParshaText(recording.title || recording.name).replace(/\p{M}/gu, ''),
+  }));
+  return holidays.flatMap((holiday) => {
+    const dates = events.filter((event) => holiday.events.test(event.getDesc())).map((event) => event.getDate().abs());
+    if (!dates.length) return [];
+    // Candle one already falls on the opening evening of Chanukah.
+    const start = dates[0] - (holiday.name === 'Chanukah' ? 0 : 1);
+    if (day < start - 15 || day > dates.at(-1)) return [];
+    const matches = titles.filter(({ title }) => holiday.match.test(title)).map(({ recording }) => recording);
+    return [{ name: holiday.name, recordings: [...new Map(matches.map((recording) => [recording.id, recording])).values()], start }];
+  }).sort((a, b) => a.start - b.start).map(({ name, recordings: matches }) => ({ name, recordings: matches }));
 }
 
 function getRecordingsForThisWeekParsha(recordings, parshiot) {
@@ -311,6 +354,7 @@ function getWeeklyParshaSourceCategoryId(categories, settings = {}) {
 module.exports = {
   getDateAwareFeaturedRecordings,
   getHomepageFeaturedRecordings,
+  getHolidayShelves,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
   hasParshaTitleMatch,
