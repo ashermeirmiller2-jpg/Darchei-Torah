@@ -3,7 +3,8 @@ const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { Readable } = require('node:stream');
+const { PassThrough, Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const express = require('express');
 const multer = require('multer');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
@@ -77,7 +78,9 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart) {
   });
   const duration = Number(metadata.format?.duration);
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('Audio duration is unavailable');
-  const offset = Math.max(0, Math.min(Math.max(0, duration - 0.25), offsetSeconds));
+  // Keep a playable tail if a catalog duration overstates the underlying recording.
+  const offset = offsetSeconds >= duration - 1 ? Math.max(0, duration - 5) : offsetSeconds;
+  const markStarted = () => onStart({ offsetSeconds: offset, duration });
   if (res.destroyed) return;
 
   if (metadata.streams?.[0]?.codec_name === 'mp3' && /^audio\/(?:mpeg|mp3)(?:;|$)/i.test(entry.contentType)) {
@@ -88,7 +91,7 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart) {
     ], { timeout: 1000 }).catch(() => ({ stdout: '' }));
     const position = Number.parseInt(stdout, 10);
     if (Number.isSafeInteger(position) && position >= 0 && position < entry.size) {
-      return streamCachedAudio(entry, res, position, onStart);
+      return streamCachedAudio(entry, res, position, markStarted);
     }
   }
 
@@ -116,14 +119,16 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart) {
       transcoder.once('error', finish);
       transcoder.stdout.once('error', finish);
       transcoder.stdout.once('end', () => { if (!started) finish(new Error('No audio at this position')); });
-      transcoder.stdout.once('readable', () => {
-        if (!transcoder.stdout.readableLength || settled) return;
+      const first = new PassThrough();
+      first.once('data', () => {
+        if (settled) return;
         started = true;
         clearTimeout(timer);
         res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/mpeg' });
-        onStart();
-        transcoder.stdout.pipe(res);
+        onStart({ offsetSeconds: offset, duration });
       });
+      first.once('error', finish);
+      transcoder.stdout.pipe(first).pipe(res);
       transcoder.once('close', (code) => finish(code || !started ? new Error('Audio seek failed') : null));
       transcoder.stderr.resume();
     });
@@ -1246,10 +1251,34 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 18 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 19 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
+function hotlineCompatibleAudio(source) {
+  if (/^audio\/(?:mpeg|mp3|(?:x-)?wav|wave|(?:x-)?aiff|x-aifc|(?:x-)?gsm|ulaw)(?:;|$)/i.test(source.contentType)) return source;
+  const transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-map', '0:a:0', '-vn',
+    '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
+  ]);
+  const output = new PassThrough();
+  transcoder.stderr.resume();
+  transcoder.stdout.pipe(output, { end: false });
+  transcoder.once('error', (error) => output.destroy(error));
+  transcoder.stdout.once('error', (error) => output.destroy(error));
+  transcoder.once('close', (code) => {
+    if (code === 0) output.end();
+    else output.destroy(new Error('Hotline audio conversion failed'));
+  });
+  pipeline(source.stream, transcoder.stdin).catch((error) => {
+    if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_PREMATURE_CLOSE') output.destroy(error);
+  });
+  output.once('close', () => {
+    if (!output.readableEnded) transcoder.kill();
+  });
+  return { stream: output, contentType: 'audio/mpeg', size: null };
+}
+
 async function openHotlineAudioSource(token, signal) {
   if (token.kind === 'external') {
     const url = new URL(token.url);
@@ -1263,7 +1292,11 @@ async function openHotlineAudioSource(token, signal) {
       await response.body?.cancel().catch(() => {});
       throw new Error('Audio source unavailable');
     }
-    return { stream: Readable.fromWeb(response.body), contentType: response.headers.get('content-type') || 'audio/mpeg', size: Number(response.headers.get('content-length')) || null };
+    return hotlineCompatibleAudio({
+      stream: Readable.fromWeb(response.body),
+      contentType: response.headers.get('content-type') || 'application/octet-stream',
+      size: Number(response.headers.get('content-length')) || null,
+    });
   }
   if (token.kind !== 'drive' || !validId(token.id)) throw new Error('Invalid audio source');
   const drive = await getDrive();
@@ -1271,7 +1304,10 @@ async function openHotlineAudioSource(token, signal) {
   const contentType = audioContentType(metadata);
   if (!contentType) throw new Error('Audio is unavailable');
   const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', timeout: 15000, signal });
-  return { stream: response.data, contentType, size: Number(metadata.size) || null };
+  const extension = fileExtension(metadata.name);
+  const sourceType = ['aac', 'm4a', 'm4b'].includes(extension)
+    ? audioMimeTypesByExtension.get(extension) || 'audio/mp4' : contentType;
+  return hotlineCompatibleAudio({ stream: response.data, contentType: sourceType, size: Number(metadata.size) || null });
 }
 function hotlineAudioUnavailable(res) {
   if (res.headersSent) { if (!res.writableEnded) res.end(); return; }
@@ -1284,9 +1320,9 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
   const started = performance.now();
   const offset = Math.max(0, Number(token.offsetSeconds) || 0);
   const stage = token.playbackId ? offset ? 'seekFirstByte' : 'playFirstByte' : 'otherAudioFirstByte';
-  const onStart = () => {
+  const onStart = (audio = {}) => {
     recordHotlineTiming(stage, started, 1000);
-    updateHotlinePlayback(token.playbackId, { startedAt: Date.now(), failed: false });
+    updateHotlinePlayback(token.playbackId, { ...audio, startedAt: Date.now(), failed: false });
   };
   const unavailable = () => {
     if (res.destroyed) return;

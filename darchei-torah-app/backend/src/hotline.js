@@ -47,8 +47,11 @@ function say(text, options = {}) {
       .replace(/\bFeldst(?:ei|ie)n\b/gi, 'Feldsteen')
       .replace(/\b(?:(?:Rabbi|Reb)\s+)?Sruly\s+Bornstein\b/gi, 'Reb Srooly Bornsteen')
     : textToSpeak;
+  const escapedText = xmlEscape(spokenText);
+  const speech = isEnglish ? escapedText.replace(/\bRabbi Y Feldsteen\b/g,
+    '<phoneme alphabet="ipa" ph="ˈræbaɪ waɪ ˈfɛldstiːn">Rabbi Y Feldsteen</phoneme>') : escapedText;
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
-  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${xmlEscape(spokenText)}</prosody>` : xmlEscape(spokenText)}</Say>`;
+  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${speech}</prosody>` : speech}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {
@@ -114,12 +117,21 @@ const shortDate = new Intl.DateTimeFormat('en-US', {
 const dateTitlePrefix = /^(?:(?:sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)[.,]?\s+)?(20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/](?:20\d{2}|\d{2})|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},?\s+(?:20\d{2}|\d{2}))\b/i;
 
 function spokenRecordingTitle(recording, locale) {
+  const isRabbiOnly = (value) => {
+    const name = String(recording?.rabbiName || recording?.rabbi || '').trim();
+    const comparable = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').replace(/^rabbi|^reb/, '').replace(/feldst(?:ei|ie|ee)n$/, 'feldsteen');
+    return name && comparable(value) === comparable(name);
+  };
   let title = String(recording?.title || '').trim();
+  if (!title || isRabbiOnly(title)) {
+    const filename = String(recording?.name || '').trim().replace(/\.(?:aac|m4a|m4b|mp3|mp4|wav|ogg|opus|flac|wma|webm)$/i, '');
+    title = filename && !isRabbiOnly(filename) ? filename : '';
+  }
   const dateLabel = String(recording?.recordedDateLabel || '').trim();
   if (dateLabel && title.endsWith(` — ${dateLabel}`)) title = title.slice(0, -dateLabel.length - 3).trim();
   const datePrefix = dateTitlePrefix.exec(title)?.[1];
   const titleDate = datePrefix && titleDateParts({ title: datePrefix }, new Date(), 'UTC')?.date;
-  if (title && !titleDate) return title;
+  if (title && !titleDate && !isRabbiOnly(title)) return title;
   for (const value of [titleDate, recording?.recordingDate, recording?.englishDate, recording?.date, recording?.recordedAt]) {
     const day = String(value || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
@@ -129,13 +141,13 @@ function spokenRecordingTitle(recording, locale) {
       ? shortDate.formatToParts(parsed).filter((part) => part.type !== 'literal').map((part) => part.value).join(' ')
       : spokenDate(day, locale);
   }
-  return title;
+  return '';
 }
 
 function spokenRecordingLabel(recording, locale = 'en-US') {
   const rabbi = String(recording?.rabbiName || '').trim() || recording?.rabbi;
   const category = String(recording?.category || '').trim() || recording?.categoryPath?.at(-1)?.name;
-  return [rabbi, spokenRecordingTitle(recording, locale), category]
+  return [rabbi, spokenRecordingTitle(recording, locale) || (rabbi ? 'Untitled shiur' : ''), category]
     .map((value) => String(value || '').trim()).filter(Boolean).join('. ');
 }
 

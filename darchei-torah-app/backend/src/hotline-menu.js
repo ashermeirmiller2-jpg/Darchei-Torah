@@ -102,9 +102,9 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     const status = audioStatus(state.playbackId);
     const startedAt = Math.max(state.playedAt || 0, status?.startedAt || 0);
     const elapsed = state.paused || !startedAt || status?.failed ? 0 : Math.max(0, (at - startedAt) / 1000);
-    const duration = Number(recording?.durationSeconds);
+    const duration = Number(status?.duration || recording?.durationSeconds);
     const limit = duration > 0 ? Math.max(0, duration - 1) : 24 * 60 * 60;
-    return Math.max(0, Math.min(limit, Math.floor((Number(state.offsetSeconds) || 0) + elapsed)));
+    return Math.max(0, Math.min(limit, Math.floor((Number(status?.offsetSeconds ?? state.offsetSeconds) || 0) + elapsed)));
   }
 
   function snapshot(state, recording, at) {
@@ -131,7 +131,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
 
   function playbackEnd(callId, state, failed) {
     return listen({ ...state, mode: 'playback-end', paused: true }, callId, say(failed
-      ? t("This shiur could not load. Press 2 to retry, 5 to skip to the next shiur, or star to go back.", "No se pudo cargar esta clase. Oprima 2 para reintentar, 5 para saltar a la siguiente clase o asterisco para volver.", "השיעור לא נטען. הקישו 2 לניסיון נוסף, 5 לשיעור הבא, או כוכבית לחזרה.")
+      ? t("This shiur could not load. Press 2 to retry, pound to start over, 5 for the next shiur, or star to go back.", "No se pudo cargar esta clase. Oprima 2 para reintentar, 5 para saltar a la siguiente clase o asterisco para volver.", "השיעור לא נטען. הקישו 2 לניסיון נוסף, 5 לשיעור הבא, או כוכבית לחזרה.")
       : t("Playback finished. Press pound to replay, 5 for the next shiur, or star to go back.", "La reproducción terminó. Oprima numeral para repetir, 5 para la siguiente clase o asterisco para volver.", "השיעור הסתיים. הקישו סולמית להשמעה מחדש, 5 לשיעור הבא, או כוכבית לחזרה.")));
   }
 
@@ -387,7 +387,11 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         const resume = snapshot(state, recording, receivedAt);
         const offsetSeconds = resume.offsetSeconds;
         const ended = state.mode === 'playback-end';
-        const failed = ended ? state.failed : Boolean(audioStatus(state.playbackId)?.failed);
+        const status = audioStatus(state.playbackId);
+        const duration = Number(status?.duration || recording?.durationSeconds);
+        const earlyEnd = !digit && !state.paused && state.playbackId && (!status?.startedAt
+          || (duration > 0 && offsetSeconds + 5 < duration));
+        const failed = ended ? state.failed : Boolean(status?.failed || earlyEnd);
         if (!recording) return main({}, callId, t("This recording is no longer available.", "Esta grabación ya no está disponible.", "ההקלטה אינה זמינה עוד."));
         if (!digit && !state.paused) {
           library?.stop(callerId, callId, failed ? resume : null);

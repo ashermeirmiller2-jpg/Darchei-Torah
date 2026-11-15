@@ -118,8 +118,9 @@ function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus 
     const status = audioStatus(state.playbackId);
     const startedAt = Math.max(state.playedAt || 0, status?.startedAt || 0);
     const elapsed = state.paused || status?.failed || !startedAt ? 0 : Math.max(0, completedAt - startedAt) / 1000;
-    const offsetSeconds = Math.floor(state.offsetSeconds + elapsed);
-    return bookmark(id, duration && offsetSeconds >= duration ? null : { recordingId: state.recordingId, offsetSeconds }, completedAt).then((saved) => {
+    const offsetSeconds = Math.floor((status?.offsetSeconds ?? state.offsetSeconds) + elapsed);
+    const actualDuration = status?.duration || duration;
+    return bookmark(id, actualDuration && offsetSeconds >= actualDuration ? null : { recordingId: state.recordingId, offsetSeconds }, completedAt).then((saved) => {
       if (activeCalls.get(callId) === active) activeCalls.delete(callId);
       return saved;
     });

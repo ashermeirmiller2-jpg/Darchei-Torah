@@ -95,7 +95,7 @@ function run() {
   assert.match(categorySelectionPrompt(catalog.categories), /Choose a category/);
   assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oo-rim\. Please choose a shee-oor\./);
   assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), 'No metadata title');
-  assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), '');
+  assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), 'Recording filename');
   const selection = selectionPrompt(catalog.featured, 'Featured shiurim.');
   assert.match(selection, /Rabbi Cohen\. Nov 7 2026\. Emunah/);
   const dateRecording = { ...recordings[0], title: 'Sunday Nov 8 2026 Weekly shiur - Rabbi Cohen' };
@@ -124,7 +124,7 @@ function run() {
   assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="Polly\.Joey">/g) || []).length);
   assert.match(say('Test'), /^<Say voice="Polly\.Joey">Test<\/Say>$/);
   assert.match(say('Rabbi E. Feldstein, Rabbi Y Feldstein, and Reb Sruly Bornstein'),
-    />Rabbi Y Feldsteen, Rabbi Y Feldsteen, and Reb Srooly Bornsteen</);
+    />Rabbi Y Feldsteen<\/phoneme>, .*?>Rabbi Y Feldsteen<\/phoneme>, and Reb Srooly Bornsteen</);
   assert.doesNotMatch(playback, /drive credentials|private key/i);
   assert.equal(decodeToken(audioTokenFor(recordings[0], secret, 30), secret).offsetSeconds, 30);
 

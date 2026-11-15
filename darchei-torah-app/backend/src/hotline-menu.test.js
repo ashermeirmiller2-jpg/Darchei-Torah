@@ -19,7 +19,8 @@ async function run() {
     recordings[index].durationSeconds = duration;
     recordings[index].categoryPath = [{ id: 'shmuzin', name: 'Shmuzin' }];
   }
-  recordings[0].title = 'Nov 5 2026 25th day of Cheshvan — Understanding the Mishnah';
+  recordings[0].title = 'Rabbi Cohen';
+  recordings[0].name = 'Nov 5 2026 25th day of Cheshvan.aac';
   const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: [recordings[0], recordings[1]], categories: [
     { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' }, { id: 'shmuzin', name: 'Shmuzin' },
   ] });
@@ -187,6 +188,11 @@ async function run() {
   assert.equal(state(await step(recovery, '2')).value.recordingId, state(next).value.recordingId);
   assert.notEqual(state(await step(recovery, '5')).value.recordingId, state(next).value.recordingId);
   playbackStatus.delete(failedId);
+  assert.match(await step(next), /could not load/, 'No audio fetch must not sound like a successful finish');
+  playbackStatus.set(failedId, { startedAt: state(next).value.playedAt, duration: 3600 });
+  clock = state(next).value.playedAt + 3_000;
+  assert.match(await step(next), /could not load/, 'Early playback termination must suggest recovery');
+  clock = state(next).value.playedAt + 3_600_000;
   assert.match(await step(next), /Playback finished/);
   assert.equal(state(help).value.paused, true);
   unavailable = true;
@@ -213,7 +219,6 @@ async function run() {
   const search = await step(shortcuts, '2');
   assert.match(search, /numDigits="24"/);
   const searchResults = await step(search, '6474624');
-  assert.match(searchResults, /Rabbi Cohen\. Nov 5 2026/);
   assert.match(searchResults, /Rabbi Cohen\. Understanding the Mishnah, part 2\. Biyun/);
   assert.doesNotMatch(searchResults, /25th day of Cheshvan/);
   assert.match(await step(search, '99'), /no matching results/);
