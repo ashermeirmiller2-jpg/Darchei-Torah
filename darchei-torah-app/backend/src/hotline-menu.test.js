@@ -8,6 +8,8 @@ async function run() {
   let clock = Date.now();
   let unavailable = false;
   let requests = 0;
+  let catalogDelay = 0;
+  const playbackStatus = new Map();
   const recordings = Array.from({ length: 1000 }, (_, index) => ({
     id: `recording-${index}`, streamUrl: '/audio', title: `Understanding the Mishnah, part ${index + 1}`,
     rabbiId: 'rabbi', rabbiName: 'Rabbi Cohen', categoryId: index % 2 ? 'biyun' : 'bekiyus',
@@ -29,7 +31,7 @@ async function run() {
   });
   const callerId = library.callerId('+12025550123');
   const otherCaller = library.callerId('+12025550124');
-  const options = { library, getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock };
+  const options = { library, audioStatus: (id) => playbackStatus.get(id), getCatalog: async () => { requests += 1; clock += catalogDelay; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock };
   const menu = createHotlineMenu(options);
   const multilingual = createHotlineMenu({ ...options, offerLanguages: true });
   function state(xml) {
@@ -142,8 +144,17 @@ async function run() {
   let playingState = state(playing).value;
   assert.match(playing, /Now playing: Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
   assert.match(playing, /<Play>/);
-  clock = playingState.playedAt + 60_000;
+  playbackStatus.set(playingState.playbackId, { startedAt: playingState.playedAt + 5_000 });
+  clock = playingState.playedAt + 65_000;
+  catalogDelay = 10_000;
+  const skipped = await step(playing, '3');
+  assert.equal(state(skipped).value.offsetSeconds, 90, 'A jump uses the keypress time and accounts for audio startup');
+  assert.doesNotMatch(skipped, /<Say/);
+  const skippedAgain = await step(skipped, '3');
+  assert.equal(state(skippedAgain).value.offsetSeconds, 120);
+  clock = playingState.playedAt + 65_000;
   playing = await step(playing, '1');
+  catalogDelay = 0;
   assert.equal(state(playing).value.offsetSeconds, 30, 'Rewind follows elapsed playback time');
   clock = state(playing).value.playedAt + 20_000;
   const paused = await step(playing, '2');
@@ -157,10 +168,21 @@ async function run() {
   const next = await step(replayed, '5');
   assert.equal(state(next).value.recordingId, 'recording-2');
   const help = await step(next, '8');
-  assert.match(help, /2 to pause or resume/);
+  assert.match(help, /2 to resume/);
+  assert.doesNotMatch(help, /5 minutes/);
+  assert.match(await step(help, '*'), /5 minutes/);
+  const failedId = state(next).value.playbackId;
+  playbackStatus.set(failedId, { failed: true });
+  const recovery = await step(next);
+  assert.match(recovery, /could not load.*Press 2 to retry/);
+  assert.equal(state(await step(recovery, '2')).value.recordingId, state(next).value.recordingId);
+  assert.notEqual(state(await step(recovery, '5')).value.recordingId, state(next).value.recordingId);
+  playbackStatus.delete(failedId);
+  assert.match(await step(next), /Playback finished/);
   assert.equal(state(help).value.paused, true);
   unavailable = true;
   const returningHome = await step(next, '0');
+  assert.match(returningHome, /Press 8 to continue listening/);
   assert.match(returningHome, /Press 7 for My Account/);
   const pending = await step(home, '4');
   assert.equal(state(pending).value.mode, 'loading');
@@ -190,7 +212,10 @@ async function run() {
   const rabbiSearch = await step(browse, '1');
   assert.match(rabbiSearch, /numDigits="3"/);
   assert.match(await step(rabbiSearch, '264'), /Press 1 for Rabbi Cohen/);
-  assert.match(await step(rabbiSearch, '722'), /no matching results/);
+  const noRabbi = await step(rabbiSearch, '722');
+  assert.match(noRabbi, /no matching results/i);
+  assert.equal(state(noRabbi).value.mode, 'rabbi-search');
+  assert.match(await step(noRabbi, '264'), /Press 1 for Rabbi Cohen/);
   const dates = await step(browse, '2');
   assert.match(dates, /finishOnKey="#"/);
   const dateResults = await step(dates, '11526');
@@ -213,10 +238,14 @@ async function run() {
   const restarted = await step(saving, '3', 'call-a', callerId);
   clock = state(restarted).value.playedAt + 38_000;
   await library.finish(callerId, 'call-a');
-  const freshCall = menu.voice('new-call');
+  const freshCall = menu.voice('new-call', '', (await library.get(callerId)).resume);
+  assert.match(freshCall, /Welcome to Shivti Torah.*Press 8 to continue listening/);
+  const quickResume = await stepWith(menu, freshCall, '8', 'new-call', callerId);
+  assert.equal(state(quickResume).value.offsetSeconds, 38);
   const bookmark = await step(await step(freshCall, '7', 'new-call', callerId), '3', 'new-call', callerId);
   assert.equal(state(bookmark).value.offsetSeconds, 38);
-  assert.match(await step(await step(freshCall, '7', 'new-call', otherCaller), '3', 'new-call', otherCaller), /no saved listening position/);
+  const otherGreeting = menu.voice('different-call');
+  assert.match(await step(await step(otherGreeting, '7', 'different-call', otherCaller), '3', 'different-call', otherCaller), /no saved listening position/);
   assert.ok([...storage.entries()].every(([key, bytes]) => !key.includes('12025550123') && !bytes.includes('recording-0')));
   console.log('Hotline continuous lists, titles, long calls, pause/resume, seeking, isolation, and loading recovery passed');
 }

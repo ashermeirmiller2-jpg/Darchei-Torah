@@ -177,7 +177,7 @@ async function request(pathname, options) {
     assert.match(menu.xml, /<Gather/);
   }
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 15);
+  assert.equal((await health.json()).version, 16);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -202,7 +202,12 @@ async function request(pathname, options) {
   const offsetAudioResponse = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${encodeURIComponent(offsetToken)}`);
   assert.equal(offsetAudioResponse.status, 200);
   assert.match(offsetAudioResponse.headers.get('content-type') || '', /^audio\/mpeg/);
-  assert.ok((await offsetAudioResponse.arrayBuffer()).byteLength > 0);
+  const offsetAudio = Buffer.from(await offsetAudioResponse.arrayBuffer());
+  assert.ok(offsetAudio.length > 0);
+  assert.equal(offsetAudio.length, Number(offsetAudioResponse.headers.get('content-length')));
+  const originalAudio = await fs.readFile(path.join(__dirname, '../public/shivti-intro.mp3'));
+  assert.ok(offsetAudio.length < originalAudio.length);
+  assert.deepEqual(offsetAudio, originalAudio.subarray(-offsetAudio.length));
 
   const concurrentToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 2);
   const concurrentAudio = await Promise.all(Array.from({ length: 3 }, async () => {
@@ -211,7 +216,7 @@ async function request(pathname, options) {
     assert.ok((await response.arrayBuffer()).byteLength > 0);
     return response.headers.get('content-type');
   }));
-  assert.ok(concurrentAudio.some((type) => /audio\/wav/.test(type)), 'Busy seeking should recover with audio, not crash the service');
+  assert.ok(concurrentAudio.every((type) => /audio\/mpeg/.test(type)), 'Cached MP3 seeks avoid the transcoder concurrency limit');
 
   const beyondEndToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 999999);
   const beyondEnd = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${beyondEndToken}`);

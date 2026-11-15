@@ -24,7 +24,7 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     return crypto.createHash('sha256').update(JSON.stringify([token.kind, token.id || token.url])).digest('hex');
   }
 
-  async function open(token, openSource, response = null) {
+  async function open(token, openSource, response = null, onStart = () => {}) {
     await evict();
     const key = keyFor(token);
     if (entries.has(key)) return entries.get(key);
@@ -60,14 +60,17 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
         // Oversized audio is streamed without keeping an unbounded temporary copy.
         if (Number(source.size) > maxFileBytes) {
           if (!response) { source.stream.destroy(); throw new Error('Audio is too large to cache'); }
+          if (response.destroyed) { source.stream.destroy(); return { streamed: true }; }
           response.type(source.contentType);
           source.stream.on('error', () => { if (!response.writableEnded) response.end(); });
+          onStart();
           source.stream.pipe(response);
           return { streamed: true };
         }
-        if (response) {
+        if (response && !response.destroyed) {
           response.type(source.contentType);
           // SignalWire starts receiving bytes while the temporary seek copy is written.
+          onStart();
           source.stream.pipe(response);
           live = true;
         }

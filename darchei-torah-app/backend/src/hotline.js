@@ -259,13 +259,13 @@ function playbackOffset(currentOffset, delta, durationSeconds) {
   return Math.max(0, Math.min(duration, current + Number(delta)));
 }
 
-function audioTokenFor(recording, secret, offsetSeconds = 0) {
+function audioTokenFor(recording, secret, offsetSeconds = 0, playbackId) {
   const offset = Number(offsetSeconds);
   const offsetPayload = Number.isFinite(offset) && offset > 0 ? { offsetSeconds: offset } : {};
   if (recording.source === 'torahanytime' && /^https?:\/\//i.test(String(recording.streamUrl))) {
-    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload }, secret, Date.now(), 6 * 60 * 60);
+    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload, playbackId }, secret, Date.now(), 6 * 60 * 60);
   }
-  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload }, secret, Date.now(), 6 * 60 * 60);
+  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload, playbackId }, secret, Date.now(), 6 * 60 * 60);
 }
 
 module.exports = {
