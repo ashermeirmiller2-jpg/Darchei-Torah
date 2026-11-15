@@ -177,7 +177,7 @@ async function request(pathname, options) {
     assert.match(menu.xml, /<Gather/);
   }
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 14);
+  assert.equal((await health.json()).version, 15);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 

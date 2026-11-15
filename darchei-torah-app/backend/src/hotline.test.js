@@ -85,7 +85,7 @@ function run() {
   assert.match(menu, /Press 3 to browse by Category/);
   assert.match(menu, /Press 4 for this week&apos;s Parsha/);
   assert.doesNotMatch(menu, /Press 5|Rabbi Pfeifer/);
-  assert.match(menu, /<Say voice="man">Welcome to Shivti Torah\.<\/Say>/);
+  assert.match(menu, /<Say voice="Polly\.Joey">Welcome to Shivti Torah\.<\/Say>/);
   const menuWithoutIntro = menuPrompt('https://example.com/gather');
   assert.doesNotMatch(menuWithoutIntro, /<Play>/);
   assert.doesNotMatch(menuPrompt('https://example.com/gather', 'http://example.com/intro.mp3'), /<Play>/);
@@ -104,15 +104,17 @@ function run() {
   assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), '');
   const playbackAction = 'https://example.com/api/hotline/gather?state=playback-token';
   const playback = playbackPrompt(playbackAction, dateRecording, 'https://example.com/audio');
-  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST" actionOnEmptyResult="true" finishOnKey=""><Say voice="man">Now playing: Rabbi Cohen\. Nov 8 2026\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
+  assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST" actionOnEmptyResult="true" finishOnKey=""><Say voice="Polly\.Joey">Now playing: Rabbi Cohen\. Nov 8 2026\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);
   assert.ok(playback.indexOf('<Play>') > playback.indexOf('<Gather'));
   assert.ok(playback.indexOf('</Play>') < playback.indexOf('</Gather>'));
   assert.match(playback, /Now playing/);
   assert.match(playback, /Press 1 to go back 30 seconds/);
   assert.match(playback, /Press 9 to go forward 5 minutes/);
   assert.doesNotMatch(playback, /Press 2|Press 5 to|Press 4 to return to the menu/);
-  assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="man">/g) || []).length);
-  assert.match(say('Test'), /^<Say voice="man">Test<\/Say>$/);
+  assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="Polly\.Joey">/g) || []).length);
+  assert.match(say('Test'), /^<Say voice="Polly\.Joey">Test<\/Say>$/);
+  assert.match(say('Rabbi E. Feldstein, Rabbi Y Feldstein, and Reb Sruly Bornstein'),
+    />Rabbi Y Feldsteen, Rabbi Y Feldsteen, and Reb Srooly Bornsteen</);
   assert.doesNotMatch(playback, /drive credentials|private key/i);
   assert.equal(decodeToken(audioTokenFor(recordings[0], secret, 30), secret).offsetSeconds, 30);
 

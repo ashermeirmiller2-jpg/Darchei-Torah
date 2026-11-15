@@ -16,16 +16,18 @@ function pageItems(items, requestedPage = 0) {
 }
 
 function createHotlineMenu(options) {
-  const english = createLanguageMenu(options, 'en');
-  const spanish = createLanguageMenu(options, 'es');
-  const hebrew = createLanguageMenu(options, 'he');
+  const offerLanguages = options.offerLanguages ?? (process.env.HOTLINE_LANGUAGE_OPTIONS_ENABLED === 'true');
+  const menuOptions = { ...options, offerLanguages };
+  const english = createLanguageMenu(menuOptions, 'en');
+  const spanish = offerLanguages ? createLanguageMenu(menuOptions, 'es') : null;
+  const hebrew = offerLanguages ? createLanguageMenu(menuOptions, 'he') : null;
   function respond(input = {}) {
     const { token = '', callId = '', digit = '' } = input;
     const decoded = token.length < 4096
       ? decodeToken(token, options.secret(), (options.now || Date.now)()) : null;
     const state = decoded?.v === 2 && decoded.callId === callId ? decoded : null;
-    const menu = state?.language === 'he' ? hebrew : state?.language === 'es' ? spanish : english;
-    if (state?.mode === 'main') {
+    const menu = (state?.language === 'he' ? hebrew : state?.language === 'es' ? spanish : null) || english;
+    if (offerLanguages && state?.mode === 'main') {
       const key = String(digit).trim();
       if (key === '#') return (menu === hebrew ? english : hebrew).main(state, callId);
       if (key === '9') return (menu === spanish ? english : spanish).main(state, callId);
@@ -35,7 +37,7 @@ function createHotlineMenu(options) {
   return { voice: english.voice, respond };
 }
 
-function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, now = Date.now, log = () => {} }, language) {
+function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, offerLanguages, now = Date.now, log = () => {} }, language) {
   const isSpanish = language === 'es';
   const isHebrew = language === 'he';
   const t = (english, spanish, hebrew) => isHebrew ? hebrew : isSpanish ? spanish : english;
@@ -68,8 +70,8 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     prefix && say(prefix),
     intro,
     say(t("Welcome to Shivti Torah.", "Bienvenido a Shivti Torah.", "ברוכים הבאים לקו שבתי תורה.")),
-    speak(isHebrew ? 'לאנגלית, הקישו סולמית.' : 'לִלְשׁוֹן הַקּוֹדֶשׁ, הַקִּישׁוּ סוּלָמִית.', hebrewVoice),
-    isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice),
+    offerLanguages && speak(isHebrew ? 'לאנגלית, הקישו סולמית.' : 'לִלְשׁוֹן הַקּוֹדֶשׁ, הַקִּישׁוּ סוּלָמִית.', hebrewVoice),
+    offerLanguages && (isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice)),
     say(mainChoices),
   ].filter(Boolean).join(''));
 

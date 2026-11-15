@@ -29,7 +29,9 @@ async function run() {
   });
   const callerId = library.callerId('+12025550123');
   const otherCaller = library.callerId('+12025550124');
-  const menu = createHotlineMenu({ library, getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock });
+  const options = { library, getCatalog: async () => { requests += 1; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock };
+  const menu = createHotlineMenu(options);
+  const multilingual = createHotlineMenu({ ...options, offerLanguages: true });
   function state(xml) {
     assert.match(xml, /actionOnEmptyResult="true" finishOnKey="#?"/);
     assert.doesNotMatch(xml, /<Hangup|Goodbye|Page [0-9]+ of|previous page|next page/i);
@@ -38,8 +40,17 @@ async function run() {
     const token = new URL(action).searchParams.get('state');
     return { token, value: decodeToken(token, secret, clock) };
   }
-  const step = (xml, digit = '', callId = 'call-a', caller = null) => menu.respond({ digit, token: state(xml).token, callId, callerId: caller });
-  const initial = menu.voice('call-a', 'https://example.com/intro.mp3');
+  const stepWith = (engine, xml, digit = '', callId = 'call-a', caller = null) => engine.respond({ digit, token: state(xml).token, callId, callerId: caller });
+  const step = stepWith.bind(null, multilingual);
+  const englishOnly = menu.voice('call-a', 'https://example.com/intro.mp3');
+  assert.doesNotMatch(englishOnly, /language=|Para español/);
+  assert.match(englishOnly, /<Say voice="Polly\.Joey">Welcome to Shivti Torah/);
+  for (const key of ['9', '#']) {
+    const response = await stepWith(menu, englishOnly, key);
+    assert.doesNotMatch(response, /language=/);
+    assert.equal(state(response).value.language, 'en');
+  }
+  const initial = multilingual.voice('call-a', 'https://example.com/intro.mp3');
   assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
   assert.ok(initial.indexOf('<Gather') < initial.indexOf('<Play>'), 'Keypad input works during the intro');
   assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shivti Torah'), 'Intro plays before the welcome');
@@ -81,7 +92,7 @@ async function run() {
   assert.match(await step(await step(spanish, '0'), '1'), /Ayuda de Shivti Torah/);
   assert.match(await step(spanish, '2', 'other-call'), /Welcome to Shivti Torah/);
   requests = 0;
-  const home = await step(initial);
+  const home = await stepWith(menu, englishOnly);
   assert.doesNotMatch(home, /<Play>/);
   assert.equal(requests, 0, 'Main menu does not wait for the catalog');
   const shortcuts = await step(home, '0');

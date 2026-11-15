@@ -36,12 +36,15 @@ function twiml(parts) {
 }
 
 function say(text, options = {}) {
-  const voice = xmlEscape(options.voice || 'man');
+  const voice = xmlEscape(options.voice || 'Polly.Joey');
   const textToSpeak = String(text || '');
   const isEnglish = !options.language || /^en(?:-|$)/i.test(options.language);
   const spokenText = isEnglish
     ? textToSpeak.replace(/\b(?:shiurim|shuirim)\b/gi, 'shee-oo-rim')
       .replace(/\b(?:shiur|shuir)\b/gi, 'shee-oor')
+      .replace(/\bRabbi\s+[EY]\.?\s+Feldst(?:ei|ie|ee)n\b/gi, 'Rabbi Y Feldsteen')
+      .replace(/\bFeldst(?:ei|ie)n\b/gi, 'Feldsteen')
+      .replace(/\b(?:(?:Rabbi|Reb)\s+)?Sruly\s+Bornstein\b/gi, 'Reb Srooly Bornsteen')
     : textToSpeak;
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
   return `<Say voice="${voice}"${language}>${xmlEscape(spokenText)}</Say>`;
