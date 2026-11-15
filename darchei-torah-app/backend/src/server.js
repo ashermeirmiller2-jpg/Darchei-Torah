@@ -1278,6 +1278,19 @@ app.get('/api/home/calendar', async (_req, res) => {
   }
 });
 app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false && !category.parentId).sort(compareCategories).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+app.get('/api/categories/:id/image', async (req, res) => {
+  try {
+    const content = await readContent();
+    const category = findEntity(content.categories, req.params.id);
+    if (!category?.imageFile) return res.status(404).end();
+    const bytes = await readStoredFile(category.imageFile);
+    if (!bytes) return res.status(404).end();
+    return res.type(path.extname(category.imageFile)).set('Cache-Control', 'public, max-age=300').send(bytes);
+  } catch (error) {
+    console.error('category cover load failed', error.code || error.message);
+    return res.status(500).end();
+  }
+});
 app.get('/api/categories/:id', async (req, res) => { try { const [content, covers, files] = await Promise.all([readContent(), readMapping(), listRecordings()]); const category = content.categories.find((item) => item.id === req.params.id && item.enabled !== false); if (!category) return res.status(404).json({ error: 'Category not found' }); const home = buildHome(content, files, covers); const descendantIds = getDescendantCategoryIds(content.categories, category.id); const subcategories = content.categories.filter((item) => item.enabled !== false && item.parentId === category.id).sort(compareCategories).map(publicCategory); const recordings = home.recordings.filter((recording) => descendantIds.has(recording.categoryId)); res.json({ category: publicCategory(category), subcategories, recordings }); } catch (error) { console.error('category load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load category' }); } });
 app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
   if (req.query.parentId && !validId(String(req.query.parentId))) return res.status(400).json({ error: 'Invalid folder ID' });
@@ -1481,6 +1494,38 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => {
   } catch (error) {
     const status = error.code === 'invalid_category' ? 400 : 500;
     res.status(status).json({ error: status === 400 ? error.message : 'Unable to create category' });
+  }
+});
+app.post('/api/admin/categories/:id/image', requireAdmin, upload.single('image'), async (req, res) => {
+  if (!req.file || !allowedMimeTypes.has(req.file.mimetype)) {
+    return res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are supported' });
+  }
+  if (!isValidImage(req.file.buffer, req.file.mimetype)) {
+    return res.status(400).json({ error: 'The uploaded file is not a valid image' });
+  }
+  try {
+    const version = crypto.randomUUID();
+    const result = await mutateContent(async (content) => {
+      const category = findEntity(content.categories, req.params.id);
+      if (!category) return null;
+      const previousFile = category.imageFile;
+      const imageFile = `categories/${version}.${extension(req.file.mimetype)}`;
+      await writeStoredFile(imageFile, req.file.buffer, 'Update Shivti category cover');
+      category.imageFile = imageFile;
+      category.imageUrl = `/api/categories/${encodeURIComponent(category.id)}/image?v=${version}`;
+      category.updatedAt = new Date().toISOString();
+      return { category, previousFile };
+    });
+    if (!result) return res.status(404).json({ error: 'Category not found' });
+    if (result.previousFile) {
+      await deleteStoredFile(result.previousFile, 'Remove replaced Shivti category cover').catch((error) => {
+        console.error('category cover cleanup failed', error.code || error.message);
+      });
+    }
+    return res.json({ category: publicCategory(result.category) });
+  } catch (error) {
+    console.error('category cover upload failed', error.code || error.message);
+    return res.status(500).json({ error: 'Unable to save category cover' });
   }
 });
 app.patch('/api/admin/categories/:id', requireAdmin, async (req, res) => {

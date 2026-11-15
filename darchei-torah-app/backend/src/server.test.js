@@ -35,8 +35,8 @@ function serverUrl(server) {
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function request(pathname) {
-  const response = await fetch(`${serverUrl(appServer)}${pathname}`);
+async function request(pathname, options) {
+  const response = await fetch(`${serverUrl(appServer)}${pathname}`, options);
   return { response, body: await response.json() };
 }
 
@@ -98,6 +98,43 @@ async function request(pathname) {
   assert.equal(introResponse.status, 200);
   assert.match(introResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await introResponse.arrayBuffer()).byteLength > 0);
+
+  process.env.ADMIN_USERNAME = 'test-admin';
+  process.env.ADMIN_PASSWORD = 'test-password';
+  process.env.ADMIN_SESSION_SECRET = 'category-cover-test-session-secret';
+  const jsonHeaders = { 'Content-Type': 'application/json' };
+  const login = await request('/api/admin/login', {
+    method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ username: 'test-admin', password: 'test-password' }),
+  });
+  assert.equal(login.response.status, 200);
+  const headers = { Authorization: `Bearer ${login.body.sessionToken}` };
+  const created = await request('/api/admin/categories', {
+    method: 'POST', headers: { ...jsonHeaders, ...headers }, body: JSON.stringify({ name: 'Artwork test' }),
+  });
+  assert.equal(created.response.status, 201);
+  const uploadPath = `/api/admin/categories/${created.body.category.id}/image`;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK6sAAAAASUVORK5CYII=', 'base64');
+  const upload = (bytes, authHeaders) => {
+    const data = new FormData();
+    data.append('image', new Blob([bytes], { type: 'image/png' }), 'cover.png');
+    return request(uploadPath, { method: 'POST', headers: authHeaders, body: data });
+  };
+  assert.equal((await upload(png)).response.status, 401);
+  assert.equal((await upload('invalid', headers)).response.status, 400);
+  const firstCover = await upload(png, headers);
+  const replacement = await upload(png, headers);
+  assert.equal(firstCover.response.status, 200);
+  assert.equal(replacement.response.status, 200);
+  assert.notEqual(firstCover.body.category.imageUrl, replacement.body.category.imageUrl);
+  const catalog = await request('/api/categories');
+  const category = catalog.body.categories.find((item) => item.id === created.body.category.id);
+  assert.equal(category.imageUrl, replacement.body.category.imageUrl);
+  const cover = await fetch(`${serverUrl(appServer)}${category.imageUrl}`);
+  assert.equal(cover.status, 200);
+  assert.equal(cover.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(Buffer.from(await cover.arrayBuffer()), png);
+  assert.equal((await request(`/api/admin/categories/${category.id}`, { method: 'DELETE', headers })).response.status, 200);
 
   // Proactive hotline warmup must see the same outage used by the fallback checks.
   torahAnytimeAvailable = false;

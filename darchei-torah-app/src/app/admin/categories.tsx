@@ -1,9 +1,11 @@
+import * as ImagePicker from 'expo-image-picker';
+import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
-type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; parentId?: string | null; folderIds?: string[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
+type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; imageUrl?: string | null; parentId?: string | null; folderIds?: string[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type Recording = { id: string; title: string; categoryId: string | null };
 type Rabbi = { id: string; name: string };
 type DriveFolder = { id: string; name: string; parentId: string | null };
@@ -18,6 +20,8 @@ export default function CategoriesAdmin() {
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const editingCategory = categories.find((category) => category.id === editing);
   const [defaultTimeZone, setDefaultTimeZone] = useState('America/New_York');
   const [driveFolders, setDriveFolders] = useState<DriveFolder[]>([]);
   const [driveFolder, setDriveFolder] = useState<DriveFolder | null>(null);
@@ -70,6 +74,35 @@ export default function CategoriesAdmin() {
       setMessage(error instanceof Error ? error.message : 'Unable to save category');
     } finally {
       setSaving(false);
+    }
+  };
+  const uploadCover = async () => {
+    if (!editing || !session.token || uploading) return;
+    setUploading(true);
+    setMessage(null);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      const data = new FormData();
+      data.append('image', asset.file || {
+        uri: asset.uri,
+        name: asset.fileName || 'category-cover.jpg',
+        type: asset.mimeType || 'image/jpeg',
+      } as unknown as Blob);
+      const response = await adminFetch(session.token, `/api/admin/categories/${encodeURIComponent(editing)}/image`, {
+        method: 'POST',
+        body: data,
+      });
+      const payload = await response.json() as { category?: Category; error?: string };
+      if (!response.ok || !payload.category) throw new Error(payload.error || 'Unable to upload category cover');
+      const category = payload.category;
+      setCategories((current) => current.map((item) => item.id === category.id ? category : item));
+      setMessage('Category cover saved');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to upload category cover');
+    } finally {
+      setUploading(false);
     }
   };
   const edit = (category: Category) => {
@@ -192,6 +225,13 @@ export default function CategoriesAdmin() {
     </View>
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{editing ? 'Edit category' : 'Add category'}</Text>
+      {editingCategory && <View style={styles.coverControls}>
+        {editingCategory.imageUrl && <Image source={{ uri: adminApiUrl(editingCategory.imageUrl) }} style={styles.coverPreview} contentFit="cover" />}
+        <Pressable accessibilityRole="button" disabled={uploading || saving} onPress={() => void uploadCover()} style={styles.button}>
+          <Text style={styles.buttonText}>{uploading ? 'Uploading cover…' : editingCategory.imageUrl ? 'Replace category cover' : 'Upload category cover'}</Text>
+        </Pressable>
+        <Text style={styles.rowMeta}>JPEG, PNG, or WebP up to 5 MB</Text>
+      </View>}
       <TextInput onChangeText={(name) => setForm((current) => ({ ...current, name }))} placeholder="Category name" placeholderTextColor="#69717B" style={styles.input} value={form.name} />
       <TextInput multiline onChangeText={(description) => setForm((current) => ({ ...current, description }))} placeholder="Description" placeholderTextColor="#69717B" style={[styles.input, styles.textarea]} value={form.description} />
       <TextInput keyboardType="numeric" onChangeText={(sortOrder) => setForm((current) => ({ ...current, sortOrder }))} placeholder="Sort order" placeholderTextColor="#69717B" style={styles.input} value={form.sortOrder} />
@@ -205,7 +245,7 @@ export default function CategoriesAdmin() {
       <TextInput onChangeText={(calendarTime) => setForm((current) => ({ ...current, calendarTime }))} placeholder="HH:MM, 24-hour time (optional)" placeholderTextColor="#69717B" style={styles.input} value={form.calendarTime} />
       <TextInput autoCapitalize="none" onChangeText={(timeZone) => setForm((current) => ({ ...current, timeZone }))} placeholder={`IANA time zone (default: ${defaultTimeZone})`} placeholderTextColor="#69717B" style={styles.input} value={form.timeZone} />
       <View style={styles.toggle}><Text style={styles.label}>Active</Text><Switch onValueChange={(enabled) => setForm((current) => ({ ...current, enabled }))} value={form.enabled} trackColor={{ false: '#30486b', true: '#2d6cdf' }} /></View>
-      <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && styles.disabled]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add category'}</Text></Pressable>
+      <Pressable disabled={saving || uploading} onPress={() => void save()} style={[styles.primary, saving && styles.disabled]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add category'}</Text></Pressable>
       {editing && <Pressable onPress={() => { setEditing(null); setForm(empty); }}><Text style={styles.cancel}>Cancel edit</Text></Pressable>}
       {message && <Text style={styles.message}>{message}</Text>}
     </View>
@@ -240,6 +280,8 @@ export default function CategoriesAdmin() {
 }
 
 const styles = StyleSheet.create({
+  coverControls: { alignItems: 'flex-start', gap: 8, marginBottom: 12 },
+  coverPreview: { width: 112, height: 112, borderRadius: 12, backgroundColor: '#30486b' },
   disabled: { opacity: 0.5 },
   panel: { backgroundColor: '#162544', borderColor: '#30486b', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 16 }, panelTitle: { color: '#F2F7FF', fontSize: 17, fontWeight: '700' }, muted: { color: '#a9bad2', fontSize: 12, lineHeight: 18, marginTop: 7 },
   input: { backgroundColor: '#101a2e', borderColor: '#30486b', borderRadius: 8, borderWidth: 1, color: '#F2F7FF', marginTop: 10, minHeight: 46, paddingHorizontal: 12 }, textarea: { minHeight: 78, paddingTop: 12 },
