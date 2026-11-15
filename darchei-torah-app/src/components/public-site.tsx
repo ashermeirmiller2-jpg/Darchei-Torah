@@ -516,12 +516,13 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
   return <View style={styles.section}><SectionTitle title="Recordings" /><View style={folderStyles.folderGrid}>{folders.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => onOpen(folder)} />)}</View></View>;
 }
 
-function CategoryShelf({ categories }: { categories: Category[] }) {
-  if (!categories.length) return null;
-  return <View style={styles.section}>
+export function CategoryShelf({ categories }: { categories: Category[] }) {
+  const topLevelCategories = categories.filter((category) => !category.parentId);
+  if (!topLevelCategories.length) return null;
+  return <View testID="home-category-shelf" style={styles.section}>
     <SectionTitle title="Categories" link="/categories" />
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
-      {categories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
+      {topLevelCategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
         <Pressable style={styles.rabbiCard}>
           {category.imageUrl
             ? <Image contentFit="cover" source={{ uri: apiUrl(category.imageUrl) }} style={styles.rabbiPhoto} />

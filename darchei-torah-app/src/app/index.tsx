@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useListener } from '@/components/listener-provider';
-import { LibraryLoadingState, PublicHome } from '@/components/public-site';
+import { CategoryShelf, LibraryLoadingState, PublicHome } from '@/components/public-site';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { apiUrl } from '@/lib/api';
@@ -25,7 +25,6 @@ type Shiur = {
   id: string;
   title: string;
   speaker: string;
-  category: string;
   date: string;
   source: AudioSource;
   coverUrl: string | null;
@@ -62,7 +61,7 @@ type DriveShiur = {
 type HomePayload = {
   recordings?: DriveShiur[];
   rabbis?: Array<{ id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean }>;
-  categories?: Array<{ name: string }>;
+  categories?: Array<{ id: string; name: string; parentId?: string | null; imageUrl?: string | null; description?: string }>;
   featuredShiurim?: DriveShiur[];
   thisWeekParshaName?: string | null;
   thisWeekParshaRecordings?: DriveShiur[];
@@ -123,14 +122,13 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
-  const [categoryNames, setCategoryNames] = useState(defaultCategories);
+  const [categories, setCategories] = useState<NonNullable<HomePayload['categories']>>([]);
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
   const [trendingIds, setTrendingIds] = useState<string[]>([]);
   const [thisWeekParshaIds, setThisWeekParshaIds] = useState<string[]>([]);
   const [thisWeekParshaName, setThisWeekParshaName] = useState<string | null>(null);
   const [featuredRabbis, setFeaturedRabbis] = useState<HomePayload['rabbis']>([]);
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [failedCoverIds, setFailedCoverIds] = useState<string[]>([]);
@@ -149,7 +147,7 @@ export default function HomeScreen() {
         return;
       }
       setShiurim((payload.recordings ?? []).map(toShiur));
-      setCategoryNames(['All', ...(payload.categories ?? []).map((item) => item.name).filter(Boolean)]);
+      setCategories(payload.categories ?? []);
       setFeaturedIds((payload.featuredShiurim ?? []).map((recording) => recording.id));
       setTrendingIds((payload.trending ?? []).map((recording) => recording.id));
       setThisWeekParshaIds((payload.thisWeekParshaRecordings ?? []).map((recording) => recording.id));
@@ -169,11 +167,10 @@ export default function HomeScreen() {
   const filteredShiurim = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return shiurim.filter((shiur) => {
-      const matchesCategory = category === 'All' || shiur.category === category;
       const matchesQuery = !normalizedQuery || `${shiur.title} ${shiur.speaker} ${shiur.category}`.toLowerCase().includes(normalizedQuery);
-      return matchesCategory && matchesQuery;
+      return matchesQuery;
     });
-  }, [category, query, shiurim]);
+  }, [query, shiurim]);
 
   const byIds = (ids: string[]) => ids.map((id) => shiurim.find((shiur) => shiur.id === id)).filter((shiur): shiur is Shiur => Boolean(shiur));
   const featuredShiurim = byIds(featuredIds);
@@ -315,13 +312,7 @@ export default function HomeScreen() {
 
               {featuredRabbis && featuredRabbis.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Featured Rabbis</Text><Text style={styles.sectionCount}>{featuredRabbis.length}</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>{featuredRabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => router.push(`/rabbis/${rabbi.id}` as never)} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text style={styles.rabbiName} numberOfLines={1}>{rabbi.name}</Text><Text style={styles.rabbiDescription} numberOfLines={2}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable>)}</ScrollView></>}
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-                {categoryNames.map((item) => (
-                  <Pressable key={item} onPress={() => setCategory(item)} style={[styles.category, category === item && styles.categoryActive]}>
-                    <Text style={[styles.categoryText, category === item && styles.categoryTextActive]}>{item}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <CategoryShelf categories={categories} />
 
               <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Favorites</Text><Text style={styles.sectionCount}>{favorites.length}</Text></View>
               {favorites.length > 0 ? renderShelf(favorites) : <View style={styles.emptyShelf}><Text style={styles.emptyShelfTitle}>Your saved shiurim</Text><Text style={styles.emptyShelfText}>Tap the star on any shiur to keep it close.</Text></View>}
@@ -375,11 +366,6 @@ const styles = StyleSheet.create({
   searchInput: { color: '#F2EEE7', flex: 1, fontSize: 14 },
   clearSearch: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   clearSearchText: { color: '#A7ADB5', fontSize: 25, lineHeight: 25 },
-  categoryRow: { gap: 9, paddingVertical: 20 },
-  category: { borderColor: '#303740', borderRadius: 20, borderWidth: 1, paddingHorizontal: 15, paddingVertical: 9 },
-  categoryActive: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  categoryText: { color: '#9AA1AA', fontSize: 12, fontWeight: '600' },
-  categoryTextActive: { color: '#101317' },
   featureSection: { marginTop: 12 },
   sectionKicker: { color: '#2d6cdf', fontSize: 11, fontWeight: '800', letterSpacing: 1.7, marginBottom: 12 },
   featureCard: { backgroundColor: '#20262D', borderColor: '#303841', borderRadius: 16, borderWidth: 1, elevation: 5, overflow: 'hidden', shadowColor: '#000', shadowOffset: { height: 4, width: 0 }, shadowOpacity: 0.22, shadowRadius: 12 },
