@@ -19,6 +19,7 @@ async function run() {
     recordings[index].durationSeconds = duration;
     recordings[index].categoryPath = [{ id: 'shmuzin', name: 'Shmuzin' }];
   }
+  recordings[0].title = 'Nov 5 2026 25th day of Cheshvan — Understanding the Mishnah';
   const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: [recordings[0], recordings[1]], categories: [
     { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' }, { id: 'shmuzin', name: 'Shmuzin' },
   ] });
@@ -105,11 +106,19 @@ async function run() {
   assert.doesNotMatch(parsha, /Understanding the Mishnah/);
   const parshaRecordings = await step(parsha, '1');
   assert.match(parshaRecordings, /Biyun/);
-  assert.doesNotMatch(parshaRecordings, /Understanding the Mishnah/);
+  assert.match(parshaRecordings, /Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
+  assert.match(parshaRecordings, /Rabbi Cohen\. Understanding the Mishnah, part 2\. Biyun/);
+  assert.doesNotMatch(parshaRecordings, /25th day of Cheshvan/);
   assert.match(await step(parshaRecordings, '*'), /Press 1 for Rabbi Cohen/);
   const shmuz = await step(home, '5');
   const timed = await step(shmuz, '10');
   assert.deepEqual(state(timed).value.choices, ['recording-0', 'recording-2']);
+  assert.match(timed, /Press 1 for Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
+  assert.match(timed, /Press 2 for Rabbi Cohen\. Understanding the Mishnah, part 3\. Bekiyus/);
+  assert.doesNotMatch(timed, /25th day of Cheshvan/);
+  const shmuzPlayback = await step(timed, '1');
+  assert.match(shmuzPlayback, /Now playing: Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
+  assert.doesNotMatch(shmuzPlayback, /25th day of Cheshvan/);
   assert.match(await step(shmuz, '2'), /no matching results/);
   const root = await step(home, '4');
   assert.match(root, /Press 1 for Kiddushin/g);
@@ -131,7 +140,7 @@ async function run() {
     if (index + 1 < Math.ceil(500 / 6)) continuing = await step(continuing);
   }
   assert.deepEqual(heard, recordings.filter((recording) => recording.categoryId === 'bekiyus').map((recording) => recording.id));
-  assert.match(continuing, /Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
+  assert.match(continuing, /Rabbi Cohen\. Understanding the Mishnah, part \d+\. Bekiyus/);
   assert.match(continuing, /Press 9 to hear the list from the beginning/);
   assert.equal(state(await step(continuing, '9')).value.page, 0);
   assert.match(await step(list, '*'), /Press 1 for Bekiyus/g);
@@ -205,7 +214,8 @@ async function run() {
   assert.match(search, /numDigits="24"/);
   const searchResults = await step(search, '6474624');
   assert.match(searchResults, /Rabbi Cohen\. Nov 5 2026/);
-  assert.doesNotMatch(searchResults, /Understanding the Mishnah/);
+  assert.match(searchResults, /Rabbi Cohen\. Understanding the Mishnah, part 2\. Biyun/);
+  assert.doesNotMatch(searchResults, /25th day of Cheshvan/);
   assert.match(await step(search, '99'), /no matching results/);
   const browse = await step(home, '2');
   assert.match(browse, /Press 1 to search by Rabbi last name/);

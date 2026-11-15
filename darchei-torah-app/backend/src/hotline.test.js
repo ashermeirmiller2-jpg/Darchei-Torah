@@ -94,14 +94,24 @@ function run() {
   assert.equal(menuSectionForDigit('5', catalog), null);
   assert.match(categorySelectionPrompt(catalog.categories), /Choose a category/);
   assert.match(say('Featured shiurim. Please choose a shiur.'), /Featured shee-oo-rim\. Please choose a shee-oor\./);
-  assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), '');
+  assert.equal(spokenRecordingLabel({ title: 'No metadata title' }), 'No metadata title');
   assert.equal(spokenRecordingLabel({ title: '  ', name: 'Recording filename' }), '');
   const selection = selectionPrompt(catalog.featured, 'Featured shiurim.');
   assert.match(selection, /Rabbi Cohen\. Nov 7 2026\. Emunah/);
   const dateRecording = { ...recordings[0], title: 'Sunday Nov 8 2026 Weekly shiur - Rabbi Cohen' };
   assert.equal(spokenRecordingLabel(dateRecording), 'Rabbi Cohen. Nov 8 2026. Halacha');
   assert.equal(spokenRecordingLabel(recordings[0]), 'Rabbi Cohen. Nov 8 2026. Halacha');
-  assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), '');
+  assert.equal(spokenRecordingLabel({ title: 'Sunday November 8 2026 Weekly shiur' }), 'Nov 8 2026');
+  assert.equal(spokenRecordingLabel({
+    ...recordings[0], title: 'Nov 5 2026 25th day of Cheshvan, 5:43 PM',
+  }), 'Rabbi Cohen. Nov 5 2026. Halacha');
+  const recordedDateLabel = 'Wednesday, October 28, 2026, 5:43 PM — Parshas Vayeira — 17 Cheshvan 5787';
+  assert.equal(spokenRecordingLabel({
+    ...recordings[0], title: `Understanding the Mishnah — ${recordedDateLabel}`, recordedDateLabel,
+  }), 'Rabbi Cohen. Understanding the Mishnah. Halacha');
+  assert.equal(spokenRecordingLabel({
+    ...recordings[0], title: '', category: ' ', categoryPath: [{ name: 'Shmuzin' }],
+  }), 'Rabbi Cohen. Nov 8 2026. Shmuzin');
   const playbackAction = 'https://example.com/api/hotline/gather?state=playback-token';
   const playback = playbackPrompt(playbackAction, dateRecording, 'https://example.com/audio');
   assert.match(playback, /<Gather input="dtmf" numDigits="1" timeout="15" action="https:\/\/example.com\/api\/hotline\/gather\?state=playback-token" method="POST" actionOnEmptyResult="true" finishOnKey=""><Say voice="Polly\.Joey">Now playing: Rabbi Cohen\. Nov 8 2026\. Halacha\.<\/Say><Play>https:\/\/example.com\/audio<\/Play>/);

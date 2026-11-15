@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { RestClient } = require('@signalwire/compatibility-api');
 const { getDescendantCategoryIds } = require('./category-tree');
+const { titleDateParts } = require('./home-calendar');
 const { indexLibrary, spokenDate } = require('./hotline-library');
 
 const maxMenuItems = 9;
@@ -109,19 +110,32 @@ const shortDate = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 
-function spokenRecordingLabel(recording, locale = 'en-US') {
-  let date;
-  for (const value of [recording?.recordingDate, recording?.recordedAt, recording?.englishDate, recording?.date]) {
+// Date-led titles often include the weekday, time, parsha, and Hebrew date.
+const dateTitlePrefix = /^(?:(?:sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)[.,]?\s+)?(20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/](?:20\d{2}|\d{2})|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},?\s+(?:20\d{2}|\d{2}))\b/i;
+
+function spokenRecordingTitle(recording, locale) {
+  let title = String(recording?.title || '').trim();
+  const dateLabel = String(recording?.recordedDateLabel || '').trim();
+  if (dateLabel && title.endsWith(` — ${dateLabel}`)) title = title.slice(0, -dateLabel.length - 3).trim();
+  const datePrefix = dateTitlePrefix.exec(title)?.[1];
+  const titleDate = datePrefix && titleDateParts({ title: datePrefix }, new Date(), 'UTC')?.date;
+  if (title && !titleDate) return title;
+  for (const value of [titleDate, recording?.recordingDate, recording?.englishDate, recording?.date, recording?.recordedAt]) {
     const day = String(value || '').slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day))) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
     const parsed = new Date(day);
-    if (parsed.toISOString().slice(0, 10) !== day) continue;
-    date = locale === 'en-US'
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) continue;
+    return locale === 'en-US'
       ? shortDate.formatToParts(parsed).filter((part) => part.type !== 'literal').map((part) => part.value).join(' ')
       : spokenDate(day, locale);
-    break;
   }
-  return [recording?.rabbiName || recording?.rabbi, date, recording?.category || recording?.categoryPath?.at(-1)?.name]
+  return title;
+}
+
+function spokenRecordingLabel(recording, locale = 'en-US') {
+  const rabbi = String(recording?.rabbiName || '').trim() || recording?.rabbi;
+  const category = String(recording?.category || '').trim() || recording?.categoryPath?.at(-1)?.name;
+  return [rabbi, spokenRecordingTitle(recording, locale), category]
     .map((value) => String(value || '').trim()).filter(Boolean).join('. ');
 }
 
