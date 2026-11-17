@@ -1,0 +1,77 @@
+name: Build Shivti Android App Bundle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    defaults:
+      run:
+        working-directory: darchei-torah-app
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: darchei-torah-app/package-lock.json
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Start EAS production Android build
+        id: eas-build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" || {
+            echo "::error::The EXPO_TOKEN repository secret is not configured."
+            exit 1
+          }
+          npx eas-cli@latest build \
+            --platform android \
+            --profile production \
+            --non-interactive \
+            --freeze-credentials \
+            --wait \
+            --json > eas-build.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const raw = fs.readFileSync('eas-build.json', 'utf8');
+          const parsed = JSON.parse(raw);
+          const build = Array.isArray(parsed) ? parsed[0] : parsed;
+          if (!build?.id) throw new Error('EAS did not return a build ID.');
+          fs.writeFileSync('eas-build-id', `${build.id}\n`);
+          console.log(`EAS build completed: ${build.id}`);
+          NODE
+
+      - name: Download the finished app bundle
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          mkdir -p release
+          npx eas-cli@latest build:download \
+            --build-id "$(cat eas-build-id)" \
+            --non-interactive
+          bundle="$(find . -maxdepth 2 -type f -name '*.aab' -print -quit)"
+          test -n "$bundle" || {
+            echo "::error::EAS completed but no Android App Bundle was downloaded."
+            exit 1
+          }
+          cp "$bundle" release/Shivti-production.aab
+
+      - name: Upload App Bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shivti-android-production-aab
+          path: darchei-torah-app/release/Shivti-production.aab
+          if-no-files-found: error
+          retention-days: 30
