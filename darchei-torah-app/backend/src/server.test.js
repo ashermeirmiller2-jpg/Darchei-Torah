@@ -57,6 +57,9 @@ async function request(pathname, options) {
   const aacPath = path.join(temporaryDirectory, 'test.aac');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
     '-t', '70', '-c:a', 'aac', aacPath]);
+  const wrappedPath = path.join(temporaryDirectory, 'wrapped.aac');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', aacPath, '-c:a', 'copy', '-f', 'mp4', wrappedPath]);
+  const wrappedFile = { ...driveFile, id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
   const aacFile = { ...driveFile, id: 'aac-recording-1', name: 'Nov 5 2026.aac', mimeType: 'audio/aac' };
 
   google.auth.GoogleAuth = class {
@@ -67,6 +70,8 @@ async function request(pathname, options) {
       list: async () => ({ data: { files: [driveFile] } }),
       get: async (request) => {
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
+        if (request.fileId === wrappedFile.id) return request.alt === 'media'
+          ? { status: 200, headers: {}, data: fsSync.createReadStream(wrappedPath) } : { data: wrappedFile };
         if (request.fileId === aacFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: fsSync.createReadStream(aacPath) } : { data: aacFile };
         return request.alt === 'media'
@@ -207,7 +212,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 19);
+  assert.equal((await health.json()).version, 20);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -272,6 +277,12 @@ async function request(pathname, options) {
   assert.deepEqual(seekMp3, fullMp3.subarray(-seekMp3.length));
   await fs.writeFile(mp3Path, seekMp3);
   assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1, 'Seek should play the complete remaining AAC audio');
+
+  const wrappedToken = audioTokenFor(wrappedFile, process.env.SIGNALWIRE_SIGNING_KEY);
+  const wrappedAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${wrappedToken}`);
+  assert.match(wrappedAudio.headers.get('content-type'), /^audio\/mpeg/);
+  await fs.writeFile(mp3Path, Buffer.from(await wrappedAudio.arrayBuffer()));
+  assert.ok(Math.abs(mp3Duration(mp3Path) - 70) < 1, 'AAC in a container with its index at the end must play fully');
 
   const missingToken = audioTokenFor({ id: 'missing-recording' }, process.env.SIGNALWIRE_SIGNING_KEY);
   const missingAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${missingToken}`);

@@ -101,7 +101,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   function position(state, recording, at = now()) {
     const status = audioStatus(state.playbackId);
     const startedAt = Math.max(state.playedAt || 0, status?.startedAt || 0);
-    const elapsed = state.paused || !startedAt || status?.failed ? 0 : Math.max(0, (at - startedAt) / 1000);
+    const elapsed = state.paused || !startedAt || status?.failed || status?.preparing ? 0 : Math.max(0, (at - startedAt) / 1000);
     const duration = Number(status?.duration || recording?.durationSeconds);
     const limit = duration > 0 ? Math.max(0, duration - 1) : 24 * 60 * 60;
     return Math.max(0, Math.min(limit, Math.floor((Number(status?.offsetSeconds ?? state.offsetSeconds) || 0) + elapsed)));
@@ -119,7 +119,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     const intro = prefix + (announce ? t(` Now playing: ${title}.`, ` Escuchando: ${title}.`, ` השיעור המושמע כעת: ${title}.`) : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
     const promptMs = intro.trim().split(/\s+/).filter(Boolean).length * 375;
-    const next = { mode: 'playback', recordingId: recording.id, list: state.list || { kind: 'single', id: recording.id }, page: state.page || 0, offsetSeconds, paused: Boolean(state.paused), controls: state.paused ? state.controls : undefined, playbackId: state.paused ? undefined : randomUUID(), playedAt: now() + promptMs };
+    const next = { retryCount: state.retryCount || undefined, mode: 'playback', recordingId: recording.id, list: state.list || { kind: 'single', id: recording.id }, page: state.page || 0, offsetSeconds, paused: Boolean(state.paused), controls: state.paused ? state.controls : undefined, playbackId: state.paused ? undefined : randomUUID(), playedAt: now() + promptMs };
     library?.track(callerId, callId, next, recording);
     if (state.paused) {
       return listen(next, callId, say(prefix || t("Paused. Press 2 to resume, 5 for the next shiur, pound to restart, or star to return.", "Reproducción en pausa. Oprima 2 para continuar, 5 para la siguiente clase, numeral para reiniciar o asterisco para volver.", "ההשמעה מושהית. הקישו 2 להמשך, 5 לשיעור הבא, סולמית להתחלה מחדש, או כוכבית לחזרה.")) + '<Pause length="60"/>');
@@ -394,6 +394,13 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         const failed = ended ? state.failed : Boolean(status?.failed || earlyEnd);
         if (!recording) return main({}, callId, t("This recording is no longer available.", "Esta grabación ya no está disponible.", "ההקלטה אינה זמינה עוד."));
         if (!digit && !state.paused) {
+          if (status?.preparing && (state.retryCount || 0) < 2) {
+            const retryCount = (state.retryCount || 0) + 1;
+            const message = retryCount === 1
+              ? t('The recording is loading. One moment.', 'La grabación se está cargando.', 'השיעור נטען. נא להמתין.')
+              : '';
+            return playback(catalog, { ...state, offsetSeconds, retryCount }, callId, message);
+          }
           library?.stop(callerId, callId, failed ? resume : null);
           return playbackEnd(callId, { ...state, offsetSeconds, failed }, failed);
         }
@@ -409,7 +416,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         if (ended && !['2', '#', '5'].includes(digit)) return playbackEnd(callId, state, failed);
         if (!digit) return playback(catalog, state, callId, state.controls === 'quick' ? quickControls : '');
         if (digit === '8' && state.paused) return savePrompt(callId, state);
-        if (digit === '2') return playback(catalog, { ...state, offsetSeconds: ended && !failed ? 0 : offsetSeconds, paused: !state.paused }, callId);
+        if (digit === '2') return playback(catalog, { ...state, offsetSeconds: ended && !failed ? 0 : offsetSeconds, paused: !state.paused, retryCount: 0 }, callId);
         if (digit === '#') return playback(catalog, { ...state, offsetSeconds: 0, paused: false }, callId, '', true);
         if (digit === '5') {
           const recordings = recordsFor(catalog, state.list);
@@ -420,7 +427,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
             : listMenu(catalog, { mode: 'recordings', list: state.list, page: state.page, resume: ended && !failed ? null : resume }, callId, t("You have reached the last shiur in this list.", "Ha llegado a la última clase de esta lista.", "הגעתם לשיעור האחרון ברשימה."));
         }
         const seek = { '1': -30, '3': 30, '4': -60, '6': 60, '7': -300, '9': 300 }[digit];
-        if (seek !== undefined) return playback(catalog, { ...state, offsetSeconds: offsetSeconds + seek, paused: false }, callId);
+        if (seek !== undefined) return playback(catalog, { ...state, offsetSeconds: offsetSeconds + seek, paused: false, retryCount: 0 }, callId);
         if (digit === '8') return playback(catalog, { ...state, offsetSeconds, paused: true, controls: 'quick' }, callId, quickControls);
         return state.paused ? playback(catalog, state, callId, quickControls)
           : playback(catalog, { ...state, offsetSeconds }, callId);

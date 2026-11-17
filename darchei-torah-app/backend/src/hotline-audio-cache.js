@@ -60,14 +60,14 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
         // Oversized audio is streamed without keeping an unbounded temporary copy.
         if (Number(source.size) > maxFileBytes) {
           if (!response) { source.stream.destroy(); throw new Error('Audio is too large to cache'); }
-          if (response.destroyed) { source.stream.destroy(); return { streamed: true }; }
+          if (response.destroyed || response.writableEnded) { source.stream.destroy(); return { streamed: true }; }
           response.type(source.contentType);
           source.stream.on('error', () => { if (!response.writableEnded) response.end(); });
           onStart();
           source.stream.pipe(response);
           return { streamed: true };
         }
-        if (response && !response.destroyed) {
+        if (response && !response.destroyed && !response.writableEnded) {
           response.type(source.contentType);
           // SignalWire starts receiving bytes while the temporary seek copy is written.
           onStart();

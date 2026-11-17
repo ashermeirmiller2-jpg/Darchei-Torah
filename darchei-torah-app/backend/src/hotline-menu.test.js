@@ -182,6 +182,15 @@ async function run() {
   assert.doesNotMatch(help, /5 minutes/);
   assert.match(await step(help, '*'), /5 minutes/);
   const failedId = state(next).value.playbackId;
+  playbackStatus.set(failedId, { preparing: true });
+  const retry = await step(next);
+  assert.match(retry, /recording is loading/i);
+  assert.equal(state(retry).value.offsetSeconds, state(next).value.offsetSeconds);
+  assert.match(retry, /<Play>/);
+  playbackStatus.set(state(retry).value.playbackId, { preparing: true });
+  const lastRetry = await step(retry);
+  playbackStatus.set(state(lastRetry).value.playbackId, { preparing: true });
+  assert.match(await step(lastRetry), /could not load/, 'Preparation retries must be bounded');
   playbackStatus.set(failedId, { failed: true });
   const recovery = await step(next);
   assert.match(recovery, /could not load.*Press 2 to retry/);
