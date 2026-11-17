@@ -67,72 +67,67 @@ async function streamCachedAudio(entry, res, start = 0, onStart = () => {}) {
   });
 }
 
-async function streamAudioFromOffset(entry, offsetSeconds, res, onStart) {
-  const probe = entry.audioProbe ||= runCommand(process.env.FFPROBE_PATH || 'ffprobe', [
-    '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'format=duration:stream=codec_name',
-    '-of', 'json', entry.path,
-  ], { timeout: 1000 }).then(({ stdout }) => JSON.parse(stdout));
-  const metadata = await probe.catch((error) => {
-    if (entry.audioProbe === probe) delete entry.audioProbe;
-    throw error;
-  });
-  const duration = Number(metadata.format?.duration);
-  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Audio duration is unavailable');
-  // Keep a playable tail if a catalog duration overstates the underlying recording.
-  const offset = offsetSeconds >= duration - 1 ? Math.max(0, duration - 5) : offsetSeconds;
-  const markStarted = () => onStart({ offsetSeconds: offset, duration });
-  if (res.destroyed) return;
+const hotlineSeekSampleRate = 8000;
+const hotlineSeekBytesPerSecond = hotlineSeekSampleRate * 2;
+const hotlineSeekPcmArgs = ['-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(hotlineSeekSampleRate), '-f', 's16le', 'pipe:1'];
 
-  if (metadata.streams?.[0]?.codec_name === 'mp3' && /^audio\/(?:mpeg|mp3)(?:;|$)/i.test(entry.contentType)) {
-    // Find the next playable MP3 frame and send the original bytes with a known length.
-    const { stdout } = await runCommand(process.env.FFPROBE_PATH || 'ffprobe', [
-      '-v', 'error', '-select_streams', 'a:0', '-read_intervals', `${offset}%+#1`,
-      '-show_entries', 'packet=pos', '-of', 'csv=p=0', entry.path,
-    ], { timeout: 1000 }).catch(() => ({ stdout: '' }));
-    const position = Number.parseInt(stdout, 10);
-    if (Number.isSafeInteger(position) && position >= 0 && position < entry.size) {
-      return streamCachedAudio(entry, res, position, markStarted);
-    }
+function sendHotlineSeekAudio(res, pcm, offset, limitSeconds, onStart, duration) {
+  if (pcm.length < 2) throw new Error('No playable audio at this position');
+  const lengthSeconds = pcm.length / hotlineSeekBytesPerSecond;
+  const timing = { offsetSeconds: offset, duration };
+  if (lengthSeconds >= limitSeconds - 0.05 && (!duration || offset + lengthSeconds < duration - 0.05)) {
+    timing.continueAt = offset + lengthSeconds;
+  } else {
+    timing.duration = offset + lengthSeconds;
   }
+  const header = Buffer.alloc(44);
+  header.write('RIFF');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(hotlineSeekSampleRate, 24);
+  header.writeUInt32LE(hotlineSeekBytesPerSecond, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  res.status(200).set({
+    'Cache-Control': 'no-store',
+    'Content-Type': 'audio/wav',
+    'Content-Length': String(header.length + pcm.length),
+  });
+  onStart(timing);
+  res.end(res.req.method === 'HEAD' ? undefined : Buffer.concat([header, pcm]));
+}
 
-  if (res.destroyed) return;
-  if (hotlineSeeksInFlight >= 2) throw new Error('Audio seeking is busy. Please retry.');
+async function streamAudioFromOffset(entry, offsetSeconds, res, onStart) {
+  if (hotlineSeeksInFlight >= 3) throw new Error('Audio seeking is busy. Please retry.');
   hotlineSeeksInFlight += 1;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  res.once('close', cancel);
   try {
-    return await new Promise((resolve, reject) => {
-      // Seek in the completed local file before decoding, rather than decoding from byte zero.
-      const transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', String(offset), '-i', entry.path, '-vn', '-acodec', 'libmp3lame', '-f', 'mp3', 'pipe:1']);
-      let settled = false;
-      let started = false;
-      const timer = setTimeout(() => finish(new Error('Audio seek timed out')), 2000);
-      const finish = (error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        res.removeListener('close', close);
-        if (error) transcoder.kill();
-        if (error && !res.headersSent) reject(error);
-        else { if (error && !res.writableEnded) res.end(); resolve(); }
-      };
-      const close = () => { if (!res.writableEnded) transcoder.kill(); finish(); };
-      res.once('close', close);
-      transcoder.once('error', finish);
-      transcoder.stdout.once('error', finish);
-      transcoder.stdout.once('end', () => { if (!started) finish(new Error('No audio at this position')); });
-      const first = new PassThrough();
-      first.once('data', () => {
-        if (settled) return;
-        started = true;
-        clearTimeout(timer);
-        res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/mpeg' });
-        onStart({ offsetSeconds: offset, duration });
-      });
-      first.once('error', finish);
-      transcoder.stdout.pipe(first).pipe(res);
-      transcoder.once('close', (code) => finish(code || !started ? new Error('Audio seek failed') : null));
-      transcoder.stderr.resume();
+    const probe = entry.audioProbe ||= runCommand(process.env.FFPROBE_PATH || 'ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', entry.path,
+    ], { timeout: 1500 }).then(({ stdout }) => Number(stdout.trim()));
+    const duration = await probe.catch(() => {
+      if (entry.audioProbe === probe) delete entry.audioProbe;
+      return NaN;
     });
-  } finally { hotlineSeeksInFlight -= 1; }
+    const offset = duration > 0 && offsetSeconds >= duration - 1 ? Math.max(0, duration - 5) : offsetSeconds;
+    if (res.destroyed) return;
+    const limit = 45;
+    const { stdout } = await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-ss', String(offset), '-i', entry.path,
+      '-t', String(limit), ...hotlineSeekPcmArgs,
+    ], { encoding: 'buffer', maxBuffer: hotlineSeekBytesPerSecond * (limit + 1), timeout: 3000, signal: controller.signal });
+    if (!res.destroyed) sendHotlineSeekAudio(res, stdout, offset, limit, onStart, duration > 0 ? duration : undefined);
+  } finally {
+    res.removeListener('close', cancel);
+    hotlineSeeksInFlight -= 1;
+  }
 }
 
 const app = express();
@@ -1251,7 +1246,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 22 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 23 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1297,8 +1292,9 @@ async function hotlineCompatibleAudio(source, offset = 0, limitSeconds = 0) {
   const transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-i', inputPath,
     ...(offset ? ['-ss', String(offset)] : []),
-    ...(limitSeconds ? ['-t', String(limitSeconds)] : []), '-map', '0:a:0', '-vn',
-    '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
+    ...(limitSeconds ? ['-t', String(limitSeconds), ...hotlineSeekPcmArgs] : [
+      '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
+    ]),
   ]);
   const output = new PassThrough();
   transcoder.stderr.resume();
@@ -1375,20 +1371,7 @@ async function streamHotlineLiveSeek(token, offset, res, onStart) {
   };
   try {
     const body = await withDeadline(prepare(), 4000);
-    // Serve a complete MP3 response so the phone player can fetch and decode it as a file.
-    // The encoder uses 48 kbps (6,000 bytes per second).
-    if (body.length < 1000) throw new Error('No playable audio at this position');
-    const lengthSeconds = body.length / 6000;
-    const timing = { offsetSeconds: offset };
-    if (lengthSeconds >= 11.9) timing.continueAt = offset + 12;
-    else timing.duration = offset + lengthSeconds;
-    res.status(200).set({
-      'Cache-Control': 'no-store',
-      'Content-Type': 'audio/mpeg',
-      'Content-Length': String(body.length),
-    });
-    if (res.req.method !== 'HEAD') onStart(timing);
-    res.end(res.req.method === 'HEAD' ? undefined : body);
+    sendHotlineSeekAudio(res, body, offset, 12, onStart);
   } finally {
     res.removeListener('close', cancel);
     cancel();
