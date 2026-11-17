@@ -54,6 +54,7 @@ async function request(pathname, options) {
   process.env.SIGNALWIRE_VOICE_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/voice';
   process.env.SIGNALWIRE_GATHER_WEBHOOK_URL = 'https://darchei-torah.onrender.com/api/hotline/gather';
   process.env.HOTLINE_INTRO_AUDIO_URL = 'https://example.com/shivti-intro.mp3';
+  process.env.HOTLINE_INTRO_AUDIO_URL_ALT = 'https://example.com/shivti-intro-alt.mp3';
 
   const aacPath = path.join(temporaryDirectory, 'test.aac');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
@@ -181,6 +182,31 @@ async function request(pathname, options) {
   assert.equal(introToken.url, 'https://example.com/shivti-intro.mp3');
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
   assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah!'));
+  async function voiceIntroFor(callSid) {
+    const params = { CallSid: callSid };
+    const signatureData = Object.keys(params).sort().reduce((result, key) => `${result}${key}${params[key]}`, hotlineUrl);
+    const signature = crypto.createHmac('sha1', process.env.SIGNALWIRE_SIGNING_KEY).update(signatureData).digest('base64');
+    const response = await fetch(`${serverUrl(appServer)}/api/hotline/voice`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-SignalWire-Signature': signature,
+      },
+      body: new URLSearchParams(params),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    const token = decodeToken(decodeURIComponent(body.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
+    return { body, token };
+  }
+  const alternateIntro = await voiceIntroFor('CA-A');
+  assert.equal(alternateIntro.token.url, 'https://example.com/shivti-intro-alt.mp3');
+  const retryIntro = await voiceIntroFor('CA-A');
+  assert.equal(retryIntro.token.url, alternateIntro.token.url, 'Webhook retries keep the same intro assignment');
+  process.env.HOTLINE_INTRO_AUDIO_URL_ALT = 'http://example.com/invalid-alt.mp3';
+  const fallbackIntro = await voiceIntroFor('CA-A');
+  assert.equal(fallbackIntro.token.url, 'https://example.com/shivti-intro.mp3');
+  process.env.HOTLINE_INTRO_AUDIO_URL_ALT = 'https://example.com/shivti-intro-alt.mp3';
   async function phoneStep(xml, digit, signatureOverride) {
     const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
     const parsed = new URL(action);
@@ -221,7 +247,7 @@ async function request(pathname, options) {
   const diagnostics = await request('/api/admin/hotline-status', { headers });
   assert.equal(diagnostics.body.completions, 1);
   assert.equal(diagnostics.body.completionBookmarks, 1);
-  assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
+  assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
   assert.equal((await health.json()).version, 24);

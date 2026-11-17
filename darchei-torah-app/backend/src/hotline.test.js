@@ -5,6 +5,7 @@ const {
   decodeToken,
   encodeToken,
   exactWebhookUrl,
+  introAudioUrlForCall,
   isHotlineEnabled,
   menuPrompt,
   menuSectionForDigit,
@@ -39,6 +40,15 @@ function run() {
   assert.equal(isHotlineEnabled(enabledEnv), true);
   assert.equal(isHotlineEnabled({ ...enabledEnv, SIGNALWIRE_SIGNING_KEY: '' }), false);
   assert.equal(isHotlineEnabled({ ...enabledEnv, SIGNALWIRE_VOICE_WEBHOOK_URL: 'http://example.com/api/hotline/voice' }), false);
+  const originalIntro = 'https://example.com/original.mp3';
+  const alternateIntro = 'https://example.com/alternate.mp3';
+  const originalAssignment = introAudioUrlForCall(originalIntro, alternateIntro, 'CA123');
+  const alternateAssignment = introAudioUrlForCall(originalIntro, alternateIntro, 'CA-A');
+  assert.equal(originalAssignment, originalIntro);
+  assert.equal(alternateAssignment, alternateIntro);
+  assert.equal(introAudioUrlForCall(originalIntro, alternateIntro, 'CA123'), originalAssignment, 'CallSid retries keep the original assignment');
+  assert.equal(introAudioUrlForCall(originalIntro, '', 'CA-A'), originalIntro, 'Missing alternate intro falls back to original');
+  assert.equal(introAudioUrlForCall(originalIntro, 'http://example.com/alternate.mp3', 'CA-A'), originalIntro, 'Invalid alternate intro falls back to original');
 
   const token = encodeToken({ id: 'drive-1' }, secret, 1_000_000);
   assert.deepEqual(decodeToken(token, secret, 1_000_001), { id: 'drive-1', exp: 1_900 });

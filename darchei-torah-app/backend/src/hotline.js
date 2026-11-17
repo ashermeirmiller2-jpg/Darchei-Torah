@@ -165,12 +165,20 @@ function validIntroAudioUrl(value) {
   }
 }
 
+function introAudioUrlForCall(originalUrl, alternateUrl, callSid) {
+  const original = validIntroAudioUrl(originalUrl);
+  const alternate = validIntroAudioUrl(alternateUrl);
+  if (!alternate || !original) return original;
+  const digest = crypto.createHash('sha256').update(String(callSid || '')).digest();
+  return digest[0] < 128 ? original : alternate;
+}
+
 function menuPrompt(actionUrl, introAudioUrl = null) {
   const intro = validIntroAudioUrl(introAudioUrl);
   return twiml([
-    ...(intro ? [`<Play>${xmlEscape(intro)}</Play>`] : []),
-    say('Welcome to Shivti Torah.'),
     gather(actionUrl, [
+      ...(intro ? [`<Play>${xmlEscape(intro)}</Play>`] : []),
+      say('Welcome to Shivti Torah.'),
       say('Press 1 for featured shiurim.'),
       say('Press 2 to browse by Rabbi.'),
       say('Press 3 to browse by Category.'),
@@ -301,6 +309,7 @@ module.exports = {
   encodeToken,
   exactWebhookUrl,
   gather,
+  introAudioUrlForCall,
   isHotlineEnabled,
   maxMenuItems,
   menuPrompt,

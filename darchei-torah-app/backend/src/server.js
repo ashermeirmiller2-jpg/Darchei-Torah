@@ -17,7 +17,7 @@ const { displayRecordingTitle, hasDisplayableRecordingTitle } = require('./recor
 const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
-const { audioTokenFor, decodeToken, exactWebhookUrl, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
+const { audioTokenFor, decodeToken, exactWebhookUrl, introAudioUrlForCall, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
 const { createHotlineMenu } = require('./hotline-menu');
 const { createCallerLibrary } = require('./hotline-library');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
@@ -1205,8 +1205,12 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
   getHotlineCatalog().catch(() => {});
   let introUrl;
   try {
-    const intro = new URL(process.env.HOTLINE_INTRO_AUDIO_URL);
-    if (intro.protocol === 'https:') introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro.toString() }, hotlineSecret()))}`;
+    const intro = introAudioUrlForCall(
+      process.env.HOTLINE_INTRO_AUDIO_URL,
+      process.env.HOTLINE_INTRO_AUDIO_URL_ALT,
+      req.body?.CallSid,
+    );
+    if (intro) introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro }, hotlineSecret()))}`;
   } catch {}
   const callerId = hotlineCallerLibrary.callerId(req.body?.From);
   const profile = callerId ? await withDeadline(hotlineCallerLibrary.get(callerId), 350).catch(() => null) : null;

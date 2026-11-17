@@ -33,6 +33,7 @@ Set these Render environment variables on the existing Darchei backend service:
 - `SIGNALWIRE_VOICE_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/voice`
 - `SIGNALWIRE_GATHER_WEBHOOK_URL=https://darchei-torah.onrender.com/api/hotline/gather`
 - `HOTLINE_INTRO_AUDIO_URL`: optional HTTPS audio clip played before the welcome menu, for example `https://example.com/shivti-intro.mp3`
+- `HOTLINE_INTRO_AUDIO_URL_ALT`: optional second HTTPS intro clip; when valid alongside the original, CallSid deterministically assigns each call to one intro
 
 In the SignalWire Space, configure the existing local US number's voice webhook as **POST**:
 
