@@ -105,7 +105,15 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     return response ? download : withDeadline(download, 6000, 'Audio source took too long');
   }
 
-  return { open, keyFor };
+  async function get(token) {
+    await evict();
+    const key = keyFor(token);
+    return entries.get(key) || (pending.has(key)
+      ? withDeadline(pending.get(key), 150).catch(() => null)
+      : null);
+  }
+
+  return { open, get, keyFor };
 }
 
 module.exports = { createHotlineAudioCache };

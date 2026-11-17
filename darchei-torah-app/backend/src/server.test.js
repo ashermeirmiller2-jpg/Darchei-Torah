@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const fsSync = require('node:fs');
 const http = require('node:http');
+const { Readable } = require('node:stream');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -62,6 +63,10 @@ async function request(pathname, options) {
   const wrappedFile = { ...driveFile, id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
   const aacFile = { ...driveFile, id: 'aac-recording-1', name: 'Nov 5 2026.aac', mimeType: 'audio/aac' };
 
+  const slowFile = { ...aacFile, id: 'slow-aac-recording' };
+  const slowBytes = await fs.readFile(aacPath);
+  let releaseAudio;
+  const remainingAudio = new Promise((resolve) => { releaseAudio = resolve; });
   google.auth.GoogleAuth = class {
     async getAccessToken() { return 'test-access-token'; }
   };
@@ -70,6 +75,13 @@ async function request(pathname, options) {
       list: async () => ({ data: { files: [driveFile] } }),
       get: async (request) => {
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
+        if (request.fileId === slowFile.id) return request.alt === 'media'
+          ? { status: 200, headers: {}, data: Readable.from((async function* () {
+            const split = Math.floor(slowBytes.length * 0.85);
+            yield slowBytes.subarray(0, split);
+            await remainingAudio;
+            yield slowBytes.subarray(split);
+          })()) } : { data: slowFile };
         if (request.fileId === wrappedFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: fsSync.createReadStream(wrappedPath) } : { data: wrappedFile };
         if (request.fileId === aacFile.id) return request.alt === 'media'
@@ -212,7 +224,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 20);
+  assert.equal((await health.json()).version, 21);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -233,6 +245,9 @@ async function request(pathname, options) {
   assert.equal(laterMenuResponse.status, 200);
   assert.doesNotMatch(await laterMenuResponse.text(), /<Play>https:\/\/example\.com\/shivti-intro\.mp3<\/Play>/);
 
+  const warmToken = audioTokenFor(driveFile, process.env.SIGNALWIRE_SIGNING_KEY);
+  const warmAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${warmToken}`);
+  await warmAudio.arrayBuffer();
   const offsetToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 1);
   const offsetAudioResponse = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${encodeURIComponent(offsetToken)}`);
   assert.equal(offsetAudioResponse.status, 200);
@@ -277,6 +292,23 @@ async function request(pathname, options) {
   assert.deepEqual(seekMp3, fullMp3.subarray(-seekMp3.length));
   await fs.writeFile(mp3Path, seekMp3);
   assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1, 'Seek should play the complete remaining AAC audio');
+
+  const slowToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY);
+  const slowPlay = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowToken}`);
+  const slowSeekToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY, 30);
+  let slowSeek;
+  try {
+    slowSeek = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowSeekToken}`, {
+      signal: AbortSignal.timeout(3500),
+    });
+    assert.match(slowSeek.headers.get('content-type'), /^audio\/mpeg/,
+      'A skip must send playable audio while the full source is still downloading');
+  } finally {
+    releaseAudio();
+  }
+  await slowPlay.arrayBuffer();
+  await fs.writeFile(mp3Path, Buffer.from(await slowSeek.arrayBuffer()));
+  assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1);
 
   const wrappedToken = audioTokenFor(wrappedFile, process.env.SIGNALWIRE_SIGNING_KEY);
   const wrappedAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${wrappedToken}`);
