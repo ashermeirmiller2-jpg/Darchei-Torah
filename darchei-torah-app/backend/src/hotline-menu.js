@@ -114,7 +114,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
   function renderPlayback(callerId, catalog, state, callId, prefix = '', announce = false) {
     const recording = catalog.recordingsById.get(state.recordingId);
     if (!recording) return main(state, callId, t("This recording is no longer available. Please choose another shiur.", "Esta grabación ya no está disponible. Elija otra clase.", "ההקלטה אינה זמינה עוד. אנא בחרו שיעור אחר."));
-    const offsetSeconds = position({ ...state, paused: true }, recording);
+    const offsetSeconds = position({ offsetSeconds: state.offsetSeconds, paused: true }, recording);
     const title = recordingDetails(recording);
     const intro = prefix + (announce ? t(` Now playing: ${title}.`, ` Escuchando: ${title}.`, ` השיעור המושמע כעת: ${title}.`) : '');
     // Approximate time spent speaking before Play so seeking follows the current playback position.
@@ -394,12 +394,19 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         const failed = ended ? state.failed : Boolean(status?.failed || earlyEnd);
         if (!recording) return main({}, callId, t("This recording is no longer available.", "Esta grabación ya no está disponible.", "ההקלטה אינה זמינה עוד."));
         if (!digit && !state.paused) {
-          if (status?.preparing && (state.retryCount || 0) < 2) {
+          if (status?.continueAt && !status.failed && offsetSeconds + 4 >= status.continueAt) {
+            if (!(duration > 0 && status.continueAt >= duration - 1)) {
+              return playback(catalog, { ...state, offsetSeconds: status.continueAt, retryCount: 0 }, callId);
+            }
+            library?.stop(callerId, callId, null);
+            return playbackEnd(callId, { ...state, offsetSeconds, failed: false }, false);
+          }
+          if ((status?.preparing || (failed && state.offsetSeconds > 0)) && (state.retryCount || 0) < 2) {
             const retryCount = (state.retryCount || 0) + 1;
             const message = retryCount === 1
               ? t('The recording is loading. One moment.', 'La grabación se está cargando.', 'השיעור נטען. נא להמתין.')
               : '';
-            return playback(catalog, { ...state, offsetSeconds, retryCount }, callId, message);
+            return playback(catalog, { ...state, offsetSeconds: status?.preparing ? offsetSeconds : state.offsetSeconds, retryCount }, callId, message);
           }
           library?.stop(callerId, callId, failed ? resume : null);
           return playbackEnd(callId, { ...state, offsetSeconds, failed }, failed);

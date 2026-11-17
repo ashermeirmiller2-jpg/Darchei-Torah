@@ -224,7 +224,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 21);
+  assert.equal((await health.json()).version, 22);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -307,8 +307,14 @@ async function request(pathname, options) {
     releaseAudio();
   }
   await slowPlay.arrayBuffer();
-  await fs.writeFile(mp3Path, Buffer.from(await slowSeek.arrayBuffer()));
-  assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1);
+  const segment = Buffer.from(await slowSeek.arrayBuffer());
+  assert.equal(segment.length, Number(slowSeek.headers.get('content-length')));
+  await fs.writeFile(mp3Path, segment);
+  assert.ok(Math.abs(mp3Duration(mp3Path) - 12) < 0.5);
+  const continuationToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY, 42);
+  const continuation = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${continuationToken}`);
+  await fs.writeFile(mp3Path, Buffer.from(await continuation.arrayBuffer()));
+  assert.ok(Math.abs(mp3Duration(mp3Path) - 28) < 1);
 
   const wrappedToken = audioTokenFor(wrappedFile, process.env.SIGNALWIRE_SIGNING_KEY);
   const wrappedAudio = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${wrappedToken}`);

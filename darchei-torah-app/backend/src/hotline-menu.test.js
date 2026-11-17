@@ -181,6 +181,21 @@ async function run() {
   assert.match(help, /2 to resume/);
   assert.doesNotMatch(help, /5 minutes/);
   assert.match(await step(help, '*'), /5 minutes/);
+  const jumped = await step(next, '3');
+  const jumpState = state(jumped).value;
+  const jumpStart = jumpState.playedAt;
+  playbackStatus.set(jumpState.playbackId, {
+    startedAt: jumpStart, offsetSeconds: jumpState.offsetSeconds, continueAt: jumpState.offsetSeconds + 12,
+  });
+  clock = jumpStart + 1_000;
+  assert.equal(state(await step(jumped, '3')).value.offsetSeconds, jumpState.offsetSeconds + 31);
+  const rejected = await step(jumped);
+  assert.equal(state(rejected).value.offsetSeconds, jumpState.offsetSeconds, 'Rejected seek retries at the requested point');
+  clock = jumpStart + 12_000;
+  const continuedSegment = await step(jumped);
+  assert.equal(state(continuedSegment).value.offsetSeconds, jumpState.offsetSeconds + 12);
+  assert.match(continuedSegment, /<Play>/);
+  assert.doesNotMatch(continuedSegment, /<Say/);
   const failedId = state(next).value.playbackId;
   playbackStatus.set(failedId, { preparing: true });
   const retry = await step(next);
