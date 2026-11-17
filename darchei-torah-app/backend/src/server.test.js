@@ -124,6 +124,10 @@ async function request(pathname, options) {
   assert.equal(introResponse.status, 200);
   assert.match(introResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await introResponse.arrayBuffer()).byteLength > 0);
+  const alternateIntroResponse = await fetch(`${serverUrl(appServer)}/shivti-intro-alt.mp3`);
+  assert.equal(alternateIntroResponse.status, 200);
+  assert.match(alternateIntroResponse.headers.get('content-type') || '', /^audio\/mpeg/);
+  assert.ok((await alternateIntroResponse.arrayBuffer()).byteLength > 0);
 
   process.env.ADMIN_USERNAME = 'test-admin';
   process.env.ADMIN_PASSWORD = 'test-password';
