@@ -224,7 +224,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 1);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 23);
+  assert.equal((await health.json()).version, 24);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 

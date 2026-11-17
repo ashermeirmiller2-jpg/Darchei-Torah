@@ -21,6 +21,14 @@ async function run() {
   }
   recordings[0].title = 'Rabbi Cohen';
   recordings[0].name = 'Nov 5 2026 25th day of Cheshvan.aac';
+  const rootFolder = { id: 'rabbi-drive', name: 'Rabbi Cohen' };
+  const kiddushinFolder = { id: 'kiddushin-drive', name: 'Kiddushin' };
+  const bekiyusFolder = { id: 'bekiyus-drive', name: 'Bekiyus' };
+  recordings[990].title = 'Kiddushin Daf 42a';
+  recordings[990].folderPath = [rootFolder, kiddushinFolder, bekiyusFolder];
+  recordings[991].title = 'Kiddushin Daf 42b';
+  recordings[991].folderPath = [rootFolder, kiddushinFolder];
+  recordings[992].title = 'Kiddushin Daf 142';
   const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: [recordings[0], recordings[1]], categories: [
     { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' }, { id: 'shmuzin', name: 'Shmuzin' },
   ] });
@@ -251,6 +259,26 @@ async function run() {
   const rabbiSearch = await step(browse, '1');
   assert.match(rabbiSearch, /numDigits="3"/);
   assert.match(await step(rabbiSearch, '264'), /Press 1 for Rabbi Cohen/);
+  assert.match(browse, /3 to search by daf/);
+  const daf = await step(browse, '3');
+  assert.match(daf, /finishOnKey="#"/);
+  const dafResults = await step(daf, '42');
+  assert.match(dafResults, /Kiddushin Daf 42a/);
+  assert.deepEqual(state(dafResults).value.choices, ['recording-990']);
+  assert.equal(state(await step(dafResults, '*')).value.mode, 'daf-search');
+  assert.match(await step(daf, '9999'), /No Bekiyus/);
+  const rabbiResults = await step(rabbiSearch, '264');
+  const folders = await step(rabbiResults, '1');
+  assert.match(folders, /Press 1 for Kiddushin/);
+  assert.match(folders, /Press 2 for All shee-oo-rim here/);
+  const subfolders = await step(folders, '1');
+  assert.match(subfolders, /Press 1 for Bekiyus/);
+  const folderRecordings = await step(subfolders, '1');
+  assert.deepEqual(state(folderRecordings).value.choices, ['recording-990']);
+  assert.equal(state(await step(folderRecordings, '*')).value.mode, 'rabbi-folders');
+  const all = await step(subfolders, '2');
+  assert.deepEqual(state(all).value.choices, ['recording-990', 'recording-991']);
+  assert.equal(state(await step(folders, '*')).value.mode, 'rabbis');
   const noRabbi = await step(rabbiSearch, '722');
   assert.match(noRabbi, /no matching results/i);
   assert.equal(state(noRabbi).value.mode, 'rabbi-search');
