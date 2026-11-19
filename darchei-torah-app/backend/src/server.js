@@ -980,6 +980,7 @@ function recordingMetadata(content, file) {
 function buildHome(content, files, covers, folders = [], externalRecordings = []) {
   const driveIds = new Set(files.map((file) => String(file.id)));
   const additionalRecordings = externalRecordings.filter((recording) => !driveIds.has(String(recording.id)));
+  const externalRecordingIds = new Set(additionalRecordings.map((recording) => String(recording.id)));
   const rabbis = mergeRabbis(content, folders).filter((rabbi) => rabbi.enabled !== false);
   const rabbiById = new Map(rabbis.map((rabbi) => [rabbi.id, rabbi]));
   const recordings = [...files.map((file) => {
@@ -1023,7 +1024,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
   const thisWeekParsha = getThisWeekParsha(new Date(), recordingTimeZone, hebcalIsrael);
   const weeklyCategoryId = getWeeklyParshaSourceCategoryId(content.categories, content.settings);
   const weeklyCategoryIds = weeklyCategoryId ? getDescendantCategoryIds(content.categories, weeklyCategoryId) : new Set();
-  const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId)), thisWeekParsha);
+  const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId) || externalRecordingIds.has(String(recording.id))), thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
   return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, holidayShelves: getHolidayShelves(recordings, new Date(), recordingTimeZone, hebcalIsrael), thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
