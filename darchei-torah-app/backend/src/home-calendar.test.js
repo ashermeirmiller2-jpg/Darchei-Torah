@@ -81,6 +81,36 @@ async function run() {
     fiveDays, [], new Date('2026-11-15T16:00:00Z'), timeZone,
   ).map((recording) => recording.id), ['today', 'title-date']);
 
+  const { matchesHolidayRecording } = require('./holiday-matching');
+  const holidaySpellings = {
+    Chanukah: ['Chanukah', 'Chanuka', 'Chanukkah', 'Chanookah', 'Hanukkah', 'Hanukah', 'Hanuka', 'Hannukah', 'Hanouka', 'Khanukah', 'חנוכה', 'חֲנוּכָּה', 'חנכה', 'הלכות לחנוכה', 'בחנוכה', 'והחנוכה'],
+    Purim: ['Purim', 'Pourim', 'Shushan Purim', 'פורים', 'פּוּרִים', 'לפורים', 'בפורים', 'ולפורים', 'שושן פורים'],
+    Pesach: ['Pesach', 'Peisach', 'Pessach', 'Pesah', 'Pesakh', 'Paysach', 'Passover', 'Pass-over', 'Chag HaMatzot', 'Chag Hamatzos', 'פסח', 'פֶּסַח', 'לפסח', 'הפסח', 'חג המצות', 'חג האביב'],
+    Shavuot: ['Shvuos', 'Shavuot', 'Shavuos', 'Shavuoth', 'Shavous', 'Shovuos', 'Shevuos', 'Shavuous', 'Pentecost', 'שבועות', 'שָׁבוּעוֹת', 'לשבועות', 'חג השבועות', 'חג מתן תורה'],
+    'Rosh Hashanah': ['Rosh Hashanah', 'Rosh Hashana', 'Rosh Hashono', 'Rosh Hashonoh', 'Rosh Ha Shana', 'Rosh-Hashanah', 'RoshHashanah', 'ראש השנה', 'רֹאשׁ הַשָּׁנָה', 'בראש השנה', 'ר״ה', 'לר"ה'],
+    'Yom Kippur': ['Yom Kippur', 'Yom Kipur', 'Yom Kippour', 'Yom HaKippurim', 'Kippur', 'Day of Atonement', 'יום כיפור', 'יוֹם כִּפּוּר', 'יום הכיפורים', 'יום כפורים', 'יוה״כ', 'ליוהכ'],
+    Sukkot: ['Sukkot', 'Sukot', 'Sukkos', 'Sukos', 'Succot', 'Succos', 'Succoth', 'Sukkoth', 'Sukkah', 'Sukka', 'Hoshana Rabba', 'Hoshana Rabbah', 'סוכות', 'סֻכּוֹת', 'סוכה', 'הושענא רבה', 'לסוכות'],
+    'Shemini Atzeret & Simchat Torah': ['Simchas Toirah', 'Shemini Atzeret', 'Shmini Atzeres', 'Shimini Atseres', 'Shemini Atzereth', 'Simchat Torah', 'Simchas Torah', 'Simhat Torah', 'Simchath Torah', 'שמיני עצרת', 'שמחת תורה', 'לשמחת תורה', 'שִׂמְחַת תּוֹרָה'],
+    'Tu Bishvat': ['Tu Bishvat', "Tu B'Shvat", "Tu B’Shevat", 'Tu BiShevat', 'Tu BeShvat', 'TuBishvat', '15 Shevat', 'ט״ו בשבט', 'טו בשבט', 'טובשבט', 'חמישה עשר בשבט'],
+    'Lag BaOmer': ['Lag BaOimer', 'Lag BaOmer', "Lag B'Omer", 'Lag B’Omer', 'Lag LaOmer', "Lag L'Omer", 'LagBaOmer', 'ל״ג בעומר', 'לג בעומר', 'לג לעומר', 'בלג בעומר'],
+    'Tisha B’Av': ['Tisha BAv', "Tisha B'Av", 'Tishah BeAv', 'Tisha B Av', 'Ninth of Av', '9 Av', 'תשעה באב', 'תִּשְׁעָה בְּאָב', 'ט׳ באב', 'ט באב'],
+  };
+  let variants = 0;
+  for (const [holiday, spellings] of Object.entries(holidaySpellings)) {
+    for (const spelling of spellings) {
+      assert.equal(matchesHolidayRecording({ title: `Shiur: ${spelling} - halachot` }, holiday), true, `${holiday}: ${spelling}`);
+      variants++;
+    }
+  }
+  assert.equal(matchesHolidayRecording({ title: 'November class', name: 'Hanukkah original recording.mp3' }, 'Chanukah'), true);
+  assert.equal(matchesHolidayRecording({ title: 'November class', categoryPath: [{ name: 'חנוכה' }] }, 'Chanukah'), true);
+  assert.equal(matchesHolidayRecording({ title: 'November class', holidays: ['Chanookah'] }, 'Chanukah'), true);
+  for (const title of ['Yom Kippurim', 'יום הכיפורים', 'יום כפורים', 'NotPurim', 'Purimlike']) assert.equal(matchesHolidayRecording({ title }, 'Purim'), false, title);
+  for (const title of ['Rosh Chodesh', 'Unrelated shiur', 'Passoverish', 'overpassover']) assert.equal(matchesHolidayRecording({ title }, title.includes('Rosh') ? 'Rosh Hashanah' : 'Pesach'), false, title);
+  const allMatches = Array.from({ length: 150 }, (_, index) => ({ id: `holiday-${index}`, title: holidaySpellings.Chanukah[index % holidaySpellings.Chanukah.length] }));
+  assert.equal(getHolidayShelves([...allMatches, allMatches[0]], new Date('2026-11-20T16:00:00Z'), timeZone).find((shelf) => shelf.name === 'Chanukah').recordings.length, 150, 'Include all matches, without duplicates or a shelf-size cap');
+  console.log(`Holiday spelling tests passed: ${variants} English/Hebrew variants`);
+
   const holidayRecordings = ['Chanukah', 'Hanukah', 'Chanookah', 'Hanukkah', 'חֲנוּכָּה', 'Unrelated shiur']
     .map((title, index) => ({ title, id: String(index) }));
   const chanukah = (day) => getHolidayShelves(holidayRecordings, new Date(day + 'T16:00:00Z'), timeZone)
@@ -121,3 +151,4 @@ run().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
