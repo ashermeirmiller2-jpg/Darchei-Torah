@@ -321,7 +321,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       if (digit === '0') return shortcutsPrompt(callId, state);
       if (digit === '2') return browsePrompt(callId, state);
       if (digit === '6') return shmuzPrompt(callId, state);
-      if (!['1', '3', '4', '5', '7', '8'].includes(digit)) return main(state, callId, t("Please choose one of the listed options.", "Elija una de las opciones anunciadas.", "אנא בחרו una de las opciones anunciadas."));
+      if (!['1', '3', '4', '5', '7', '8'].includes(digit)) return main(state, callId, t("Please choose one of the listed options.", "Elija una de las opciones anunciadas.", "אנא בחרו אחת מהאפשרויות ששמעתם."));
     }
     if (state.mode === 'browse') {
       if (digit === '1') return rabbiSearchPrompt(callId, state);
