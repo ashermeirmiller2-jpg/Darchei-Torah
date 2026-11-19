@@ -1,3 +1,4 @@
+const { createHotlineContacts } = require('./hotline-contacts');
 const crypto = require('node:crypto');
 const { searchCatalog } = require('./search-engine');
 const { execFile, spawn } = require('node:child_process');
@@ -1205,6 +1206,20 @@ function updateHotlinePlayback(id, status) {
   });
   if (hotlinePlaybackStatus.size > 1000) hotlinePlaybackStatus.delete(hotlinePlaybackStatus.keys().next().value);
 }
+const hotlineContacts = createHotlineContacts({
+  read: (file) => readStoredFile(file, { strict: true }),
+  write: writeStoredFile,
+  secret: hotlineSecret,
+});
+app.post('/api/admin/hotline-contacts', requireAdmin, express.text({ type: ['text/plain', 'text/csv', 'text/tab-separated-values'], limit: '1mb' }), async (req, res) => {
+  if (typeof req.body !== 'string') return res.status(400).json({ error: 'Upload a Google CSV or pasted contact table.' });
+  try {
+    res.set('Cache-Control', 'no-store').json(await hotlineContacts.importText(req.body));
+  } catch (error) {
+    const invalid = /Google CSV|incomplete quoted|No usable/.test(error.message);
+    res.status(invalid ? 400 : 503).json({ error: invalid ? error.message : 'Unable to save contacts. Please retry.' });
+  }
+});
 const hotlineMenus = createHotlineMenu({
   audioStatus: (id) => hotlinePlaybackStatus.get(id),
   library: hotlineCallerLibrary,
@@ -1240,8 +1255,11 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
     if (intro) introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro }, hotlineSecret()))}`;
   } catch {}
   const callerId = hotlineCallerLibrary.callerId(req.body?.From);
-  const profile = callerId ? await withDeadline(hotlineCallerLibrary.get(callerId), 350).catch(() => null) : null;
-  hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl, profile?.resume));
+  const [profile, firstName] = await Promise.all([
+    callerId ? withDeadline(hotlineCallerLibrary.get(callerId), 350).catch(() => null) : null,
+    callerId ? withDeadline(hotlineContacts.firstName(req.body?.From), 350).catch(() => null) : null,
+  ]);
+  hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl, profile?.resume, firstName));
   recordHotlineTiming('answerWebhook', started, 500);
 });
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {

@@ -68,10 +68,10 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     return action.toString();
   }
   const listen = (state, callId, prompt, options) => twiml([gather(url(state, callId), prompt, options)]);
-  const main = (state, callId, prefix = '', intro = '') => listen({ mode: 'main', resume: state.resume }, callId, [
+  const main = (state, callId, prefix = '', intro = '', firstName = null) => listen({ mode: 'main', resume: state.resume }, callId, [
     prefix && say(prefix),
     intro,
-    say(t("Welcome to Shivti Torah!", "Bienvenido a Shivti Torah.", "ברוכים הבאים לקו שבתי תורה."), true),
+    say(t(firstName ? `Hey ${firstName}, welcome to Shivti Torah!` : "Welcome to Shivti Torah!", "Bienvenido a Shivti Torah.", "ברוכים הבאים לקו שבתי תורה."), true),
     offerLanguages && speak(isHebrew ? 'לאנגלית, הקישו סולמית.' : 'לִלְשׁוֹן הַקּוֹדֶשׁ, הַקִּישׁוּ סוּלָמִית.', hebrewVoice),
     offerLanguages && (isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice)),
     say(mainChoices),
@@ -587,10 +587,10 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     }
   }
 
-  function voice(callId = '', introAudioUrl = '', resume = null) {
+  function voice(callId = '', introAudioUrl = '', resume = null, firstName = null) {
     let intro = '';
     try { const value = new URL(introAudioUrl); if (value.protocol === 'https:') intro = `<Play>${xmlEscape(value.toString())}</Play>`; } catch {}
-    return main({ resume }, callId, '', intro);
+    return main({ resume }, callId, '', intro, firstName);
   }
   return { voice, respond, main };
 }
