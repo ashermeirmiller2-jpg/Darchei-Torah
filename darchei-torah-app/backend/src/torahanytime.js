@@ -1,11 +1,11 @@
 const defaultApiBaseUrl = 'https://api.torahanytime.com';
 
-function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null) {
+function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rabbiFolderId = process.env.TORAHANYTIME_RABBI_FOLDER_ID || '1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh') {
   const id = Number(lecture?.id);
   const audioUrl = String(lecture?.audio_url || lecture?.proxy_mp3_url || '').trim();
   if (!Number.isSafeInteger(id) || id <= 0 || !/^https?:\/\//i.test(audioUrl)) return null;
-  const speakerName = 'Rabbi Pfeifer';
-  const speakerFolderId = `torahanytime-speaker-${speakerId}`;
+  const speakerName = 'Rabbi M Pfeifer';
+  const speakerFolderId = String(rabbiFolderId).trim();
   const yearFolderId = Number.isInteger(hebrewYear) ? `torahanytime-year-${speakerId}-${hebrewYear}` : `torahanytime-year-${speakerId}-unknown`;
   const folderPath = [{ id: speakerFolderId, name: 'Rabbi Menachem Feifer' }, {
     id: yearFolderId,
@@ -17,11 +17,11 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null) {
     title: String(lecture.title || '').trim() || `Rabbi Pfeifer Shiur ${id}`,
     name: String(lecture.title || '').trim() || `Rabbi Pfeifer Shiur ${id}`,
     description: lecture.desc ? String(lecture.desc) : null,
-    rabbiId: `torahanytime-speaker-${speakerId}`,
+    rabbiId: speakerFolderId,
     rabbiName: speakerName,
-    categoryId: `torahanytime-speaker-${speakerId}`,
-    category: speakerName,
-    categoryPath: [{ id: `torahanytime-speaker-${speakerId}`, name: speakerName }],
+    categoryId: null,
+    category: null,
+    categoryPath: [],
     durationSeconds: Number.isFinite(Number(lecture.duration)) ? Number(lecture.duration) : null,
     recordingDate: lecture.date_recorded || null,
     recordedAt: lecture.date_recorded || lecture.date_to_show || lecture.date_created || null,
