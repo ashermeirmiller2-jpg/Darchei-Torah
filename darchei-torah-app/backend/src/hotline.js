@@ -50,8 +50,25 @@ function say(text, options = {}) {
   const escapedText = xmlEscape(spokenText);
   const speech = isEnglish ? escapedText.replace(/\bRabbi Y Feldsteen\b/g,
     '<phoneme alphabet="ipa" ph="ˈræbaɪ waɪ ˈfɛldstiːn">Rabbi Y Feldsteen</phoneme>') : escapedText;
+  const pronunciationRules = [
+    [/\\b(?:chanukah|chanukkah|hanukah|hanukkah|chanookah)\\b/gi, 'Kha-noo-kah'],
+    [/\\b(?:shavuot|shavuos|shavuoth)\\b/gi, 'Shah-voo-oht'],
+    [/\\b(?:sukkot|sukkos|succos|succot)\\b/gi, 'Soo-koht'],
+    [/\\b(?:pesach|pessach)\\b/gi, 'Peh-sakh'],
+    [/\\b(?:rosh hashana|rosh hashanah|rosh hashonoh)\\b/gi, 'Rosh hah-shah-nah'],
+    [/\\b(?:yom kippur|yom kippurim)\\b/gi, 'Yohm kee-poor'],
+    [/\\b(?:simchat torah|simchas torah)\\b/gi, 'Sim-khat Torah'],
+    [/\\b(?:shmuz|shmooz)\\b/gi, 'shmooz'],
+    [/\\b(?:shmuessin|shmuessen|shmuesin|shmuzin)\\b/gi, 'shmoo-ess-in'],
+    [/\\b(?:bekiyus|bikiyus|bekius)\\b/gi, 'beh-kee-oos'],
+    [/\\b(?:biyun|beyun|iyun)\\b/gi, 'ee-yoon'],
+    [/\\b(?:cheshvan|heshvan)\\b/gi, 'Khesh-vahn'],
+    [/\\b(?:kislev|kisleiv)\\b/gi, 'Kiss-lev'],
+  ];
+  const pronounced = isEnglish ? pronunciationRules.reduce((value, [pattern, alias]) =>
+    value.replace(pattern, (word) => `<sub alias="${alias}">${word}</sub>`), speech) : speech;
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
-  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${speech}</prosody>` : speech}</Say>`;
+  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${pronounced}</prosody>` : pronounced}</Say>`;
 }
 
 function gather(action, prompt, options = {}) {
