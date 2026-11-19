@@ -38,6 +38,7 @@ function parseContacts(text) {
   for (const values of rows) {
     const candidate = String(values[first] || '').trim();
     const fullName = nameColumns.map((index) => String(values[index] || '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+    if (/^rabbi\b/i.test(fullName)) { skipped += 1; continue; }
     const titled = /^(rabbi\s+|mr\.\s*|mr\s+)(.+)$/i.exec(fullName);
     const titleName = titled?.[2].trim().replace(/\s*\([^)]*\)\s*$/, '').trim();
     const validFullName = titleName && titleName.split(/\s+/).every((part) => /^\p{L}[\p{L}'’.-]*$/u.test(part));
@@ -97,7 +98,8 @@ function createHotlineContacts({ read, write, secret }) {
   }
   async function firstName(number) {
     const phone = normalizePhone(number);
-    return phone ? (await get())[digest(phone)] || null : null;
+    const name = phone ? (await get())[digest(phone)] || null : null;
+    return /^rabbi\b/i.test(String(name || '')) ? null : name;
   }
   return { importText, firstName };
 }

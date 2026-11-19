@@ -32,8 +32,8 @@ const { createHotlineMenu } = require('./hotline-menu');
     'Mr. Test Example,,,,+12025550108',
     'Mr. Furniture,,,,+12025550109',
   ].join('\n'));
-  assert.equal(titled.contacts.get('+12025550103'), 'Rabbi Dovid Example');
-  assert.equal(titled.contacts.get('+12025550104'), 'Rabbi Daniel Example');
+  assert.equal(titled.contacts.get('+12025550103'), undefined);
+  assert.equal(titled.contacts.get('+12025550104'), undefined);
   assert.equal(titled.contacts.get('+12025550105'), 'Mr. Example');
   assert.equal(titled.contacts.get('+12025550106'), 'Mr. Example');
   assert.equal(titled.contacts.get('+12025550107'), 'Mr. Example');
