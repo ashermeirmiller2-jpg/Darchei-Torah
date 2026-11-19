@@ -1485,7 +1485,7 @@ app.get('/api/recordings', async (_req, res) => { try { const [content, contents
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {
   const requestedFolderId = req.params.folderId;
   const torahAnytimeRootId = `torahanytime-speaker-${torahAnytimeSpeakerId}`;
-  const torahAnytimeYearMatch = /^torahanytime-year-(\\d+)-(\\d{4}|unknown)$/.exec(requestedFolderId);
+  const torahAnytimeYearMatch = /^torahanytime-year-(\d+)-(\d{4}|unknown)$/.exec(requestedFolderId);
   if (requestedFolderId === torahAnytimeRootId || (torahAnytimeYearMatch && torahAnytimeYearMatch[1] === torahAnytimeSpeakerId)) {
     const externalRecordings = await getTorahAnytimeRecordings();
     if (requestedFolderId === torahAnytimeRootId) {
