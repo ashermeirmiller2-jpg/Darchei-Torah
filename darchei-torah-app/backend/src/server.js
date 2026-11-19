@@ -1144,7 +1144,7 @@ async function getHotlineCatalog() {
     const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
     // Telephone menus need no artwork or cover downloads.
     const home = buildHome(content, files, {}, discovery.rootContents.folders, externalRecordings);
-    return normalizeCatalog({ recordings: home.recordings, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories });
+    return normalizeCatalog({ recordings: home.recordings, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories, holidays: home.holidayShelves });
   });
   hotlineCatalogPromise = withDeadline(source, 30000).then((value) => {
     hotlineCatalogCache = { value, loadedAt: Date.now(), expiresAt: Date.now() + 5 * 60 * 1000 };

@@ -243,6 +243,16 @@ function normalizeCatalog(catalog) {
       };
     })
     .filter((category) => category.recordingIds.length);
+  const holidays = (Array.isArray(catalog?.holidays) ? catalog.holidays : [])
+    .filter((holiday) => holiday?.name)
+    .map((holiday) => ({
+      id: String(holiday.name).trim(),
+      name: String(holiday.name).trim(),
+      recordingIds: (Array.isArray(holiday.recordings) ? holiday.recordings : [])
+        .map((recording) => recording?.id)
+        .filter((id) => recordings.some((recording) => recording.id === id)),
+    }))
+    .filter((holiday) => holiday.id && holiday.recordingIds.length);
   const parsha = catalog?.parsha || [];
   const parshaByRabbi = new Map();
   for (const recording of parsha) {
@@ -260,6 +270,7 @@ function normalizeCatalog(catalog) {
     ...indexLibrary(recordings),
     featured: (catalog?.featured || recordings.filter((recording) => recording.featured)),
     parsha,
+    holidays,
     parshaByRabbi,
     shmuz,
     pfeifer: recordings.filter((recording) => recording.source === 'torahanytime' || /pfeifer/i.test(`${recording.rabbiName || ''} ${recording.category || ''}`)).slice(0, maxMenuItems),
