@@ -708,19 +708,6 @@ async function getTorahAnytimeRecordings() {
   return torahAnytimePromise;
 }
 
-function torahAnytimeRabbi() {
-  return {
-    id: `torahanytime-speaker-${torahAnytimeSpeakerId}`,
-    name: torahAnytimeSpeakerName,
-    description: `Explore ${torahAnytimeSpeakerName}'s shiurim`,
-    biography: '',
-    photoUrl: null,
-    featured: false,
-    enabled: true,
-    sortOrder: 0,
-  };
-}
-
 function sign(value) { return crypto.createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(value).digest('base64url'); }
 function makeSession(username) { const payload = Buffer.from(JSON.stringify({ username, expiresAt: Math.floor(Date.now() / 1000) + sessionDurationSeconds })).toString('base64url'); return `${payload}.${sign(payload)}`; }
 function constantTimeEqual(left, right) {
