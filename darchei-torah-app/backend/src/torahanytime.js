@@ -1,10 +1,16 @@
 const defaultApiBaseUrl = 'https://api.torahanytime.com';
 
-function normalizeTorahAnytimeLecture(lecture, speakerId) {
+function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null) {
   const id = Number(lecture?.id);
   const audioUrl = String(lecture?.audio_url || lecture?.proxy_mp3_url || '').trim();
   if (!Number.isSafeInteger(id) || id <= 0 || !/^https?:\/\//i.test(audioUrl)) return null;
   const speakerName = 'Rabbi Pfeifer';
+  const speakerFolderId = `torahanytime-speaker-${speakerId}`;
+  const yearFolderId = Number.isInteger(hebrewYear) ? `torahanytime-year-${speakerId}-${hebrewYear}` : `torahanytime-year-${speakerId}-unknown`;
+  const folderPath = [{ id: speakerFolderId, name: 'Rabbi Menachem Feifer' }, {
+    id: yearFolderId,
+    name: Number.isInteger(hebrewYear) ? String(hebrewYear) : 'Year unavailable',
+  }];
   return {
     id: `torahanytime-${id}`,
     externalId: id,
@@ -21,6 +27,7 @@ function normalizeTorahAnytimeLecture(lecture, speakerId) {
     recordedAt: lecture.date_recorded || lecture.date_to_show || lecture.date_created || null,
     createdTime: lecture.date_created || null,
     recordedDateLabel: lecture.date_recorded || null,
+    folderPath,
     streamUrl: audioUrl,
     coverUrl: lecture.thumbnail_url || null,
     mimeType: 'audio/mpeg',
@@ -58,7 +65,23 @@ async function fetchTorahAnytimeRecordings({
     all.push(...lectures);
     if (lectures.length < limit || all.length >= Number(payload?.resultsCount || 0)) break;
   }
-  return all.map((lecture) => normalizeTorahAnytimeLecture(lecture, normalizedSpeakerId)).filter(Boolean);
+  const { HDate } = await import('@hebcal/core');
+  const withYearFolders = all.map((lecture) => {
+    const rawDate = lecture?.date_recorded || lecture?.date_to_show || lecture?.date_created;
+    let dateOnly = typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
+    if (!dateOnly && rawDate) {
+      const parsed = new Date(rawDate);
+      if (!Number.isNaN(parsed.getTime())) dateOnly = parsed.toISOString().slice(0, 10);
+    }
+    let hebrewYear = null;
+    if (dateOnly) {
+      try {
+        hebrewYear = new HDate(new Date(`${dateOnly}T12:00:00.000Z`)).getFullYear();
+      } catch {}
+    }
+    return normalizeTorahAnytimeLecture(lecture, normalizedSpeakerId, hebrewYear);
+  });
+  return withYearFolders.filter(Boolean);
 }
 
 module.exports = { fetchTorahAnytimeRecordings, normalizeTorahAnytimeLecture };
