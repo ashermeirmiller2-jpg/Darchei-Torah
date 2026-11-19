@@ -29,7 +29,7 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
     recordedDateLabel: lecture.date_recorded || null,
     folderPath,
     streamUrl: audioUrl,
-    coverUrl: lecture.thumbnail_url || null,
+    coverUrl: `/api/rabbis/${encodeURIComponent(speakerFolderId)}/photo`,
     mimeType: 'audio/mpeg',
     source: 'torahanytime',
     visible: lecture.display_active !== false,
