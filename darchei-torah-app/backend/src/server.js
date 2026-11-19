@@ -1482,7 +1482,30 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
   }
 });
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: [...contents.recordings.map((file) => recordingMetadata(content, file)), ...externalRecordings], folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
-app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try { const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
+app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {
+  const requestedFolderId = req.params.folderId;
+  const torahAnytimeRootId = `torahanytime-speaker-${torahAnytimeSpeakerId}`;
+  const torahAnytimeYearMatch = /^torahanytime-year-(\\d+)-(\\d{4}|unknown)$/.exec(requestedFolderId);
+  if (requestedFolderId === torahAnytimeRootId || (torahAnytimeYearMatch && torahAnytimeYearMatch[1] === torahAnytimeSpeakerId)) {
+    const externalRecordings = await getTorahAnytimeRecordings();
+    if (requestedFolderId === torahAnytimeRootId) {
+      const yearFolders = new Map();
+      for (const recording of externalRecordings) {
+        const yearFolder = recording.folderPath?.[1];
+        if (yearFolder?.id && yearFolder.name) yearFolders.set(yearFolder.id, yearFolder);
+      }
+      const folders = [...yearFolders.values()].sort((left, right) => {
+        if (left.name === 'Year unavailable') return 1;
+        if (right.name === 'Year unavailable') return -1;
+        return Number(right.name) - Number(left.name);
+      });
+      return res.json({ folder: { id: torahAnytimeRootId, name: torahAnytimeSpeakerName }, recordings: [], folders });
+    }
+    const folder = { id: requestedFolderId, name: torahAnytimeYearMatch[2] === 'unknown' ? 'Year unavailable' : torahAnytimeYearMatch[2] };
+    const recordings = externalRecordings.filter((recording) => recording.folderPath?.some((item) => item.id === requestedFolderId));
+    return res.json({ folder, recordings, folders: [] });
+  }
+  const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping()]); const recordings = buildHome(content, contents.recordings, covers, [folder]).recordings; res.json({ folder, recordings, folders: contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)) }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (req, res) => { try { if (req.query.summary === '1') return res.json(await buildHomeSummary()); const [content, covers, discovery, externalRecordings] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings); const { _recordingIndex, ...publicHome } = home; res.json({ ...publicHome, folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('load homepage', error); console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/home/calendar', async (_req, res) => {
   try {
