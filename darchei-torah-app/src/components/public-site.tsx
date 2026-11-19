@@ -50,7 +50,7 @@ function triggerDownload(recordingUrl: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
+export type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; imageUrl?: string | null; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
@@ -84,7 +84,7 @@ function BrandedCover({ style }: { style: object }) {
   return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={shivtiLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
-function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
+export function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
   const router = useRouter();
   const pathname = usePathname();
   const { activeRecording } = useListener();
@@ -196,7 +196,7 @@ export function LibraryLoadingState() {
   );
 }
 
-function RecordingCard({ recording, compact = false }: { recording: Recording; compact?: boolean }) {
+export function RecordingCard({ recording, compact = false }: { recording: Recording; compact?: boolean }) {
   const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
   const active = activeRecording?.id === recording.id;
   const title = normalizeRecordingTitle(recording.title);
@@ -938,3 +938,4 @@ const styles = StyleSheet.create({
   loadingWaveBar: { backgroundColor: '#159b95', borderRadius: 2, width: 3 },
   loadingMessage: { color: '#087e79', fontSize: 14, fontWeight: '700', lineHeight: 20, textAlign: 'center' },
 });
+
