@@ -614,6 +614,14 @@ function invalidateRecordingDiscovery() {
 
 async function assertFolderUnderRoot(requestedFolderId) {
   if (requestedFolderId === folderId) return { id: folderId, name: 'Recordings', parentId: null };
+  if (discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs) {
+    const rootFolder = discoveryCache.rootContents.folders.find((folder) => folder.id === requestedFolderId);
+    if (rootFolder) return { id: rootFolder.id, name: rootFolder.name, parentId: folderId };
+    for (const entry of discoveryCache.entries) {
+      const index = (entry.folderPath || []).findIndex((folder) => folder.id === requestedFolderId);
+      if (index >= 0) return { ...entry.folderPath[index], parentId: index ? entry.folderPath[index - 1].id : folderId };
+    }
+  }
   const drive = await getDrive();
   const initial = await drive.files.get({ fileId: requestedFolderId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
   if (initial.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
@@ -1511,7 +1519,7 @@ app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(r
     const recordings = externalRecordings.filter((recording) => recording.folderPath?.some((item) => item.id === requestedFolderId));
     return res.json({ folder, recordings, folders: [] });
   }
-  const folder = await assertFolderUnderRoot(req.params.folderId); const [content, contents, covers, externalRecordings] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping(), getTorahAnytimeRecordings()]); const isFeiferRoot = folder.id === torahAnytimeRootId; const existingYearFolders = isFeiferRoot ? contents.folders : (folder.parentId === torahAnytimeRootId && hebrewYearFromFolderName(folder.name) ? [folder] : []); const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, existingYearFolders); const recordings = buildHome(content, contents.recordings, covers, [folder], mappedExternalRecordings).recordings.filter((recording) => recording.rabbiId === folder.id || contents.recordings.some((file) => file.id === recording.id) || (folder.parentId === torahAnytimeRootId && recording.folderPath?.[1]?.id === folder.id)); const childFolders = contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)); if (isFeiferRoot) { const existingYearNames = new Set(contents.folders.map((childFolder) => hebrewYearFromFolderName(childFolder.name)).filter(Boolean)); const virtualYears = new Map(); for (const recording of externalRecordings) { const yearFolder = recording.folderPath?.[1]; if (yearFolder?.id && yearFolder.name && !existingYearNames.has(hebrewYearFromFolderName(yearFolder.name))) virtualYears.set(yearFolder.id, yearFolder); } childFolders.push(...[...virtualYears.values()].map((childFolder) => publicFolder(childFolder, torahAnytimeRootId))); } res.json({ folder, recordings, folders: childFolders }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
+  const folder = await assertFolderUnderRoot(req.params.folderId); const isFeiferRoot = folder.id === torahAnytimeRootId; const needsExternalRecordings = isFeiferRoot || folder.parentId === torahAnytimeRootId; const [content, contents, covers, externalRecordings] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping(), needsExternalRecordings ? getTorahAnytimeRecordings() : Promise.resolve([])]); const existingYearFolders = isFeiferRoot ? contents.folders : (folder.parentId === torahAnytimeRootId && hebrewYearFromFolderName(folder.name) ? [folder] : []); const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, existingYearFolders); const recordings = buildHome(content, contents.recordings, covers, [folder], mappedExternalRecordings).recordings.filter((recording) => recording.rabbiId === folder.id || contents.recordings.some((file) => file.id === recording.id) || (folder.parentId === torahAnytimeRootId && recording.folderPath?.[1]?.id === folder.id)); const childFolders = contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)); if (isFeiferRoot) { const existingYearNames = new Set(contents.folders.map((childFolder) => hebrewYearFromFolderName(childFolder.name)).filter(Boolean)); const virtualYears = new Map(); for (const recording of externalRecordings) { const yearFolder = recording.folderPath?.[1]; if (yearFolder?.id && yearFolder.name && !existingYearNames.has(hebrewYearFromFolderName(yearFolder.name))) virtualYears.set(yearFolder.id, yearFolder); } childFolders.push(...[...virtualYears.values()].map((childFolder) => publicFolder(childFolder, torahAnytimeRootId))); } res.json({ folder, recordings, folders: childFolders }); } catch (error) { console.error('folder recordings failed', safeErrorCode(error)); res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to load folder', code: safeErrorCode(error) }); } });
 app.get('/api/home', async (req, res) => { try { if (req.query.summary === '1') return res.json(await buildHomeSummary()); const [content, covers, discovery, externalRecordings] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings); const { _recordingIndex, ...publicHome } = home; res.json({ ...publicHome, folders: discovery.rootContents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('load homepage', error); console.error('home failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load homepage' }); } });
 app.get('/api/home/calendar', async (_req, res) => {
   try {
@@ -1559,8 +1567,36 @@ app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
     res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to browse Drive folders', code: safeErrorCode(error) });
   }
 });
-app.get('/api/rabbis', async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); const rabbis = mergeRabbis(content, contents.folders); res.json({ rabbis: rabbis.filter((rabbi) => rabbi.enabled !== false).sort((a, b) => (Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) || a.name.localeCompare(b.name)).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load rabbis' }); } });
-app.get('/api/rabbis/:id', async (req, res) => { try { const [content, covers, discovery, externalRecordings] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const rabbis = mergeRabbis(content, discovery.rootContents.folders); const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id); if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' }); const files = discovery.entries.filter((entry) => entry.folder?.id === rabbi.id).map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings); res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)).sort(newestRecordingFirst)}); } catch { res.status(500).json({ error: 'Unable to load Rabbi profile' }); } });
+app.get('/api/rabbis', async (_req, res) => {
+  try {
+    // Rabbi metadata already lives in the saved catalog and root Drive folders.
+    // Do not download an external lecture catalog to display this directory.
+    const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]);
+    res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) });
+  } catch (error) {
+    console.error('rabbi directory failed', safeErrorCode(error));
+    res.status(503).json({ error: 'The Rabbis directory is temporarily unavailable. Please try again.' });
+  }
+});
+app.get('/api/rabbis/:id', async (req, res) => {
+  try {
+    if (req.query.summary === '1') {
+      const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]);
+      const rabbi = mergeRabbis(content, contents.folders).find((item) => item.id === req.params.id || item.name === req.params.id);
+      if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' });
+      return res.json({ rabbi: publicRabbi(rabbi) });
+    }
+    const [content, covers, discovery, externalRecordings] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]);
+    const rabbis = mergeRabbis(content, discovery.rootContents.folders);
+    const rabbi = rabbis.find((item) => item.id === req.params.id || item.name === req.params.id) || findEntity(content.rabbis, req.params.id);
+    if (!rabbi || rabbi.enabled === false) return res.status(404).json({ error: 'Rabbi not found' });
+    const files = discovery.entries.filter((entry) => entry.folder?.id === rabbi.id).map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
+    const home = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings);
+    res.json({ rabbi: publicRabbi(rabbi), recordings: home.recordings.filter((recording) => recording.rabbiId === rabbi.id || (!recording.rabbiId && recording.rabbiName === rabbi.name)).sort(newestRecordingFirst) });
+  } catch {
+    res.status(503).json({ error: 'Unable to load Rabbi profile' });
+  }
+});
 app.get('/api/time-frame', async (req, res) => { const targetMinutes = Number(req.query.minutes); const requestedDate = String(req.query.date || '').trim(); if (!Number.isInteger(targetMinutes) || targetMinutes < 5 || targetMinutes > 120) return res.status(400).json({ error: 'Minutes must be an integer between 5 and 120' }); if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) return res.status(400).json({ error: 'Date must use YYYY-MM-DD' }); try { const [content, covers, discovery, externalRecordings] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const allRecordings = buildHome(content, files, covers, discovery.rootContents.folders, externalRecordings).recordings; const dateRecordings = requestedDate ? allRecordings.filter((recording) => recording.recordingDate === requestedDate) : allRecordings; const durationPendingCount = dateRecordings.filter((recording) => !Number.isFinite(Number(recording.durationSeconds)) || Number(recording.durationSeconds) <= 0).length; const recordings = findTimeFrameRecordings(dateRecordings, targetMinutes); res.json({ targetMinutes, requestedDate: requestedDate || null, toleranceMinutes: timeFrameToleranceMinutes(targetMinutes), recordings, scannedRecordingCount: dateRecordings.length, durationPendingCount, complete: durationPendingCount === 0 }); } catch (error) { console.error('time frame failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to find recordings for this time frame' }); } });
 app.get('/api/collections', async (_req, res) => { try { const [content, files, covers, externalRecordings] = await Promise.all([readContent(), listRecordings(), readMapping(), getTorahAnytimeRecordings()]); const home = buildHome(content, files, covers, [], externalRecordings); res.json({ collections: collectionCatalog(content, home.recordings).map((item) => ({ ...item, recordingCount: item.recordingIds.length })) }); } catch { res.status(500).json({ error: 'Unable to load collections' }); } });
 app.get('/api/collections/:id', async (req, res) => { try { const [content, files, covers, externalRecordings] = await Promise.all([readContent(), listRecordings(), readMapping(), getTorahAnytimeRecordings()]); const home = buildHome(content, files, covers, [], externalRecordings); const collection = collectionCatalog(content, home.recordings).find((item) => item.id === req.params.id); if (!collection) return res.status(404).json({ error: 'Collection not found' }); res.json({ collection, recordings: (collection.recordingIds || []).map((id) => home._recordingIndex[id]).filter(Boolean) }); } catch { res.status(500).json({ error: 'Unable to load collection' }); } });
@@ -1931,6 +1967,3 @@ if (require.main === module) {
 }
 
 module.exports = { app, getTorahAnytimeRecordings };
-
-
-

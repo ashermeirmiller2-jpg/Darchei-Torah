@@ -5,6 +5,27 @@ type CacheEntry = { expiresAt: number; value: unknown };
 const responseCache = new Map<string, CacheEntry>();
 const pendingRequests = new Map<string, Promise<unknown>>();
 
+export function getCachedPublicJson<T>(path: string): T | undefined {
+  const entry = responseCache.get(apiUrl(path));
+  return entry && entry.expiresAt > Date.now() ? entry.value as T : undefined;
+}
+
+function cacheResponse(path: string, value: unknown, ttlMs: number) {
+  const url = apiUrl(path);
+  responseCache.delete(url);
+  responseCache.set(url, { value, expiresAt: Date.now() + ttlMs });
+  while (responseCache.size > 100) responseCache.delete(responseCache.keys().next().value!);
+}
+
+function cacheRelatedData(path: string, value: unknown, ttlMs: number) {
+  const payload = value as { rabbis?: Array<{ id: string; enabled?: boolean }> };
+  if (!['/api/home', '/api/home?summary=1', '/api/rabbis'].includes(path) || !Array.isArray(payload.rabbis)) return;
+  const rabbis = payload.rabbis.filter((rabbi) => rabbi.enabled !== false);
+  // Reuse the complete directory and profile metadata already delivered by home.
+  if (path !== '/api/rabbis') cacheResponse('/api/rabbis', { rabbis }, ttlMs);
+  for (const rabbi of rabbis) cacheResponse(`/api/rabbis/${encodeURIComponent(rabbi.id)}?summary=1`, { rabbi }, ttlMs);
+}
+
 export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<T> {
   const url = apiUrl(path);
   const cached = responseCache.get(url);
@@ -19,7 +40,8 @@ export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<
     .then(async (response) => {
       const value = await response.json() as T & { error?: string };
       if (!response.ok) throw new Error(value.error || 'Unable to load public data');
-      responseCache.set(url, { value, expiresAt: Date.now() + ttlMs });
+      cacheResponse(path, value, ttlMs);
+      cacheRelatedData(path, value, ttlMs);
       return value;
     })
     .finally(() => {

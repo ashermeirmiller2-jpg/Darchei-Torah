@@ -5,6 +5,8 @@ import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleShe
 
 import { getShiurSkipSeconds, useListener, type ListenerRecording } from '@/components/listener-provider';
 import { apiUrl } from '@/lib/api';
+import { PublicHeader } from '@/components/public-site';
+import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 type Rabbi = { id: string; name: string; description: string; biography: string; photoUrl: string | null };
@@ -16,8 +18,12 @@ export default function RabbiProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { status, player, activeRecording, play } = useListener();
-  const [rabbi, setRabbi] = useState<Rabbi | null>(null);
-  const [loading, setLoading] = useState(true);
+  const profilePath = `/api/rabbis/${encodeURIComponent(id || '')}?summary=1`;
+  const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath)?.rabbi || null);
+  const [retry, setRetry] = useState(0);
+  const [levelRetry, setLevelRetry] = useState(0);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(() => !getCachedPublicJson(profilePath));
   const [error, setError] = useState<string | null>(null);
 
   // Breadcrumb of folders below the Rabbi root. Preserves Drive's own ordering at every level.
@@ -26,33 +32,36 @@ export default function RabbiProfile() {
   const [levelLoading, setLevelLoading] = useState(true);
   const [levelError, setLevelError] = useState<string | null>(null);
 
+  useEffect(() => { setStack([]); }, [id]);
+
   useEffect(() => {
-    setLoading(true);
-    fetch(apiUrl(`/api/rabbis/${encodeURIComponent(id || '')}`))
-      .then(async (response) => {
-        const payload = await response.json() as { rabbi?: Rabbi; error?: string };
-        if (!response.ok || !payload.rabbi) throw new Error(payload.error || 'Rabbi not found');
-        setRabbi(payload.rabbi);
-      })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load profile'))
-      .finally(() => setLoading(false));
-    setStack([]);
-  }, [id]);
+    let active = true;
+    const cached = getCachedPublicJson<{ rabbi: Rabbi }>(profilePath);
+    setRabbi(cached?.rabbi || null);
+    setLoading(!cached);
+    setError(null);
+    fetchPublicJson<{ rabbi: Rabbi }>(profilePath)
+      .then((payload) => { if (active) setRabbi(payload.rabbi); })
+      .catch(() => { if (active) setError('This Rabbi profile could not be loaded. Please try again.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [profilePath, retry]);
 
   const currentFolderId = stack.length ? stack[stack.length - 1].id : id;
   useEffect(() => {
     if (!currentFolderId) return;
-    setLevelLoading(true);
+    let active = true;
+    const path = `/api/recordings/folder/${encodeURIComponent(currentFolderId)}`;
+    const cached = getCachedPublicJson<FolderPayload>(path);
+    setLevel(cached || null);
+    setLevelLoading(!cached);
     setLevelError(null);
-    fetch(apiUrl(`/api/recordings/folder/${encodeURIComponent(currentFolderId)}`))
-      .then(async (response) => {
-        const payload = await response.json() as FolderPayload;
-        if (!response.ok) throw new Error(payload.error || 'Unable to load this folder');
-        setLevel(payload);
-      })
-      .catch((reason) => setLevelError(reason instanceof Error ? reason.message : 'Unable to load this folder'))
-      .finally(() => setLevelLoading(false));
-  }, [currentFolderId]);
+    fetchPublicJson<FolderPayload>(path)
+      .then((payload) => { if (active) setLevel(payload); })
+      .catch(() => { if (active) setLevelError('This folder could not be loaded. Please try again.'); })
+      .finally(() => { if (active) setLevelLoading(false); });
+    return () => { active = false; };
+  }, [currentFolderId, levelRetry]);
 
   const toListenerRecording = (recording: Recording): ListenerRecording => ({
     id: recording.id,
@@ -68,8 +77,8 @@ export default function RabbiProfile() {
     shiurSkipEnabled: recording.shiurSkipEnabled,
   });
 
-  if (loading) return <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /></View>;
-  if (error || !rabbi) return <View style={styles.loading}><Text style={styles.error}>{error || 'Rabbi not found'}</Text></View>;
+  if (loading) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}><PublicHeader query={query} setQuery={setQuery} /><View style={styles.loadingInline}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading Rabbi…</Text></View></ScrollView></SafeAreaView>;
+  if (error || !rabbi) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}><PublicHeader query={query} setQuery={setQuery} /><Text style={styles.error}>{error || 'Rabbi not found'}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={styles.loadingInline}><Text style={styles.back}>Try again</Text></Pressable></ScrollView></SafeAreaView>;
 
   const childFolders = level?.folders || [];
   const recordings = level?.recordings || [];
@@ -77,6 +86,7 @@ export default function RabbiProfile() {
   const showFolders = childFolders.length > 0;
 
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}>
+    <PublicHeader query={query} setQuery={setQuery} />
     <Pressable onPress={() => (stack.length ? setStack(stack.slice(0, -1)) : router.back())}><Text style={styles.back}>‹ {stack.length ? stack[stack.length - 1].name : 'Back'}</Text></Pressable>
     {!stack.length && <>
       {rabbi.photoUrl ? <Image source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.photo} /> : <View style={styles.photo}><Text style={styles.initials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}
@@ -87,7 +97,7 @@ export default function RabbiProfile() {
     {stack.length > 0 && <Text style={styles.title}>{stack[stack.length - 1].name}</Text>}
 
     {levelLoading && <View style={styles.loadingInline}><ActivityIndicator color={design.colors.accent} /></View>}
-    {levelError && <Text style={styles.error}>{levelError}</Text>}
+    {levelError && <View style={styles.loadingInline}><Text style={styles.error}>{levelError}</Text><Pressable accessibilityRole="button" onPress={() => setLevelRetry((value) => value + 1)}><Text style={styles.back}>Try again</Text></Pressable></View>}
 
     {!levelLoading && !levelError && showFolders && <>
       <Text style={styles.heading}>{childFolders.length} {childFolders.length === 1 ? 'Folder' : 'Folders'}</Text>
@@ -139,4 +149,3 @@ const styles = StyleSheet.create({
   play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 }, playText: { color: design.colors.surface, fontWeight: '800' }, error: { color: '#b42318', textAlign: 'center' },
 });
 function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
-
