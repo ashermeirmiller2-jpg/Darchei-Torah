@@ -83,7 +83,7 @@ async function run() {
 
   const { matchesHolidayRecording } = require('./holiday-matching');
   const holidaySpellings = {
-    Chanukah: ['Chanukah', 'Chanuka', 'Chanukkah', 'Chanookah', 'Hanukkah', 'Hanukah', 'Hanuka', 'Hannukah', 'Hanouka', 'Khanukah', 'חנוכה', 'חֲנוּכָּה', 'חנכה', 'הלכות לחנוכה', 'בחנוכה', 'והחנוכה'],
+    Chanukah: ['Chanukah', 'Chanuka', 'Chanaka', 'Chanakah', 'Chanakka', 'Hanaka', 'Chanukkah', 'Chanookah', 'Hanukkah', 'Hanukah', 'Hanuka', 'Hannukah', 'Hanouka', 'Khanukah', 'חנוכה', 'חֲנוּכָּה', 'חנכה', 'הלכות לחנוכה', 'בחנוכה', 'והחנוכה'],
     Purim: ['Purim', 'Pourim', 'Shushan Purim', 'פורים', 'פּוּרִים', 'לפורים', 'בפורים', 'ולפורים', 'שושן פורים'],
     Pesach: ['Pesach', 'Peisach', 'Pessach', 'Pesah', 'Pesakh', 'Paysach', 'Passover', 'Pass-over', 'Chag HaMatzot', 'Chag Hamatzos', 'פסח', 'פֶּסַח', 'לפסח', 'הפסח', 'חג המצות', 'חג האביב'],
     Shavuot: ['Shvuos', 'Shavuot', 'Shavuos', 'Shavuoth', 'Shavous', 'Shovuos', 'Shevuos', 'Shavuous', 'Pentecost', 'שבועות', 'שָׁבוּעוֹת', 'לשבועות', 'חג השבועות', 'חג מתן תורה'],
@@ -105,6 +105,18 @@ async function run() {
   assert.equal(matchesHolidayRecording({ title: 'November class', name: 'Hanukkah original recording.mp3' }, 'Chanukah'), true);
   assert.equal(matchesHolidayRecording({ title: 'November class', categoryPath: [{ name: 'חנוכה' }] }, 'Chanukah'), true);
   assert.equal(matchesHolidayRecording({ title: 'November class', holidays: ['Chanookah'] }, 'Chanukah'), true);
+  const altuskyShiur = {
+    id: '15o-dqwuU0MYDoETb1ipMTGXfO_Kr6s8V',
+    title: 'Altusky rabbi, Mir Yeshiva Chanaka Masbia 5775',
+    name: 'Altusky rabbi, Mir Yeshiva Chanaka Masbia 5775.mp3',
+    recordingDate: '2014-12-21',
+  };
+  assert.equal(matchesHolidayRecording(altuskyShiur, 'Chanukah'), true);
+  assert.equal(matchesHolidayRecording({ title: 'November class', name: altuskyShiur.name }, 'Chanukah'), true);
+  assert.equal(getHolidayShelves([altuskyShiur], new Date('2026-11-19T16:00:00Z'), timeZone)
+    .find((shelf) => shelf.name === 'Chanukah').recordings[0].id, altuskyShiur.id,
+  'Chanaka titles from older years must appear in the active holiday shelf');
+  for (const title of ['NotChanaka', 'Chanakalike', 'Chanakaish']) assert.equal(matchesHolidayRecording({ title }, 'Chanukah'), false, title);
   for (const title of ['Yom Kippurim', 'יום הכיפורים', 'יום כפורים', 'NotPurim', 'Purimlike']) assert.equal(matchesHolidayRecording({ title }, 'Purim'), false, title);
   for (const title of ['Rosh Chodesh', 'Unrelated shiur', 'Passoverish', 'overpassover']) assert.equal(matchesHolidayRecording({ title }, title.includes('Rosh') ? 'Rosh Hashanah' : 'Pesach'), false, title);
   const allMatches = Array.from({ length: 150 }, (_, index) => ({ id: `holiday-${index}`, title: holidaySpellings.Chanukah[index % holidaySpellings.Chanukah.length] }));
@@ -151,4 +163,3 @@ run().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
-

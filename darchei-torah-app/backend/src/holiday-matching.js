@@ -7,7 +7,7 @@ function normalizeHolidayText(value) {
 
 // Bounded aliases: be generous about transliteration without matching unrelated words.
 const terms = {
-  Chanukah: [/(?:ch|kh|h)an+[ou]+(?:k|c|q)+[aeo]+h?/, /חנוכה|חנכה/],
+  Chanukah: [/(?:ch|kh|h)an+[aou]+(?:k|c|q)+[aeo]+h?/, /חנוכה|חנכה/],
   Purim: [/p[ou]+rim|shushan *p[ou]+rim/, /פורים|שושן *פורים/],
   Pesach: [/p(?:ei|ai|ay|a|e)s+[ae](?:ch|kh|h)|passover|pass over|chag *(?:ha *)?matz(?:ot|os|oth)|chag *(?:ha *)?aviv/, /פסח|חג *(?:ה)?מצות|חג *(?:ה)?אביב/],
   Shavuot: [/sh[aeou]?v[ouaei]*(?:ot|os|oth|is|s+|t|th)|pentecost/, /שבועות|חג *ה?שבועות|חג *מתן *תורה/],
