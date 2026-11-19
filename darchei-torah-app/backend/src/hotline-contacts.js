@@ -31,16 +31,24 @@ function parseContacts(text) {
   const first = headers.indexOf('First Name');
   const phoneColumns = headers.map((value, index) => /^Phone \d+ - Value$/.test(value) ? index : -1).filter((index) => index >= 0);
   if (first < 0 || !phoneColumns.length) throw new Error('Use a Google CSV with First Name and Phone 1 - Value columns.');
+  const nameColumns = ['Name Prefix', 'First Name', 'Middle Name', 'Last Name'].map((header) => headers.indexOf(header));
   const contacts = new Map();
   const blocked = new Set();
   let skipped = 0;
   for (const values of rows) {
     const candidate = String(values[first] || '').trim();
-    const name = candidate.split(/\s+/)[0];
-    // A greeting needs a first name, rather than a title, role, or business label.
-    const unclear = /^(?:mr\.?|mrs\.?|dr\.?|rabbi|rav|harav|reb|rebbetzen|rebbitzen|mom|dad|aba|abba|home|the)$/i.test(name)
-      || /(?:pizza|taxi|hotline|news|wireless|dental|airlines|transport|customer|voice|google|office|pediatric|shop|lease|furniture|&)/i.test(candidate);
-    if (unclear || !/^\p{L}[\p{L}'’-]{1,29}$/u.test(name)) { skipped += 1; continue; }
+    const fullName = nameColumns.map((index) => String(values[index] || '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+    const titled = /^(rabbi\s+|mr\.\s*|mr\s+)(.+)$/i.exec(fullName);
+    const titleName = titled?.[2].trim().replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const validFullName = titleName && titleName.split(/\s+/).every((part) => /^\p{L}[\p{L}'’.-]*$/u.test(part));
+    const name = titled && validFullName
+      ? `${/^rabbi/i.test(titled[1]) ? 'Rabbi' : 'Mr.'} ${titleName}`
+      : candidate.split(/\s+/)[0];
+    const business = /(?:pizza|taxi|hotline|news|wireless|dental|airlines|transport|customer|voice|google|office|pediatric|shop|lease|furniture|&)/i.test(fullName);
+    const unclear = /^(?:mr\.?|mrs\.?|dr\.?|rabbi|rav|harav|reb|rebbetzen|rebbitzen|mom|dad|aba|abba|home|the)$/i.test(name);
+    const validName = titled && validFullName
+      ? true : !unclear && /^\p{L}[\p{L}'’-]{1,29}$/u.test(name);
+    if (business || !validName || name.length > 120) { skipped += 1; continue; }
     for (const index of phoneColumns) {
       for (const raw of String(values[index] || '').split(':::')) {
         const phone = normalizePhone(raw);

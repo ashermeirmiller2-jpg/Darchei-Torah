@@ -22,5 +22,22 @@ const { createHotlineMenu } = require('./hotline-menu');
   assert.doesNotMatch(menu.voice('unknown'), /Hey /);
   const csv = parseContacts('First Name,Phone 1 - Value\r\n"Test, Person",+12025550100');
   assert.equal(csv.contacts.size, 0);
+  const titled = parseContacts([
+    'First Name,Middle Name,Last Name,Name Prefix,Phone 1 - Value',
+    'Rabbi,Dovid,Example,,+12025550103',
+    'Rabbi Daniel Example,,,,+12025550104',
+    'Mr.,,Example,,+12025550105',
+    ',,Example,Mr.,+12025550106',
+    'Mr.Example,,,,+12025550107',
+    'Mr. Test Example,,,,+12025550108',
+    'Mr. Furniture,,,,+12025550109',
+  ].join('\n'));
+  assert.equal(titled.contacts.get('+12025550103'), 'Rabbi Dovid Example');
+  assert.equal(titled.contacts.get('+12025550104'), 'Rabbi Daniel Example');
+  assert.equal(titled.contacts.get('+12025550105'), 'Mr. Example');
+  assert.equal(titled.contacts.get('+12025550106'), 'Mr. Example');
+  assert.equal(titled.contacts.get('+12025550107'), 'Mr. Example');
+  assert.equal(titled.contacts.get('+12025550108'), 'Mr. Test Example');
+  assert.equal(titled.contacts.has('+12025550109'), false);
   console.log('Contact import, normalization, encryption, and greeting tests passed');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
