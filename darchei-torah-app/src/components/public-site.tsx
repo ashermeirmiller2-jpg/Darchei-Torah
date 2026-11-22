@@ -2,12 +2,12 @@ import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
-import { fetchPublicJson } from '@/lib/public-api-cache';
+import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
@@ -505,7 +505,7 @@ const carouselStyles = StyleSheet.create({
 });
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
   const prepare = () => { void fetchPublicJson(`/api/recordings/folder/${encodeURIComponent(rabbi.id)}`).catch(() => {}); };
-  return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable onHoverIn={prepare} onFocus={prepare} onPressIn={prepare} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
+  return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable onHoverIn={prepare} onFocus={prepare} onPressIn={prepare} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" cachePolicy="memory-disk" contentPosition="top" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
 }
 
 function FolderCard({ folder, onPress }: { folder: DriveFolder; onPress: () => void }) {
@@ -590,12 +590,12 @@ export function PublicBrowse() {
 }
 
 export function PublicHome() {
-  const [payload, setPayload] = useState<HomePayload | null>(null);
+  const [payload, setPayload] = useState<HomePayload | null>(() => getCachedPublicJson<HomePayload>('/api/home?summary=1', true) || null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedPublicJson('/api/home?summary=1', true));
   const [retryToken, setRetryToken] = useState(0);
-  const { positions } = useListener();
+  const { positions, recent } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
@@ -618,7 +618,7 @@ export function PublicHome() {
   }, [folderId, retryToken]);
   const router = useRouter();
   const recordings = payload?.recordings || [];
-  const continueListening = useMemo(() => Object.keys(positions).sort((a, b) => positions[b] - positions[a]).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recordings]);
+  const continueListening = useMemo(() => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recent, recordings]);
   const featuredShiurim = (payload?.featuredShiurim || []).filter((recording) => normalizeRecordingTitle(recording.title).length > 0);
   const parshaRecordings = payload?.thisWeekParshaRecordings || [];
   const parshaTitle = payload?.thisWeekParshaName;
@@ -628,7 +628,8 @@ export function PublicHome() {
   const mastheadWide = hydrated && width >= 900;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
-    {loading ? <LibraryLoadingState /> : error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
+    {!payload && loading ? <LibraryLoadingState /> : !payload && error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
+      {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
       <View style={[styles.homeMasthead, mastheadWide && styles.homeMastheadWide]}>
         <View style={[styles.mastheadCopy, mastheadWide && styles.mastheadCopyWide]}>
           <Text style={styles.mastheadEyebrow}>THE SHIVTI TORAH LIBRARY</Text>
@@ -645,12 +646,30 @@ export function PublicHome() {
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       <HolidayShelves shelves={payload?.holidayShelves} />
       {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
-      <TimeFrameBuilder recordings={recordings} />
-      <CategoryShelf categories={homeCategories} />
-      <Shelf title="Continue Where You Left Off" recordings={continueListening} />
-      <Shelf title="Trending" recordings={payload?.trending || []} />
+      <DeferredSection><TimeFrameBuilder recordings={recordings} /></DeferredSection>
+      <DeferredSection><CategoryShelf categories={homeCategories} /></DeferredSection>
+      {continueListening.length > 0 && <DeferredSection><Shelf title="Continue Where You Left Off" recordings={continueListening} /></DeferredSection>}
+      {Boolean(payload?.trending?.length) && <DeferredSection><Shelf title="Trending" recordings={payload?.trending || []} /></DeferredSection>}
     </>}
   </View></ScrollView></HomeBackdrop>;
+}
+
+// Mount lower shelves just before they enter the viewport instead of building
+// every audio card during the first homepage render. Native retains its normal flow.
+function DeferredSection({ children }: { children: ReactNode }) {
+  const target = useRef<View>(null);
+  const [visible, setVisible] = useState(Platform.OS !== 'web');
+  useEffect(() => {
+    if (visible) return;
+    const node = target.current as unknown as Element | null;
+    if (!node || typeof IntersectionObserver === 'undefined' || !('getBoundingClientRect' in node)) { setVisible(true); return; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '600px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
+  return <View ref={target} style={!visible ? { minHeight: 300 } : undefined}>{visible ? children : null}</View>;
 }
 
 function HomeBackdrop({ children }: { children: ReactNode }) {
@@ -672,7 +691,18 @@ export function PublicRecordingList({ title, description, recordings, subcategor
 }
 
 export function PublicDirectory({ title, description, items, kind, loading, status, onRetry }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection'; loading?: boolean; status?: string; onRetry?: () => void }) {
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>{loading && <View style={styles.state}><ActivityIndicator color={design.colors.accent} /><Text style={styles.stateText}>Loading Rabbis…</Text></View>}{status && <View style={styles.state}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}{kind === 'rabbi' ? <View style={styles.rabbiGrid}>{items.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{items.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}</View></ScrollView>;
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('');
+  const matches = items.filter((item) => `${item.name} ${item.description || ''}`.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}>
+    <PublicHeader query={query} setQuery={setQuery} />
+    <Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>
+    {items.length > 0 && <View style={styles.directoryTools}><View style={styles.directorySearch}><PublicIcon name="search" /><TextInput accessibilityLabel={`Find ${title.toLowerCase()}`} value={filter} onChangeText={setFilter} placeholder={kind === 'rabbi' ? 'Find a Rabbi…' : `Find ${title.toLowerCase()}…`} placeholderTextColor={design.colors.muted} style={styles.directoryInput} /></View><Text style={styles.stateText}>{matches.length} {kind === 'rabbi' ? 'Rabbis' : 'results'}</Text></View>}
+    {loading && !items.length && <View style={styles.state}><ActivityIndicator color={design.colors.accent} /><Text style={styles.stateText}>Loading {title.toLowerCase()}…</Text></View>}
+    {status && <View style={styles.refreshNotice}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}
+    {kind === 'rabbi' ? <View style={styles.rabbiGrid}>{matches.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{matches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
+    {items.length > 0 && !matches.length && <View style={styles.state}><Text style={styles.stateTitle}>No matches</Text><Text style={styles.stateText}>Try a different spelling or a shorter name.</Text><Pressable accessibilityRole="button" onPress={() => setFilter('')} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Clear search</Text></Pressable></View>}
+  </View></ScrollView>;
 }
 
 export function PublicPrivacyPolicy() {
@@ -739,6 +769,10 @@ function PrivacySection({ title, children }: { title: string; children: ReactNod
 }
 
 const styles = StyleSheet.create({
+  directoryTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 24, marginBottom: 10 },
+  directorySearch: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: design.colors.surface, borderWidth: 1, borderColor: design.colors.border, borderRadius: 12, paddingHorizontal: 14, flexGrow: 1, maxWidth: 440 },
+  directoryInput: { flex: 1, minWidth: 0, minHeight: 48, color: design.colors.ink, fontSize: 15 },
+  refreshNotice: { backgroundColor: design.colors.tint, borderRadius: 14, padding: 16, gap: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitleInverse: { color: design.colors.surface },
   featuredEyebrow: { color: design.colors.onNavy, fontSize: 9, fontWeight: '700', letterSpacing: 1.9, marginBottom: 10 },
   mastheadLogo: { height: 190, width: 190 },
@@ -899,12 +933,12 @@ const styles = StyleSheet.create({
   cardBody: { minHeight: 172, padding: 18 },
   cardCategory: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.3, textTransform: 'uppercase' },
   cardTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '600', letterSpacing: -0.25, lineHeight: 23, marginTop: 9 },
-  cardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 17, marginTop: 8 },
+  cardMeta: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 9 },
   cardSkipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
   cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 17 },
-  cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, height: 36, justifyContent: 'center', width: 36 },
+  cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
   cardPlay: { backgroundColor: design.colors.navy, borderColor: design.colors.navy },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
   cardActionSelected: { backgroundColor: design.colors.mint, borderColor: design.colors.accent },
@@ -917,7 +951,7 @@ const styles = StyleSheet.create({
   rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
   rabbiInitials: { color: design.colors.accent, fontSize: 38, fontWeight: '800' },
   rabbiName: { color: design.colors.ink, fontSize: 16, fontWeight: '600', marginTop: 14, paddingHorizontal: 4 },
-  rabbiDescription: { color: design.colors.muted, fontSize: 11, lineHeight: 18, marginTop: 6, paddingHorizontal: 4, paddingBottom: 7 },
+  rabbiDescription: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 6, paddingHorizontal: 4, paddingBottom: 7 },
   rabbiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 },
   browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, marginTop: 36 },

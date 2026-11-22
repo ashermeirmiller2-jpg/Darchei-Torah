@@ -104,3 +104,13 @@ GOOGLE_SERVICE_ACCOUNT_JSON=... npm start
 
 The service reads the local credential file when `GOOGLE_SERVICE_ACCOUNT_JSON` is absent. Do not place credentials in this repository.
 
+
+## Rabbi profiles and the Breitowitz catalog
+
+Speaker 414 is registered as Rabbi Yitzchak Breitowitz, with a public photo and three library sections: Parsha, Q&A, and Holidays. Only matching public audio classes are included; protected, premium, inactive, and unrelated classes are excluded. Parsha and holiday classes use their source topic subfolders; Q&A uses Hebrew-year subfolders. The existing Rabbi M Pfeifer integration retains its Drive year-folder mapping.
+
+External catalogs are fetched completely in batches of at most three requests and refreshed every 15 minutes. Existing cached classes remain available during a source outage. No new credentials or environment variables are required. Imported classes participate in the same search, seasonal shelves, recordings pages, time-frame selection, and listener controls as the rest of the public catalog. Admin can edit or disable the imported Rabbi profile.
+
+`GET /api/rabbis/:id?overview=1` returns the total, latest eight recordings, recording IDs for local resume matching, and immediate folders. The existing summary and full-profile contracts remain available. Folder responses can include recursive `recordingCount`; a missing count means discovery is still warming. The web profile preserves nested folders, supports URL breadcrumbs/browser Back, and displays direct recordings alongside child folders. Public page caches retain stale data during refresh errors, and lower homepage shelves mount near the viewport.
+
+Validate the profile/import behavior with `npm run test:rabbis`. The frontend cache regressions run from the app root with `node scripts/public-api-cache.test.cjs`.

@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { breitowitzProfile } = require('./breitowitz');
+const { folderLibrary } = require('./rabbi-library');
 
 async function run() {
   const source = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
@@ -12,6 +14,7 @@ async function run() {
   let discoveryCalls = 0;
   const folders = [{ id: 'rabbi-cohen', name: 'Rabbi Cohen' }, { id: 'feifer-root', name: 'Rabbi M Pfeifer' }];
   const context = {
+    breitowitzProfile, folderLibrary, discoveryCache: null,
     app: { get: (route, handler) => handlers.set(route, handler) }, console: { error() {} },
     folderId: 'root', readContent: async () => content,
     listDriveContents: async () => { if (rootUnavailable) throw new Error('Drive offline'); return { folders, recordings: [] }; },
@@ -32,7 +35,7 @@ async function run() {
   };
   const directory = await request('/api/rabbis');
   assert.equal(directory.code, 200);
-  assert.deepEqual(Array.from(directory.body.rabbis, (rabbi) => rabbi.id), ['rabbi-cohen', 'feifer-root']);
+  assert.deepEqual(Array.from(directory.body.rabbis, (rabbi) => rabbi.id), ['rabbi-cohen', 'feifer-root', breitowitzProfile.id]);
   assert.equal(externalCalls, 0, 'The directory must not wait for the external lecture feed');
   assert.equal(discoveryCalls, 0, 'The directory must not crawl recordings');
   const profile = await request('/api/rabbis/:id', { id: 'rabbi-cohen' }, { summary: '1' });
@@ -45,6 +48,12 @@ async function run() {
   const legacyProfile = await request('/api/rabbis/:id', { id: 'rabbi-cohen' });
   assert.equal(legacyProfile.body.recordings[0].id, 'recording', 'Existing full-profile clients retain their recordings');
   assert.equal(discoveryCalls, 1);
+  const overview = await request('/api/rabbis/:id', { id: 'rabbi-cohen' }, { overview: '1' });
+  assert.equal(overview.body.recordingCount, 1);
+  assert.equal(overview.body.latestRecordings[0].id, 'recording');
+  assert.equal(overview.body.recordingIds[0], 'recording');
+  const importedProfile = await request('/api/rabbis/:id', { id: breitowitzProfile.id }, { summary: '1' });
+  assert.equal(importedProfile.body.rabbi.name, breitowitzProfile.name);
   rootUnavailable = true;
   assert.equal((await request('/api/rabbis')).code, 503);
   rootUnavailable = false;
@@ -66,6 +75,16 @@ async function run() {
   context.assertFolderUnderRoot = async (id) => ({ id, name: '5786', parentId: 'feifer-root' });
   await request('/api/recordings/folder/:folderId', { folderId: 'year-5786' });
   assert.equal(externalCalls, 2, 'Existing Pfeifer year folders still include imported recordings');
+
+  context.getTorahAnytimeRecordings = async () => [{ id: 'qa-recording', rabbiId: breitowitzProfile.id, folderPath: [{ id: breitowitzProfile.id, name: breitowitzProfile.name }, { id: 'breitowitz-qa', name: 'Q&A' }] }];
+  const importedRoot = await request('/api/recordings/folder/:folderId', { folderId: breitowitzProfile.id });
+  assert.equal(importedRoot.code, 200);
+  assert.equal(importedRoot.body.folders[0].recordingCount, 1);
+  const importedFolder = await request('/api/recordings/folder/:folderId', { folderId: 'breitowitz-qa' });
+  assert.equal(importedFolder.body.recordings[0].id, 'qa-recording');
+  assert.equal((await request('/api/recordings/folder/:folderId', { folderId: 'breitowitz-unknown' })).code, 404);
+  content.rabbis.push({ ...breitowitzProfile, enabled: false });
+  assert.equal((await request('/api/recordings/folder/:folderId', { folderId: breitowitzProfile.id })).code, 404);
 
   let driveChecks = 0;
   const folderContext = {

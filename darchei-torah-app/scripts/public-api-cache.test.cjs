@@ -28,9 +28,13 @@ async function run() {
   assert.equal(calls, 1, 'Revisiting a page must reuse fresh data');
   now += 101;
   assert.equal(getCachedPublicJson('/api/test'), undefined);
+  assert.equal(getCachedPublicJson('/api/test', true).value, 'ok', 'Expired data remains available while a page refreshes');
+  nextFetch = async () => { throw new Error('Offline'); };
+  await assert.rejects(fetchPublicJson('/api/test'), /Offline/);
+  assert.equal(getCachedPublicJson('/api/test', true).value, 'ok', 'Refresh failures must not erase a previously loaded page');
   nextFetch = async () => ({ ok: true, json: async () => ({ value: 'new' }) });
   assert.equal((await fetchPublicJson('/api/test')).value, 'new');
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   nextFetch = async () => ({ ok: false, json: async () => ({ error: 'Unavailable' }) });
   await assert.rejects(fetchPublicJson('/api/retry'), /Unavailable/);
   assert.equal(getCachedPublicJson('/api/retry'), undefined, 'Failed responses must not enter the cache');

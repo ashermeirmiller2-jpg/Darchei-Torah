@@ -5,9 +5,9 @@ type CacheEntry = { expiresAt: number; value: unknown };
 const responseCache = new Map<string, CacheEntry>();
 const pendingRequests = new Map<string, Promise<unknown>>();
 
-export function getCachedPublicJson<T>(path: string): T | undefined {
+export function getCachedPublicJson<T>(path: string, allowStale = false): T | undefined {
   const entry = responseCache.get(apiUrl(path));
-  return entry && entry.expiresAt > Date.now() ? entry.value as T : undefined;
+  return entry && (allowStale || entry.expiresAt > Date.now()) ? entry.value as T : undefined;
 }
 
 function cacheResponse(path: string, value: unknown, ttlMs: number) {

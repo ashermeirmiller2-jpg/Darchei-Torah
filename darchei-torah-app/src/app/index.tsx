@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 
 type Shiur = {
+  category: string;
   id: string;
   title: string;
   speaker: string;

@@ -2,7 +2,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { cubicBezier } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const storageKey = 'shivti-logo-assembly-v1';
@@ -11,7 +11,7 @@ const tiles = [
   { x: -1, y: -1 }, { x: 0, y: -1 }, { x: 1, y: -1 },
   { x: -1, y: 1 }, { x: 0, y: 1 }, { x: 1, y: 1 },
 ];
-const motionCurve = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const motionCurve = cubicBezier(0.22, 1, 0.36, 1);
 
 function dismissOpening(setVisible: (visible: boolean) => void) {
   try { window.sessionStorage.setItem(storageKey, '1'); } catch { /* Storage is optional. */ }
@@ -72,11 +72,11 @@ export function AnimatedSplashOverlay() {
             <Image accessible={false} source={logo} contentFit="contain" style={{ position: 'absolute', width: logoWidth, height: logoHeight, left: -left, top: -top }} />
           </Animated.View>;
         })}
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {
           animationName: { from: { opacity: 0 }, to: { opacity: 1 } },
           animationDelay: 1090, animationDuration: 120, animationFillMode: 'both',
         }]}>
-          <Image accessibilityLabel="Shivti Torah" source={logo} contentFit="contain" style={StyleSheet.absoluteFillObject} />
+          <Image accessibilityLabel="Shivti Torah" source={logo} contentFit="contain" style={StyleSheet.absoluteFill} />
         </Animated.View>
       </View>
       <Animated.View pointerEvents="none" style={[styles.rule, {
@@ -91,7 +91,7 @@ export function AnimatedSplashOverlay() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#f5f8f5', zIndex: 1000, elevation: 100, alignItems: 'center', justifyContent: 'center' },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: '#f5f8f5', zIndex: 1000, elevation: 100, alignItems: 'center', justifyContent: 'center' },
   tile: { position: 'absolute', overflow: 'hidden' },
   rule: { height: 1, width: 56, backgroundColor: '#b69b65', marginTop: 18 },
   skip: { position: 'absolute', right: 18, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1, borderRadius: 24, borderColor: '#cdded7', backgroundColor: '#fff' },

@@ -1,151 +1,147 @@
-import { publicDesign as design } from '@/constants/public-design';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
-import { getShiurSkipSeconds, useListener, type ListenerRecording } from '@/components/listener-provider';
-import { apiUrl } from '@/lib/api';
-import { PublicHeader } from '@/components/public-site';
+import { useListener } from '@/components/listener-provider';
+import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
+import { PublicIcon } from '@/components/public-icon';
+import { publicDesign as design } from '@/constants/public-design';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 type Rabbi = { id: string; name: string; description: string; biography: string; photoUrl: string | null };
-type Folder = { id: string; name: string };
-type Recording = { id: string; title: string; name: string; category?: string; streamUrl: string; coverUrl?: string | null; rabbiPhotoUrl?: string | null; rabbiName?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean; folderPath?: Folder[] };
-type FolderPayload = { folder?: Folder; recordings?: Recording[]; folders?: Folder[]; error?: string };
+type Folder = { id: string; name: string; recordingCount?: number };
+type FolderPayload = { folder?: Folder; recordings?: Recording[]; folders?: Folder[] };
+type Overview = { recordingCount: number; latestRecordings: Recording[]; recordingIds: string[] };
+function readTrail(value?: string | string[]): Folder[] {
+  try {
+    const parsed = JSON.parse(Array.isArray(value) ? value[0] : value || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item?.id === 'string' && typeof item?.name === 'string').slice(0, 12) : [];
+  } catch { return []; }
+}
 
 export default function RabbiProfile() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, path } = useLocalSearchParams<{ id: string; path?: string }>();
   const router = useRouter();
-  const { status, player, activeRecording, play } = useListener();
+  const { width } = useWindowDimensions();
+  const narrow = width < 650;
+  const trail = useMemo(() => readTrail(path), [path]);
+  const currentFolderId = trail.at(-1)?.id || id;
   const profilePath = `/api/rabbis/${encodeURIComponent(id || '')}?summary=1`;
-  const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath)?.rabbi || null);
-  const [retry, setRetry] = useState(0);
-  const [levelRetry, setLevelRetry] = useState(0);
-  const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(() => !getCachedPublicJson(profilePath));
+  const overviewPath = `/api/rabbis/${encodeURIComponent(id || '')}?overview=1`;
+  const levelPath = `/api/recordings/folder/${encodeURIComponent(currentFolderId || '')}`;
+  const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
+  const [overview, setOverview] = useState<Overview | null>(() => getCachedPublicJson<Overview>(overviewPath, true) || null);
+  const [level, setLevel] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(levelPath, true) || null);
   const [error, setError] = useState<string | null>(null);
-
-  // Breadcrumb of folders below the Rabbi root. Preserves Drive's own ordering at every level.
-  const [stack, setStack] = useState<Folder[]>([]);
-  const [level, setLevel] = useState<FolderPayload | null>(null);
-  const [levelLoading, setLevelLoading] = useState(true);
   const [levelError, setLevelError] = useState<string | null>(null);
-
-  useEffect(() => { setStack([]); }, [id]);
+  const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState('');
+  const [folderQuery, setFolderQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(24);
+  const [showBiography, setShowBiography] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const { recent, positions, play } = useListener();
 
   useEffect(() => {
     let active = true;
-    const cached = getCachedPublicJson<{ rabbi: Rabbi }>(profilePath);
-    setRabbi(cached?.rabbi || null);
-    setLoading(!cached);
+    setRabbi(getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
+    setOverview(getCachedPublicJson<Overview>(overviewPath, true) || null);
     setError(null);
     fetchPublicJson<{ rabbi: Rabbi }>(profilePath)
       .then((payload) => { if (active) setRabbi(payload.rabbi); })
-      .catch(() => { if (active) setError('This Rabbi profile could not be loaded. Please try again.'); })
-      .finally(() => { if (active) setLoading(false); });
+      .catch(() => { if (active) setError('The profile could not refresh. Please try again.'); });
+    fetchPublicJson<Overview>(overviewPath)
+      .then((payload) => { if (active) setOverview(payload); })
+      .catch(() => { /* The folder library remains independently available. */ });
     return () => { active = false; };
-  }, [profilePath, retry]);
-
-  const currentFolderId = stack.length ? stack[stack.length - 1].id : id;
+  }, [profilePath, overviewPath, retry]);
   useEffect(() => {
-    if (!currentFolderId) return;
     let active = true;
-    const path = `/api/recordings/folder/${encodeURIComponent(currentFolderId)}`;
-    const cached = getCachedPublicJson<FolderPayload>(path);
-    setLevel(cached || null);
-    setLevelLoading(!cached);
+    setLevel(getCachedPublicJson<FolderPayload>(levelPath, true) || null);
     setLevelError(null);
-    fetchPublicJson<FolderPayload>(path)
+    setFolderQuery('');
+    setVisibleCount(24);
+    fetchPublicJson<FolderPayload>(levelPath)
       .then((payload) => { if (active) setLevel(payload); })
-      .catch(() => { if (active) setLevelError('This folder could not be loaded. Please try again.'); })
-      .finally(() => { if (active) setLevelLoading(false); });
+      .catch(() => { if (active) setLevelError('This folder could not refresh. Please try again.'); });
     return () => { active = false; };
-  }, [currentFolderId, levelRetry]);
+  }, [levelPath, retry]);
 
-  const toListenerRecording = (recording: Recording): ListenerRecording => ({
-    id: recording.id,
-    title: normalizeRecordingTitle(recording.title),
-    recordedDateLabel: recording.recordedDateLabel ?? null,
-    speaker: recording.rabbiName || rabbi?.name || 'Shivti',
-    category: recording.category || 'Torah',
-    source: apiUrl(recording.streamUrl),
-    coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : rabbi?.photoUrl ? apiUrl(rabbi.photoUrl) : null,
-    coverAsset: require('@/assets/shiur-covers/fallback.png'),
-    durationSeconds: recording.durationSeconds ?? null,
-    shiurStartSeconds: recording.shiurStartSeconds,
-    shiurSkipEnabled: recording.shiurSkipEnabled,
-  });
+  const navigate = (next: Folder[]) => router.push({ pathname: '/rabbis/[id]', params: { id, path: JSON.stringify(next) } });
+  const resumeId = recent.find((recordingId) => positions[recordingId] > 5 && overview?.recordingIds.includes(recordingId)
+    && !overview.latestRecordings.some((item) => item.id === recordingId && item.durationSeconds && positions[recordingId] >= item.durationSeconds - 15));
+  const resumeRecording = overview?.latestRecordings.find((item) => item.id === resumeId);
+  async function resume() {
+    if (!resumeId || resuming) return;
+    setResuming(true);
+    setResumeError(null);
+    try {
+      const recording = resumeRecording || (await fetchPublicJson<{ recording: Recording }>(`/api/recording-details/${encodeURIComponent(resumeId)}`)).recording;
+      play(toListenerRecording(recording), [toListenerRecording(recording)], positions[resumeId]);
+    } catch { setResumeError('Unable to resume this shiur. Please try again.'); }
+    finally { setResuming(false); }
+  }
+  const needle = folderQuery.trim().toLocaleLowerCase();
+  const folders = (level?.folders || []).filter((item) => item.name.toLocaleLowerCase().includes(needle));
+  const recordings = (level?.recordings || []).filter((item) => normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle));
+  const total = overview?.recordingCount ?? level?.folder?.recordingCount;
+  const countLabel = typeof total === 'number' ? `${total.toLocaleString()} shiurim` : 'Shiur library';
+  const retryButton = <Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={styles.outlineButton}><Text style={styles.outlineText}>Try again</Text></Pressable>;
 
-  if (loading) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}><PublicHeader query={query} setQuery={setQuery} /><View style={styles.loadingInline}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading Rabbi…</Text></View></ScrollView></SafeAreaView>;
-  if (error || !rabbi) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}><PublicHeader query={query} setQuery={setQuery} /><Text style={styles.error}>{error || 'Rabbi not found'}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={styles.loadingInline}><Text style={styles.back}>Try again</Text></Pressable></ScrollView></SafeAreaView>;
-
-  const childFolders = level?.folders || [];
-  const recordings = level?.recordings || [];
-  // If this level has subfolders, only the folders are shown — recordings are never flattened onto the Rabbi page.
-  const showFolders = childFolders.length > 0;
-
-  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}>
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}>
     <PublicHeader query={query} setQuery={setQuery} />
-    <Pressable onPress={() => (stack.length ? setStack(stack.slice(0, -1)) : router.back())}><Text style={styles.back}>‹ {stack.length ? stack[stack.length - 1].name : 'Back'}</Text></Pressable>
-    {!stack.length && <>
-      {rabbi.photoUrl ? <Image source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.photo} /> : <View style={styles.photo}><Text style={styles.initials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}
-      <Text style={styles.eyebrow}>RABBI PROFILE</Text><Text style={styles.title}>{rabbi.name}</Text>
-      <Text style={styles.description}>{rabbi.description}</Text>
-      {rabbi.biography ? <Text style={styles.body}>{rabbi.biography}</Text> : null}
-    </>}
-    {stack.length > 0 && <Text style={styles.title}>{stack[stack.length - 1].name}</Text>}
-
-    {levelLoading && <View style={styles.loadingInline}><ActivityIndicator color={design.colors.accent} /></View>}
-    {levelError && <View style={styles.loadingInline}><Text style={styles.error}>{levelError}</Text><Pressable accessibilityRole="button" onPress={() => setLevelRetry((value) => value + 1)}><Text style={styles.back}>Try again</Text></Pressable></View>}
-
-    {!levelLoading && !levelError && showFolders && <>
-      <Text style={styles.heading}>{childFolders.length} {childFolders.length === 1 ? 'Folder' : 'Folders'}</Text>
-      <View style={styles.folderGrid}>
-        {childFolders.map((folder) => (
-          <Pressable key={folder.id} onPress={() => setStack([...stack, folder])} style={styles.folderCard}>
-            <Text style={styles.folderIcon}>◉</Text>
-            <Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text>
-          </Pressable>
-        ))}
+    <View accessibilityLabel="Folder navigation" style={styles.breadcrumbs}>
+      <Pressable accessibilityRole="link" onPress={() => router.push('/rabbis')} style={styles.crumbButton}><Text style={styles.crumb}>Rabbis</Text></Pressable>
+      {rabbi && <><PublicIcon name="right" size={13} /><Pressable accessibilityRole="link" onPress={() => navigate([])} style={styles.crumbButton}><Text style={[styles.crumb, !trail.length && styles.crumbCurrent]}>{rabbi.name}</Text></Pressable></>}
+      {trail.map((folder, index) => <View key={folder.id} style={styles.crumbPair}><PublicIcon name="right" size={13} /><Pressable accessibilityRole="link" onPress={() => navigate(trail.slice(0, index + 1))} style={styles.crumbButton}><Text style={[styles.crumb, index === trail.length - 1 && styles.crumbCurrent]}>{folder.name}</Text></Pressable></View>)}
+    </View>
+    {!rabbi && !error && <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading profile…</Text></View>}
+    {error && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{error}</Text>{retryButton}</View>}
+    {rabbi && <>
+      <View style={[styles.hero, narrow && styles.heroNarrow]}>
+        {rabbi.photoUrl ? <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} /> : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^Rabbi\s+/i, '').split(/\s+/).map((word) => word[0]).slice(0, 2).join('')}</Text></View>}
+        <View style={styles.heroCopy}><Text style={styles.eyebrow}>THE SHIVTI TORAH LIBRARY</Text><Text accessibilityRole="header" style={[styles.title, narrow && styles.titleNarrow]}>{rabbi.name}</Text>
+          {Boolean(rabbi.description) && <Text style={styles.heroDescription}>{rabbi.description}</Text>}
+          <View style={styles.heroMeta}><Text style={styles.countPill}>{countLabel}</Text>{Boolean(rabbi.biography) && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showBiography }} onPress={() => setShowBiography((value) => !value)} style={styles.bioButton}><Text style={styles.bioLink}>{showBiography ? 'Close biography' : 'About the Rabbi'}</Text><PublicIcon name={showBiography ? 'left' : 'right'} size={15} color={design.colors.onNavy} /></Pressable>}</View>
+        </View>
+      </View>
+      {showBiography && <View style={styles.biography}><Text style={styles.body}>{rabbi.biography}</Text></View>}
+      {!trail.length && resumeId && <View style={[styles.resumeCard, narrow && styles.resumeNarrow]}>
+        <View style={styles.resumeCopy}><Text style={styles.eyebrowAccent}>CONTINUE LISTENING</Text><Text style={styles.resumeTitle}>{resumeRecording ? normalizeRecordingTitle(resumeRecording.title) : `Your last shiur from ${rabbi.name}`}</Text><Text style={styles.body}>Pick up at {formatPosition(positions[resumeId])}</Text>{resumeError && <Text accessibilityRole="alert" style={styles.body}>{resumeError}</Text>}</View>
+        <Pressable accessibilityRole="button" disabled={resuming} onPress={resume} style={styles.primaryButton}>{resuming ? <ActivityIndicator color={design.colors.surface} /> : <PublicIcon name="play" size={17} color={design.colors.surface} filled />}<Text style={styles.primaryText}>{resuming ? 'Loading…' : 'Resume shiur'}</Text></Pressable>
+      </View>}
+      {!trail.length && Boolean(overview?.latestRecordings.length) && <View style={styles.section}>
+        <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.heading}>Latest shiurim</Text><Text style={styles.muted}>Newly recorded</Text></View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.latestShelf}>{overview!.latestRecordings.slice(0, 6).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView>
+      </View>}
+      <View style={styles.section}>
+        <View style={styles.sectionHeading}><View style={styles.sectionCopy}><Text accessibilityRole="header" style={styles.heading}>{trail.at(-1)?.name || 'Browse the library'}</Text><Text style={styles.body}>{trail.length ? 'Choose a folder or listen below.' : 'Explore topics, series, and years.'}</Text></View>
+          <View style={styles.searchBox}><PublicIcon name="search" size={18} /><TextInput accessibilityLabel="Find a folder or shiur on this page" placeholder="Find a folder or shiur…" placeholderTextColor={design.colors.muted} value={folderQuery} onChangeText={(value) => { setFolderQuery(value); setVisibleCount(24); }} style={styles.searchInput} /></View>
+        </View>
+        {levelError && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{levelError}</Text>{retryButton}</View>}
+        {!level && !levelError && <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading the library…</Text></View>}
+        {folders.length > 0 && <View style={styles.folderGrid}>{folders.map((folder) => <Pressable key={folder.id} accessibilityRole="link" onPress={() => navigate([...trail, folder])} style={({ pressed }) => [styles.folderCard, narrow && styles.folderNarrow, pressed && styles.pressed]}>
+          <View style={styles.folderTop}><View style={styles.folderBadge}><Text style={styles.folderBadgeText}>{/^57\d{2}$/.test(folder.name) ? 'YEAR' : 'FOLDER'}</Text></View><PublicIcon name="right" size={18} /></View><Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text><Text style={styles.folderCount}>{typeof folder.recordingCount === 'number' ? `${folder.recordingCount.toLocaleString()} ${folder.recordingCount === 1 ? 'shiur' : 'shiurim'}` : 'Explore shiurim'}</Text>
+        </Pressable>)}</View>}
+        {recordings.length > 0 && <View style={styles.recordings}><Text style={styles.resultsCount}>{recordings.length.toLocaleString()} {recordings.length === 1 ? 'shiur' : 'shiurim'}{folders.length ? ' in this folder' : ''}</Text>{recordings.slice(0, visibleCount).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}{visibleCount < recordings.length && <Pressable accessibilityRole="button" onPress={() => setVisibleCount((value) => value + 24)} style={styles.outlineButton}><Text style={styles.outlineText}>Show more shiurim · {(recordings.length - visibleCount).toLocaleString()} remaining</Text></Pressable>}</View>}
+        {level && !folders.length && !recordings.length && <View style={styles.empty}><Text style={styles.heading}>{needle ? 'No matches here' : 'No shiurim here yet'}</Text><Text style={styles.body}>{needle ? 'Try a different name, or open another folder.' : 'Check another folder for more shiurim.'}</Text>{needle && <Pressable accessibilityRole="button" onPress={() => setFolderQuery('')} style={styles.outlineButton}><Text style={styles.outlineText}>Clear search</Text></Pressable>}</View>}
       </View>
     </>}
-
-    {!levelLoading && !levelError && !showFolders && <>
-      <Text style={styles.heading}>{recordings.length} {recordings.length === 1 ? 'Shiur' : 'Shiurim'}</Text>
-      {recordings.map((recording) => {
-        const listenerRecording = toListenerRecording(recording);
-        const active = activeRecording?.id === recording.id;
-        const skipSeconds = getShiurSkipSeconds(listenerRecording);
-        const recordingTitle = normalizeRecordingTitle(recording.title);
-        return <View key={recording.id} style={styles.recording}>
-          <Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)} style={styles.recordingArtwork}>{recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl ? <Image source={{ uri: apiUrl(recording.coverUrl || recording.rabbiPhotoUrl || rabbi.photoUrl || '') }} style={StyleSheet.absoluteFill} /> : <Text style={styles.artworkFallback}>SHIUR</Text>}</Pressable>
-          <View style={styles.recordingCopy}><Pressable accessibilityRole="link" onPress={() => router.push(`/recordings/${recording.id}` as never)}>          <Text style={styles.recordingTitle}>{recordingTitle}</Text></Pressable><Text style={styles.recordingMeta}>{recording.category || 'Torah'}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''}</Text></View>
-          {skipSeconds !== null && <Pressable onPress={() => { if (active) { player.seekTo(skipSeconds); if (!status.playing) player.play(); } else play(listenerRecording, recordings.map(toListenerRecording), skipSeconds); }} style={styles.skip}><Text style={styles.skipText}>Skip to Shiur</Text></Pressable>}
-          <Pressable accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${recordingTitle}`} onPress={() => play(listenerRecording, recordings.map(toListenerRecording))} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
-        </View>;
-      })}
-      {!recordings.length && <Text style={styles.body}>No recordings are available yet.</Text>}
-    </>}
-  </ScrollView></SafeAreaView>;
+  </View></ScrollView>;
 }
-
+function formatPosition(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
 const styles = StyleSheet.create({
-  safe: { backgroundColor: design.colors.canvas, flex: 1 }, loading: { alignItems: 'center', backgroundColor: design.colors.canvas, flex: 1, justifyContent: 'center', padding: 24 },
-  loadingInline: { alignItems: 'center', padding: 24 },
-  container: { alignSelf: 'center', maxWidth: 1120, padding: 24, paddingTop: 40, paddingBottom: 230, width: '100%' }, back: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700', marginBottom: 20 },
-  photo: { alignItems: 'center', alignSelf: 'center', backgroundColor: design.colors.border, borderRadius: 100, height: 148, justifyContent: 'center', overflow: 'hidden', width: 148 },
-  initials: { color: design.colors.accent, fontSize: 42, fontWeight: '800' }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginTop: 22 },
-  title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 38, fontWeight: '400', lineHeight: 46, letterSpacing: -1, marginTop: 12 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 10 },
-  heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 28 }, body: { color: design.colors.muted, fontSize: 14, lineHeight: 22, marginTop: 12 },
-  folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 14 },
-  folderCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, minHeight: 100, padding: 16, width: 200 },
-  folderIcon: { color: design.colors.accent, fontSize: 20, fontWeight: '800' },
-  folderName: { color: design.colors.ink, fontSize: 15, fontWeight: '700', marginTop: 10 },
-  recording: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, flexDirection: 'row', marginTop: 12, padding: 18 },
-  recordingArtwork: { alignItems: 'center', backgroundColor: design.colors.tint, borderRadius: 8, height: 58, justifyContent: 'center', overflow: 'hidden', width: 58 }, artworkFallback: { color: design.colors.accent, fontSize: 10, fontWeight: '800' },
-  recordingCopy: { flex: 1, minWidth: 0 }, recordingTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '700' }, recordingMeta: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
-  skip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginRight: 8, paddingHorizontal: 9, paddingVertical: 7 }, skipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
-  play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 }, playText: { color: design.colors.surface, fontWeight: '800' }, error: { color: '#b42318', textAlign: 'center' },
+  page: { flex: 1, backgroundColor: design.colors.canvas }, pageContent: { paddingBottom: 220 }, shell: { alignSelf: 'center', width: '100%', maxWidth: 1248, paddingHorizontal: 24, paddingTop: 24 },
+  breadcrumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 18, marginTop: 10 }, crumbPair: { flexDirection: 'row', alignItems: 'center', gap: 4 }, crumbButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 5 }, crumb: { fontSize: 14, color: design.colors.muted }, crumbCurrent: { color: design.colors.accentInk, fontWeight: '700' },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 30, padding: 32, borderRadius: 26, backgroundColor: design.colors.navy, overflow: 'hidden' }, heroNarrow: { gap: 18, padding: 22, alignItems: 'flex-start', flexDirection: 'column' }, photo: { height: 164, width: 148, borderRadius: 18, backgroundColor: design.colors.navyRaised }, photoNarrow: { height: 100, width: 92, borderRadius: 14 }, initialPhoto: { alignItems: 'center', justifyContent: 'center' }, initials: { color: design.colors.mint, fontSize: 38, fontWeight: '600' }, heroCopy: { flex: 1, gap: 12 },
+  eyebrow: { fontSize: 11, letterSpacing: 1.8, color: design.colors.onNavy, fontWeight: '700' }, title: { color: design.colors.surface, fontFamily: design.editorialFont, fontSize: 40, lineHeight: 48 }, titleNarrow: { fontSize: 32, lineHeight: 39 }, heroDescription: { color: design.colors.onNavy, fontSize: 15, lineHeight: 23, maxWidth: 680 }, heroMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginTop: 2 }, countPill: { color: design.colors.mint, backgroundColor: design.colors.navyRaised, fontSize: 13, fontWeight: '600', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }, bioButton: { flexDirection: 'row', gap: 5, alignItems: 'center', minHeight: 44 }, bioLink: { fontSize: 14, color: design.colors.onNavy }, biography: { backgroundColor: design.colors.surface, borderRadius: 16, padding: 22, marginTop: 12 },
+  section: { marginTop: 38 }, sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginBottom: 18 }, sectionCopy: { gap: 5 }, heading: { fontSize: 24, lineHeight: 31, color: design.colors.ink, fontFamily: design.editorialFont }, body: { color: design.colors.muted, fontSize: 14, lineHeight: 22 }, muted: { fontSize: 13, color: design.colors.muted }, latestShelf: { gap: 16, paddingBottom: 6 },
+  resumeCard: { padding: 22, marginTop: 22, borderRadius: 18, borderColor: design.colors.border, borderWidth: 1, backgroundColor: design.colors.surface, flexDirection: 'row', alignItems: 'center', gap: 20 }, resumeNarrow: { flexDirection: 'column', alignItems: 'stretch' }, resumeCopy: { flex: 1, gap: 6 }, eyebrowAccent: { fontSize: 11, fontWeight: '700', color: design.colors.accentInk, letterSpacing: 1.4 }, resumeTitle: { fontSize: 18, color: design.colors.ink, fontWeight: '600', lineHeight: 25 }, primaryButton: { minHeight: 46, borderRadius: 12, backgroundColor: design.colors.accent, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }, primaryText: { fontSize: 14, fontWeight: '700', color: design.colors.surface },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: design.colors.surface, borderColor: design.colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 46, maxWidth: 340, flexGrow: 1 }, searchInput: { minWidth: 0, flex: 1, minHeight: 44, color: design.colors.ink, fontSize: 14 },
+  folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 }, folderCard: { flexBasis: 245, flexGrow: 1, maxWidth: 360, minHeight: 152, borderRadius: 18, borderWidth: 1, borderColor: design.colors.border, padding: 20, backgroundColor: design.colors.surface }, folderNarrow: { flexBasis: '45%', padding: 16 }, folderTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }, folderBadge: { borderRadius: 6, backgroundColor: design.colors.tint, paddingHorizontal: 8, paddingVertical: 5 }, folderBadgeText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '700', letterSpacing: 1 }, folderName: { color: design.colors.ink, fontSize: 17, lineHeight: 23, fontWeight: '600' }, folderCount: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, pressed: { backgroundColor: design.colors.tint }, recordings: { gap: 12, marginTop: 22 }, resultsCount: { fontSize: 14, color: design.colors.muted, marginBottom: 2 },
+  loading: { alignItems: 'center', gap: 12, paddingVertical: 36 }, notice: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between', marginVertical: 14, padding: 16, borderRadius: 12, backgroundColor: design.colors.tint }, outlineButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 18, paddingVertical: 10, borderColor: design.colors.border, borderWidth: 1, borderRadius: 10, backgroundColor: design.colors.surface }, outlineText: { color: design.colors.accentInk, fontSize: 14, fontWeight: '600' }, empty: { paddingVertical: 36, gap: 12, alignItems: 'center' },
 });
-function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
