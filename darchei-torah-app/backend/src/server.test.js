@@ -100,6 +100,7 @@ async function request(pathname, options) {
       return response.end('unavailable');
     }
     response.setHeader('content-type', 'application/json');
+    if (_request.url.includes('/speakers/657/lectures')) return response.end(JSON.stringify({ resultsCount: 1, lecture: [{ id: 490572, speaker: 657, title: 'Olam HaKavod #20', audio_url: 'https://audio.example/olam.mp3', duration: 1243, date_recorded: '2026-11-10' }] }));
     response.end(JSON.stringify({
       resultsCount: 1,
       lecture: [{
@@ -165,6 +166,20 @@ async function request(pathname, options) {
   assert.equal(cover.headers.get('Content-Type'), 'image/png');
   assert.deepEqual(Buffer.from(await cover.arrayBuffer()), png);
   assert.equal((await request(`/api/admin/categories/${category.id}`, { method: 'DELETE', headers })).response.status, 200);
+
+  const rabbiPhotoPath = '/api/admin/rabbis/torahanytime-rabbi-657/photo';
+  const uploadRabbiCover = async (authHeaders) => {
+    const data = new FormData(); data.append('image', new Blob([png], { type: 'image/png' }), 'rabbi.png');
+    return request(rabbiPhotoPath, { method: 'POST', headers: authHeaders, body: data });
+  };
+  assert.equal((await uploadRabbiCover()).response.status, 401);
+  const firstRabbiCover = await uploadRabbiCover(headers);
+  const secondRabbiCover = await uploadRabbiCover(headers);
+  assert.equal(secondRabbiCover.response.status, 200, 'Imported profiles support existing Admin uploads');
+  assert.notEqual(firstRabbiCover.body.rabbi.photoUrl, secondRabbiCover.body.rabbi.photoUrl);
+  const uploadedPhoto = await fetch(`${serverUrl(appServer)}${secondRabbiCover.body.rabbi.photoUrl}`);
+  assert.equal(uploadedPhoto.status, 200);
+  assert.deepEqual(Buffer.from(await uploadedPhoto.arrayBuffer()), png);
 
   // Proactive hotline warmup must see the same outage used by the fallback checks.
   torahAnytimeAvailable = false;
@@ -401,6 +416,19 @@ async function request(pathname, options) {
   assert.equal(result.response.status, 200);
   assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
   assert.ok(result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'));
+
+  const imported = result.body.recordings.find(r => r.id === 'torahanytime-490572');
+  assert.equal(imported.coverUrl, secondRabbiCover.body.rabbi.photoUrl, 'Public recording lists use the Admin cover');
+  const seriesFolder = await request('/api/recordings/folder/kestenbaum-olam-hakavod');
+  assert.equal(seriesFolder.body.recordings[0].coverUrl, imported.coverUrl);
+  const details = await request('/api/recording-details/torahanytime-490572');
+  assert.equal(details.body.recording.coverUrl, imported.coverUrl, 'Detail pages/player use the same cover');
+  const overview = await request('/api/rabbis/torahanytime-rabbi-657?overview=1');
+  assert.equal(overview.body.latestRecordings[0].coverUrl, imported.coverUrl);
+  const search = await request('/api/search?q=Olam');
+  assert.equal(search.body.results[0].coverUrl, imported.coverUrl);
+  assert.equal((await request(rabbiPhotoPath, { method: 'DELETE', headers })).response.status, 200);
+  assert.equal((await request('/api/recording-details/torahanytime-490572')).body.recording.coverUrl, null, 'Removing the cover applies to imported classes too');
 
   console.log('Server endpoint and TorahAnytime fallback tests passed');
 })()

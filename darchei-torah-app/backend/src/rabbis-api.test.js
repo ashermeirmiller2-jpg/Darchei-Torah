@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { breitowitzProfile } = require('./breitowitz');
+const { kestenbaumProfile } = require('./kestenbaum');
+const { applyRabbiArtwork, rabbiArtworkUrl } = require('./rabbi-artwork');
 const { folderLibrary } = require('./rabbi-library');
 
 async function run() {
@@ -14,7 +16,7 @@ async function run() {
   let discoveryCalls = 0;
   const folders = [{ id: 'rabbi-cohen', name: 'Rabbi Cohen' }, { id: 'feifer-root', name: 'Rabbi M Pfeifer' }];
   const context = {
-    breitowitzProfile, folderLibrary, discoveryCache: null,
+    breitowitzProfile, kestenbaumProfile, applyRabbiArtwork, rabbiArtworkUrl, folderLibrary, discoveryCache: null,
     app: { get: (route, handler) => handlers.set(route, handler) }, console: { error() {} },
     folderId: 'root', readContent: async () => content,
     listDriveContents: async () => { if (rootUnavailable) throw new Error('Drive offline'); return { folders, recordings: [] }; },
@@ -35,7 +37,7 @@ async function run() {
   };
   const directory = await request('/api/rabbis');
   assert.equal(directory.code, 200);
-  assert.deepEqual(Array.from(directory.body.rabbis, (rabbi) => rabbi.id), ['rabbi-cohen', 'feifer-root', breitowitzProfile.id]);
+  assert.deepEqual(Array.from(directory.body.rabbis, (rabbi) => rabbi.id), ['rabbi-cohen', 'feifer-root', kestenbaumProfile.id, breitowitzProfile.id]);
   assert.equal(externalCalls, 0, 'The directory must not wait for the external lecture feed');
   assert.equal(discoveryCalls, 0, 'The directory must not crawl recordings');
   const profile = await request('/api/rabbis/:id', { id: 'rabbi-cohen' }, { summary: '1' });
@@ -86,6 +88,14 @@ async function run() {
   content.rabbis.push({ ...breitowitzProfile, enabled: false });
   assert.equal((await request('/api/recordings/folder/:folderId', { folderId: breitowitzProfile.id })).code, 404);
 
+  const seriesPath = [{ id: kestenbaumProfile.id, name: kestenbaumProfile.name }, { id: 'kestenbaum-olam-hakavod', name: 'Olam Ha’Kavod' }];
+  content.rabbis.push({ ...kestenbaumProfile, photoUrl: '/admin-cover.png' });
+  context.getTorahAnytimeRecordings = async () => [2, 1].map(n => ({ id: `series-${n}`, rabbiId: kestenbaumProfile.id, seriesNumber: n, folderPath: seriesPath }));
+  const series = await request('/api/recordings/folder/:folderId', { folderId: 'kestenbaum-olam-hakavod' });
+  assert.equal(series.code, 200);
+  assert.deepEqual(series.body.recordings.map(r => r.id), ['series-1', 'series-2']);
+  assert.ok(series.body.recordings.every(r => r.coverUrl === '/admin-cover.png'));
+  assert.equal((await request('/api/recordings/folder/:folderId', { folderId: kestenbaumProfile.id })).body.folders[0].recordingCount, 2);
   let driveChecks = 0;
   const folderContext = {
     folderId: 'root', discoveryCacheTtlMs: 300_000,

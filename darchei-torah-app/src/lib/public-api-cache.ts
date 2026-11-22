@@ -3,7 +3,14 @@ import { apiUrl } from '@/lib/api';
 type CacheEntry = { expiresAt: number; value: unknown };
 
 const responseCache = new Map<string, CacheEntry>();
+let cacheGeneration = 0;
 const pendingRequests = new Map<string, Promise<unknown>>();
+
+export function invalidatePublicCache() {
+  cacheGeneration++;
+  responseCache.clear();
+  pendingRequests.clear();
+}
 
 export function getCachedPublicJson<T>(path: string, allowStale = false): T | undefined {
   const entry = responseCache.get(apiUrl(path));
@@ -34,19 +41,22 @@ export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<
   const pending = pendingRequests.get(url);
   if (pending) return pending as Promise<T>;
 
+  const generation = cacheGeneration;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
   const request = fetch(url, { signal: controller.signal })
     .then(async (response) => {
       const value = await response.json() as T & { error?: string };
       if (!response.ok) throw new Error(value.error || 'Unable to load public data');
-      cacheResponse(path, value, ttlMs);
-      cacheRelatedData(path, value, ttlMs);
+      if (generation === cacheGeneration) {
+        cacheResponse(path, value, ttlMs);
+        cacheRelatedData(path, value, ttlMs);
+      }
       return value;
     })
     .finally(() => {
       clearTimeout(timeout);
-      pendingRequests.delete(url);
+      if (pendingRequests.get(url) === request) pendingRequests.delete(url);
     });
 
   pendingRequests.set(url, request);

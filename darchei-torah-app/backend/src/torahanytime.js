@@ -1,4 +1,5 @@
 const { breitowitzProfile, breitowitzFolderPath } = require('./breitowitz');
+const { kestenbaumProfile, kestenbaumFolderPath } = require('./kestenbaum');
 const defaultApiBaseUrl = 'https://api.torahanytime.com';
 
 function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rabbiFolderId = process.env.TORAHANYTIME_RABBI_FOLDER_ID || '1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh') {
@@ -6,16 +7,17 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
   const audioUrl = String(lecture?.audio_url || lecture?.proxy_mp3_url || '').trim();
   if (!Number.isSafeInteger(id) || id <= 0 || !/^https?:\/\//i.test(audioUrl)) return null;
   if (lecture.speaker && String(lecture.speaker) !== String(speakerId)) return null;
-  if (lecture.has_password || lecture.is_torahanytime_plus) return null;
+  if (lecture.has_password || lecture.is_torahanytime_plus || lecture.private || lecture.display_active === false) return null;
   const isBreitowitz = String(speakerId) === '414';
-  const speakerName = isBreitowitz ? breitowitzProfile.name : 'Rabbi M Pfeifer';
-  const speakerFolderId = isBreitowitz ? breitowitzProfile.id : String(rabbiFolderId).trim();
+  const importedProfile = isBreitowitz ? breitowitzProfile : String(speakerId) === '657' ? kestenbaumProfile : null;
+  const speakerName = importedProfile?.name || 'Rabbi M Pfeifer';
+  const speakerFolderId = importedProfile?.id || String(rabbiFolderId).trim();
   const yearFolderId = Number.isInteger(hebrewYear) ? `torahanytime-year-${speakerId}-${hebrewYear}` : `torahanytime-year-${speakerId}-unknown`;
   const folderPath = [{ id: speakerFolderId, name: 'Rabbi Menachem Feifer' }, {
     id: yearFolderId,
     name: Number.isInteger(hebrewYear) ? String(hebrewYear) : 'Year unavailable',
   }];
-  const selectedPath = isBreitowitz ? breitowitzFolderPath(lecture, hebrewYear) : folderPath;
+  const selectedPath = isBreitowitz ? breitowitzFolderPath(lecture, hebrewYear) : String(speakerId) === '657' ? kestenbaumFolderPath(lecture) : folderPath;
   if (!selectedPath) return null;
   return {
     id: `torahanytime-${id}`,
@@ -27,7 +29,7 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
     rabbiId: speakerFolderId,
     rabbiName: speakerName,
     categoryId: null,
-    category: isBreitowitz ? selectedPath[1].name : null,
+    category: importedProfile ? selectedPath[1].name : null,
     categoryPath: [],
     durationSeconds: Number.isFinite(Number(lecture.duration)) ? Number(lecture.duration) : null,
     recordingDate: lecture.date_recorded || null,
@@ -37,9 +39,10 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
     folderPath: selectedPath,
     tags: [...(lecture.categories || []), ...(lecture.subcategories || [])].map((item) => item.name).filter(Boolean),
     streamUrl: audioUrl,
-    coverUrl: isBreitowitz ? breitowitzProfile.photoUrl : `/api/rabbis/${encodeURIComponent(speakerFolderId)}/photo`,
+    coverUrl: importedProfile ? importedProfile.photoUrl : `/api/rabbis/${encodeURIComponent(speakerFolderId)}/photo`,
     mimeType: 'audio/mpeg',
     source: 'torahanytime',
+    ...(String(speakerId) === '657' ? { seriesTitle: 'Olam Ha’Kavod', seriesNumber: Number(String(lecture.title).match(/#\s*(\d+)/)?.[1]) || null } : {}),
     visible: lecture.display_active !== false,
   };
 }
@@ -53,7 +56,7 @@ async function fetchTorahAnytimeRecordings({
   const normalizedSpeakerId = String(speakerId).trim();
   if (!/^\d+$/.test(normalizedSpeakerId)) throw new Error('TORAHANYTIME_SPEAKER_ID must be numeric');
   const baseUrl = String(apiBaseUrl).replace(/\/+$/, '');
-  const limit = 100;
+  let limit = normalizedSpeakerId === '657' ? 1000 : 100;
   async function page(offset) {
     const url = new URL(`/speakers/${normalizedSpeakerId}/lectures`, `${baseUrl}/`);
     url.search = new URLSearchParams({
@@ -68,6 +71,7 @@ async function fetchTorahAnytimeRecordings({
     return { lectures, count: Number(payload?.resultsCount) };
   }
   const first = await page(0);
+  if (first.lectures.length && first.count > first.lectures.length && first.lectures.length < limit) limit = first.lectures.length;
   const all = [...first.lectures];
   if (first.lectures.length === limit) {
     // Fetch the complete catalog in bounded batches, including older years.

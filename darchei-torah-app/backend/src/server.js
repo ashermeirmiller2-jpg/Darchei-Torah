@@ -1,3 +1,5 @@
+const { kestenbaumProfile } = require('./kestenbaum');
+const { rabbiArtworkUrl, applyRabbiArtwork } = require('./rabbi-artwork');
 const { createShiurNumbers } = require('./hotline-shiur-numbers');
 const { createHotlineMonitor } = require('./hotline-monitor');
 const { breitowitzProfile } = require('./breitowitz');
@@ -699,7 +701,7 @@ function mergeRabbis(content, folders = []) {
     const lowerName = String(candidate.name).trim().toLowerCase();
     if (lowerName) byName.set(lowerName, { ...(byName.get(lowerName) || {}), ...candidate });
   };
-  assign({ ...breitowitzProfile, ...saved.find((rabbi) => rabbi.id === breitowitzProfile.id) });
+  for (const profile of [breitowitzProfile, kestenbaumProfile]) assign({ ...profile, ...saved.find((rabbi) => rabbi.id === profile.id) });
   for (const rabbi of saved) {
     assign(rabbi);
   }
@@ -722,7 +724,7 @@ function mergeRabbis(content, folders = []) {
 async function getTorahAnytimeRecordings() {
   if (torahAnytimeCache && torahAnytimeCache.expiresAt > Date.now()) return torahAnytimeCache.recordings;
   if (!torahAnytimePromise) {
-    const speakerIds = [...new Set([String(torahAnytimeSpeakerId), '414'])];
+    const speakerIds = [...new Set([String(torahAnytimeSpeakerId), '414', '657'])];
     torahAnytimePromise = Promise.allSettled(speakerIds.map((speakerId) => fetchTorahAnytimeRecordings({ speakerId })))
       .then((results) => {
         const recordings = [];
@@ -765,7 +767,7 @@ function mapTorahAnytimeYearFolders(recordings, driveFolders = []) {
     if (year && folder.id && !foldersByYear.has(year)) foldersByYear.set(year, folder);
   }
   return recordings.map((recording) => {
-    if (recording.rabbiId === breitowitzProfile.id) return recording;
+    if ([breitowitzProfile.id, kestenbaumProfile.id].includes(recording.rabbiId)) return recording;
     const year = hebrewYearFromFolderName(recording.folderPath?.[1]?.name);
     const existingFolder = foldersByYear.get(year);
     if (!existingFolder) return recording;
@@ -1023,7 +1025,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
   const externalRecordingIds = new Set(additionalRecordings.map((recording) => String(recording.id)));
   const rabbis = mergeRabbis(content, folders).filter((rabbi) => rabbi.enabled !== false);
   const rabbiById = new Map(rabbis.map((rabbi) => [rabbi.id, rabbi]));
-  const recordings = [...files.map((file) => {
+  const recordings = applyRabbiArtwork([...files.map((file) => {
     const saved = content.recordings[file.id] || {};
     const folderContext = file._folderContext || null;
     const rabbi = rabbiById.get(saved.rabbiId || null) || (folders.length && saved.rabbiId ? undefined : undefined);
@@ -1055,7 +1057,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
       rabbiPhotoUrl: resolvedRabbi?.photoUrl || null,
       folderPath: Array.isArray(file._folderPath) ? file._folderPath.map((folder) => ({ id: folder.id, name: canonicalRabbiName(folder.name) })) : [],
     };
-  }), ...additionalRecordings].filter((recording) => recording.visible !== false).sort(newestRecordingFirst);
+  }), ...additionalRecordings].filter((recording) => recording.visible !== false), rabbis).sort(newestRecordingFirst);
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
@@ -1102,7 +1104,7 @@ function collectionCatalog(content, recordings) {
 }
 function normalizeRecordingTitleForCarousel(recording) { return recording.title || recording.name || 'Shivti'; }
 
-function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbi.photoUrl || null, featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
+function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbiArtworkUrl(rabbi), featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
 function publicCategory(category) { return { id: category.id, name: category.name, description: category.description || '', imageUrl: category.imageUrl || null, parentId: category.parentId || null, enabled: category.enabled !== false, sortOrder: Number(category.sortOrder || 0), folderIds: Array.isArray(category.folderIds) ? category.folderIds : [], calendarDate: category.calendarDate || null, calendarTime: category.calendarTime || null, timeZone: category.timeZone || recordingTimeZone }; }
 function currentDateInTimeZone(timeZone) { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day}`; }
 function newContentId(prefix) { return `${prefix}_${crypto.randomUUID()}`; }
@@ -1123,7 +1125,7 @@ function findTimeFrameRecordings(recordings, targetMinutes) {
 function ensureDiscoveredRabbi(content, folder) {
   let rabbi = findEntity(content.rabbis, folder.id);
   if (rabbi) return rabbi;
-  rabbi = { ...toRabbiFromFolder(folder), ...(folder.id === breitowitzProfile.id ? breitowitzProfile : {}), id: folder.id, createdAt: new Date().toISOString() };
+  rabbi = { ...toRabbiFromFolder(folder), ...([breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === folder.id) || {}), id: folder.id, createdAt: new Date().toISOString() };
   content.rabbis.push(rabbi);
   return rabbi;
 }
@@ -1569,22 +1571,26 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
     res.status(500).json({ error: 'Unable to load analytics' });
   }
 });
-app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: [...contents.recordings.map((file) => recordingMetadata(content, file)), ...externalRecordings], folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
+app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: applyRabbiArtwork([...contents.recordings.map((file) => recordingMetadata(content, file)), ...externalRecordings], mergeRabbis(content, contents.folders)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {
   const requestedFolderId = req.params.folderId;
-  if (requestedFolderId === breitowitzProfile.id || requestedFolderId.startsWith('breitowitz-')) {
+  const importedProfile = [breitowitzProfile, kestenbaumProfile].find((profile) => requestedFolderId === profile.id
+    || requestedFolderId.startsWith(profile.id === breitowitzProfile.id ? 'breitowitz-' : 'kestenbaum-'));
+  if (importedProfile) {
     const [content, external] = await Promise.all([readContent(), getTorahAnytimeRecordings()]);
-    const rabbi = mergeRabbis(content).find((item) => item.id === breitowitzProfile.id);
+    const rabbi = mergeRabbis(content).find((item) => item.id === importedProfile.id);
     if (rabbi?.enabled === false) return res.status(404).json({ error: 'Rabbi not found' });
-    const recordings = external.filter((recording) => recording.rabbiId === breitowitzProfile.id);
-    const library = folderLibrary(recordings, breitowitzProfile, requestedFolderId);
+    const recordings = applyRabbiArtwork(external.filter((recording) => recording.rabbiId === importedProfile.id), [rabbi]);
+    const library = folderLibrary(recordings, importedProfile, requestedFolderId);
     if (!library) return res.status(404).json({ error: 'Folder not found' });
+    if (importedProfile.id === kestenbaumProfile.id) library.recordings.sort((a, b) => (a.seriesNumber || Infinity) - (b.seriesNumber || Infinity) || newestRecordingFirst(a, b));
     return res.json(library);
   }
   const torahAnytimeRootId = process.env.TORAHANYTIME_RABBI_FOLDER_ID || '1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh';
   const torahAnytimeYearMatch = /^torahanytime-year-(\d+)-(\d{4}|unknown)$/.exec(requestedFolderId);
   if (torahAnytimeYearMatch && torahAnytimeYearMatch[1] === torahAnytimeSpeakerId) {
-    const externalRecordings = await getTorahAnytimeRecordings();
+    const [content, externalCatalog] = await Promise.all([readContent(), getTorahAnytimeRecordings()]);
+    const externalRecordings = applyRabbiArtwork(externalCatalog, mergeRabbis(content));
     const folder = { id: requestedFolderId, name: torahAnytimeYearMatch[2] === 'unknown' ? 'Year unavailable' : torahAnytimeYearMatch[2] };
     const recordings = externalRecordings.filter((recording) => recording.folderPath?.some((item) => item.id === requestedFolderId));
     return res.json({ folder, recordings, folders: [] });
@@ -1821,8 +1827,8 @@ app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (r
   }
 });
 app.post('/api/admin/rabbis', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Rabbi name is required' }); try { const content = await readContent(); const rabbi = { id: newContentId('rabbi'), name: name.slice(0, 160), description: String(req.body.description || '').slice(0, 500), biography: String(req.body.biography || '').slice(0, 5000), featured: Boolean(req.body.featured), enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.rabbis.length), photoUrl: null, createdAt: new Date().toISOString() }; content.rabbis.push(rabbi); await writeContent(content); res.status(201).json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to create Rabbi' }); } });
-app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : req.params.id === breitowitzProfile.id ? ensureDiscoveredRabbi(content, breitowitzProfile) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); Object.assign(rabbi, { ...req.body, name: req.body.name === undefined ? rabbi.name : String(req.body.name).trim().slice(0, 160), description: req.body.description === undefined ? rabbi.description : String(req.body.description).slice(0, 500), biography: req.body.biography === undefined ? rabbi.biography : String(req.body.biography).slice(0, 5000), sortOrder: req.body.sortOrder === undefined ? rabbi.sortOrder : Number(req.body.sortOrder), featured: req.body.featured === undefined ? rabbi.featured : Boolean(req.body.featured), enabled: req.body.enabled === undefined ? rabbi.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!rabbi.name) return res.status(400).json({ error: 'Rabbi name is required' }); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to update Rabbi' }); } });
-app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : req.params.id === breitowitzProfile.id ? ensureDiscoveredRabbi(content, breitowitzProfile) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); if (folder || rabbi.id === breitowitzProfile.id) { rabbi.enabled = false; rabbi.updatedAt = new Date().toISOString(); } else content.rabbis = content.rabbis.filter((item) => item.id !== req.params.id); await writeContent(content); invalidateRecordingDiscovery(); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
+app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); Object.assign(rabbi, { ...req.body, name: req.body.name === undefined ? rabbi.name : String(req.body.name).trim().slice(0, 160), description: req.body.description === undefined ? rabbi.description : String(req.body.description).slice(0, 500), biography: req.body.biography === undefined ? rabbi.biography : String(req.body.biography).slice(0, 5000), sortOrder: req.body.sortOrder === undefined ? rabbi.sortOrder : Number(req.body.sortOrder), featured: req.body.featured === undefined ? rabbi.featured : Boolean(req.body.featured), enabled: req.body.enabled === undefined ? rabbi.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!rabbi.name) return res.status(400).json({ error: 'Rabbi name is required' }); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to update Rabbi' }); } });
+app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); if (folder || [breitowitzProfile.id, kestenbaumProfile.id].includes(rabbi.id)) { rabbi.enabled = false; rabbi.updatedAt = new Date().toISOString(); } else content.rabbis = content.rabbis.filter((item) => item.id !== req.params.id); await writeContent(content); invalidateRecordingDiscovery(); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
 app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Rabbi ID', code: 'invalid_rabbi_id' });
   if (!req.file) return res.status(400).json({ error: 'An image file is required', code: 'missing_image' });
@@ -1831,7 +1837,7 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
   try {
     const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]);
     const folder = rootContents.folders.find((item) => item.id === req.params.id);
-    const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : req.params.id === breitowitzProfile.id ? ensureDiscoveredRabbi(content, breitowitzProfile) : null);
+    const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null);
     if (!rabbi) return res.status(404).json({ error: 'Rabbi not found', code: 'rabbi_not_found' });
     const ext = extension(req.file.mimetype);
     const photoUrl = `/api/rabbis/${encodeURIComponent(rabbi.id)}/photo`;
@@ -1848,7 +1854,7 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
     res.status(error?.status >= 400 && error.status < 600 ? error.status : 500).json({ error: 'Unable to save Rabbi photo', code });
   }
 });
-app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove Shivti Rabbi cover'))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
+app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const profile = [breitowitzProfile, kestenbaumProfile].find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (profile ? ensureDiscoveredRabbi(content, profile) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove Shivti Rabbi cover'))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
 app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const bytes = await readStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`); if (bytes) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(bytes); } return res.status(404).end(); } catch (error) { console.error('rabbi photo load failed', error.code || error.message); return res.status(404).end(); } });
 app.get('/api/admin/carousel', requireAdmin, async (_req, res) => { try { const content = await readContent(); res.json({ carousel: [...(content.carousel || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)) }); } catch { res.status(500).json({ error: 'Unable to load carousel' }); } });
 app.post('/api/admin/carousel', requireAdmin, async (req, res) => { try { const content = await readContent(); content.carousel = content.carousel || []; const item = { id: newContentId('carousel'), title: String(req.body?.title || '').slice(0, 160), altText: String(req.body?.altText || req.body?.title || 'Shivti').slice(0, 160), subtitle: String(req.body?.subtitle || '').slice(0, 160), kind: ['live', 'upcoming', 'recording', 'custom'].includes(req.body?.kind) ? req.body.kind : 'custom', recordingId: req.body?.recordingId || null, coverUrl: safeCarouselLink(req.body?.coverUrl), link: safeCarouselLink(req.body?.link), countdownAt: req.body?.countdownAt || null, enabled: req.body?.enabled !== false, sortOrder: Number(req.body?.sortOrder ?? content.carousel.length), createdAt: new Date().toISOString() }; content.carousel.push(item); await writeContent(content); res.status(201).json({ item }); } catch { res.status(500).json({ error: 'Unable to create carousel item' }); } });

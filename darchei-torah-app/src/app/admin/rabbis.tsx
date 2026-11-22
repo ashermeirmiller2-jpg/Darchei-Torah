@@ -5,6 +5,8 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 
 import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
+import { invalidatePublicCache } from '@/lib/public-api-cache';
+
 type Rabbi = { id: string; name: string; description: string; biography?: string; photoUrl: string | null; featured: boolean; enabled: boolean; sortOrder: number };
 type Recording = { id: string; title: string; rabbiId?: string | null; rabbiName?: string | null; sortOrder?: number; durationSeconds?: number | null };
 const empty = { name: '', description: '', biography: '', featured: false, enabled: true, sortOrder: '0' };
@@ -82,7 +84,8 @@ export default function RabbisAdmin() {
         }
         if (!photoResponse.ok) return setMessage(`Rabbi details saved, but the cover upload failed: ${photoPayload.error || 'Upload failed'}${photoPayload.code ? ` (${photoPayload.code})` : ''}. Retry Save changes to upload the cover.`);
       }
-      setForm(empty); setEditing(null); setPhoto(null); setMessage('Rabbi saved'); void load();
+      invalidatePublicCache();
+      setForm(empty); setEditing(null); setPhoto(null); setMessage('Rabbi saved. Its cover is used for every shiur by this Rabbi.'); void load();
     } catch (error) {
       setMessage(error instanceof Error && error.name === 'AbortError' ? 'Saving Rabbi timed out. Please try again.' : error instanceof Error ? error.message : 'Unable to save Rabbi');
     } finally {
@@ -112,17 +115,25 @@ export default function RabbisAdmin() {
 
   return <AdminShell token={session.token} title="Rabbi Management"><View style={styles.panel}>
     <Text style={styles.panelTitle}>{editing ? 'Edit Rabbi' : 'Add Rabbi'}</Text>
-    {editingRabbi?.photoUrl ? <Image source={{ uri: adminApiUrl(editingRabbi.photoUrl) }} style={styles.coverPreview} /> : null}
+    {photo?.uri || editingRabbi?.photoUrl ? <Image source={{ uri: photo?.uri || adminApiUrl(editingRabbi!.photoUrl!) }} contentFit="cover" style={styles.coverPreview} /> : null}
     {(['name', 'description', 'biography', 'sortOrder'] as const).map((key) => <View key={key}><Text style={styles.label}>{key === 'sortOrder' ? 'Sort order' : key[0].toUpperCase() + key.slice(1)}</Text><TextInput multiline={key === 'description' || key === 'biography'} keyboardType={key === 'sortOrder' ? 'numeric' : 'default'} onChangeText={(value) => set(key, value)} placeholder={key === 'name' ? 'Rabbi name' : `Optional ${key}`} placeholderTextColor="#69717B" style={[styles.input, (key === 'description' || key === 'biography') && styles.textarea]} value={String(form[key])} /></View>)}
     <View style={styles.toggle}><Text style={styles.label}>Active</Text><Switch onValueChange={(value) => set('enabled', value)} value={form.enabled} trackColor={{ false: '#303740', true: '#2d6cdf' }} /></View>
     <View style={styles.toggle}><Text style={styles.label}>Featured</Text><Switch onValueChange={(value) => set('featured', value)} value={form.featured} trackColor={{ false: '#303740', true: '#2d6cdf' }} /></View>
     <Pressable onPress={() => void choosePhoto()} style={styles.secondary}><Text style={styles.secondaryText}>{photo ? 'New cover selected' : editingRabbi?.photoUrl ? 'Replace Rabbi cover' : 'Choose Rabbi cover'}</Text></Pressable>
-    {editingRabbi?.photoUrl ? <Pressable onPress={async () => { await fetch(adminApiUrl(`/api/admin/rabbis/${editingRabbi.id}/photo`), { method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` } }); void load(); }}><Text style={styles.delete}>Remove Rabbi cover</Text></Pressable> : null}
+    <Text style={styles.muted}>One shared cover for this Rabbi and all of their shiurim. Replace it here, then save changes to update the entire library.</Text>
+    {editingRabbi?.photoUrl ? <Pressable accessibilityRole="button" onPress={async () => {
+      try {
+        const response = await adminFetch(session.token!, `/api/admin/rabbis/${editingRabbi.id}/photo`, { method: 'DELETE' });
+        const payload = await readAdminJson<{ error?: string }>(response);
+        if (!response.ok) throw new Error(payload.error || 'Unable to remove cover');
+        invalidatePublicCache(); setPhoto(null); setMessage('Shared cover removed.'); void load();
+      } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to remove cover'); }
+    }}><Text style={styles.delete}>Remove Rabbi cover</Text></Pressable> : null}
     <Pressable disabled={saving} onPress={() => void save()} style={[styles.primary, saving && { opacity: 0.5 }]}><Text style={styles.primaryText}>{saving ? 'Saving...' : editing ? 'Save changes' : 'Add Rabbi'}</Text></Pressable>
     {editing ? <Pressable onPress={() => { setEditing(null); setForm(empty); }}><Text style={styles.cancel}>Cancel edit</Text></Pressable> : null}
   </View>
   {editing ? <View style={styles.panel}><Text style={styles.panelTitle}>Rabbi’s shiurim</Text><Text style={styles.muted}>Choose recordings for this Rabbi and use Up/Down to set their public order. Assigning a recording already associated with another Rabbi reassigns it here.</Text>{assigned.map((recording, index) => <View key={recording.id} style={styles.row}><Text style={styles.rowTitle} numberOfLines={1}>{recording.title}</Text><Pressable disabled={index === 0} onPress={() => move(index, -1)}><Text style={[styles.action, index === 0 && styles.disabled]}>Up</Text></Pressable><Pressable disabled={index === assigned.length - 1} onPress={() => move(index, 1)}><Text style={[styles.action, index === assigned.length - 1 && styles.disabled]}>Down</Text></Pressable><Pressable onPress={() => void updateRecording(recording, { rabbiId: null, rabbiName: null })}><Text style={styles.delete}>Remove</Text></Pressable></View>)}{available.map((recording) => <View key={recording.id} style={styles.row}><Text style={styles.rowTitle} numberOfLines={1}>{recording.title}</Text><Pressable onPress={() => void updateRecording(recording, { rabbiId: editing, rabbiName: editingRabbi?.name, sortOrder: assigned.length })}><Text style={styles.action}>Assign</Text></Pressable></View>)}</View> : null}
-  <View style={styles.panel}><Text style={styles.panelTitle}>Drive Rabbis ({rabbis.length})</Text>{rabbis.map((rabbi) => <View key={rabbi.id} style={styles.row}><View style={styles.copy}><Text style={styles.rowTitle}>{rabbi.name}</Text><Text style={styles.rowMeta}>{rabbi.photoUrl ? 'Cover set' : 'Fallback cover'} · {rabbi.enabled ? 'Visible' : 'Hidden'}</Text></View><Pressable onPress={() => edit(rabbi)}><Text style={styles.action}>Manage</Text></Pressable></View>)}</View>
+  <View style={styles.panel}><Text style={styles.panelTitle}>Rabbis ({rabbis.length})</Text>{rabbis.map((rabbi) => <View key={rabbi.id} style={styles.row}><View style={styles.copy}><Text style={styles.rowTitle}>{rabbi.name}</Text><Text style={styles.rowMeta}>{rabbi.photoUrl ? 'Cover set' : 'Fallback cover'} · {rabbi.enabled ? 'Visible' : 'Hidden'}</Text></View><Pressable onPress={() => edit(rabbi)}><Text style={styles.action}>Manage</Text></Pressable></View>)}</View>
   {message ? <Text style={styles.message}>{message}</Text> : null}
   </AdminShell>;
 }

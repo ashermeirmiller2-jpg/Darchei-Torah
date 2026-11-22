@@ -15,7 +15,7 @@ async function run() {
     fetch: (...args) => { calls++; return nextFetch(...args); }, AbortController, setTimeout, clearTimeout,
     Date: { now: () => now },
   });
-  const { fetchPublicJson, getCachedPublicJson } = exports;
+  const { fetchPublicJson, getCachedPublicJson, invalidatePublicCache } = exports;
   let finish;
   nextFetch = () => new Promise((resolve) => { finish = resolve; });
   const a = fetchPublicJson('/api/test', 100);
@@ -51,6 +51,19 @@ async function run() {
   for (let index = 0; index < 110; index++) await fetchPublicJson(`/api/search?q=${index}`);
   assert.equal(getCachedPublicJson('/api/search?q=0'), undefined, 'Cache growth must be bounded');
   assert.equal(getCachedPublicJson('/api/search?q=109').value, 'ok');
+  let finishOld, finishNew;
+  nextFetch = () => new Promise(resolve => { finishOld = resolve; });
+  const oldRequest = fetchPublicJson('/api/cover');
+  invalidatePublicCache();
+  assert.equal(getCachedPublicJson('/api/search?q=109'), undefined);
+  nextFetch = () => new Promise(resolve => { finishNew = resolve; });
+  const newRequest = fetchPublicJson('/api/cover');
+  finishOld({ ok: true, json: async () => ({ cover: 'old' }) });
+  await oldRequest;
+  assert.equal(getCachedPublicJson('/api/cover'), undefined, 'A request started before Admin saved must not restore stale covers');
+  finishNew({ ok: true, json: async () => ({ cover: 'new' }) });
+  await newRequest;
+  assert.equal(getCachedPublicJson('/api/cover').cover, 'new');
   console.log('Public API cache: deduplication, expiry, retry, navigation reuse and bounds passed');
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });
