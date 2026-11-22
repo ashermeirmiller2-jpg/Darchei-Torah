@@ -7,18 +7,25 @@ const {
   exactWebhookUrl,
   introAudioUrlForCall,
   isHotlineEnabled,
-  menuPrompt,
+  menuPrompt: rawMenuPrompt,
   menuSectionForDigit,
   normalizeCatalog,
-  categorySelectionPrompt,
+  categorySelectionPrompt: rawCategorySelectionPrompt,
   playbackOffset,
-  playbackPrompt,
+  playbackPrompt: rawPlaybackPrompt,
   selectionForDigit,
-  selectionPrompt,
-  say,
+  selectionPrompt: rawSelectionPrompt,
+  say: rawSay,
   spokenRecordingLabel,
   verifySignalWireSignature,
 } = require('./hotline');
+// Keep label/structure assertions independent of SSML pronunciation markup.
+const labelXml = (xml) => xml.replace(/<sub alias="[^"]*">([^<]*)<\/sub>/g, '$1');
+const menuPrompt = (...args) => labelXml(rawMenuPrompt(...args));
+const categorySelectionPrompt = (...args) => labelXml(rawCategorySelectionPrompt(...args));
+const selectionPrompt = (...args) => labelXml(rawSelectionPrompt(...args));
+const playbackPrompt = (...args) => labelXml(rawPlaybackPrompt(...args));
+const say = (...args) => labelXml(rawSay(...args));
 const { RestClient } = require('@signalwire/compatibility-api');
 
 const secret = 'test-secret';
@@ -133,6 +140,17 @@ function run() {
   assert.doesNotMatch(playback, /Press 2|Press 5 to|Press 4 to return to the menu/);
   assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="Polly\.Joey">/g) || []).length);
   assert.match(say('Test'), /^<Say voice="Polly\.Joey">Test<\/Say>$/);
+  const khSpeech = rawSay('Chaim Machlokes Halacha Chanaka Pesach CHABURA Simchas Torah ch');
+  for (const alias of ['Khaim', 'Makhlokes', 'Halakha', 'Kha-noo-kah', 'Peh-sakh', 'KHABURA', 'Sim-khat Torah', 'kh']) {
+    assert.ok(khSpeech.includes(`alias="${alias}"`), alias);
+  }
+  assert.doesNotMatch(khSpeech, /<sub[^>]*>[^<]*<sub/, 'Pronunciation overrides must not be nested');
+  const escapedSpeech = rawSay('Chaim & <Chabad> "Chaim"');
+  assert.match(escapedSpeech, /&amp; &lt;<sub alias="Khabad">Chabad<\/sub>&gt; &quot;/);
+  assert.doesNotMatch(escapedSpeech, /<Chabad>/, 'Caller and catalog text must remain escaped');
+  assert.equal(rawSay('mucho Chaim', { language: 'es-ES', voice: 'Polly.Enrique' }), '<Say voice="Polly.Enrique" language="es-ES">mucho Chaim</Say>');
+  assert.match(rawSay('Rabbi Y Feldstein Chaim'), /<phoneme alphabet="ipa" ph="[^"]+">Rabbi Y Feldsteen<\/phoneme> <sub alias="Khaim">Chaim<\/sub>/);
+
   assert.match(say('Rabbi E. Feldstein, Rabbi Y Feldstein, and Reb Sruly Bornstein'),
     />Rabbi Y Feldsteen<\/phoneme>, .*?>Rabbi Y Feldsteen<\/phoneme>, and Reb Srooly Bornsteen</);
   assert.doesNotMatch(playback, /drive credentials|private key/i);
@@ -155,5 +173,3 @@ function run() {
 }
 
 run();
-
-

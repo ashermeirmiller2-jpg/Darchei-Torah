@@ -47,26 +47,47 @@ function say(text, options = {}) {
       .replace(/\bFeldst(?:ei|ie)n\b/gi, 'Feldsteen')
       .replace(/\b(?:(?:Rabbi|Reb)\s+)?Sruly\s+Bornstein\b/gi, 'Reb Srooly Bornsteen')
     : textToSpeak;
-  const escapedText = xmlEscape(spokenText);
-  const speech = isEnglish ? escapedText.replace(/\bRabbi Y Feldsteen\b/g,
-    '<phoneme alphabet="ipa" ph="ˈræbaɪ waɪ ˈfɛldstiːn">Rabbi Y Feldsteen</phoneme>') : escapedText;
   const pronunciationRules = [
-    [/\\b(?:chanukah|chanukkah|hanukah|hanukkah|chanookah)\\b/gi, 'Kha-noo-kah'],
-    [/\\b(?:shavuot|shavuos|shavuoth)\\b/gi, 'Shah-voo-oht'],
-    [/\\b(?:sukkot|sukkos|succos|succot)\\b/gi, 'Soo-koht'],
-    [/\\b(?:pesach|pessach)\\b/gi, 'Peh-sakh'],
-    [/\\b(?:rosh hashana|rosh hashanah|rosh hashonoh)\\b/gi, 'Rosh hah-shah-nah'],
-    [/\\b(?:yom kippur|yom kippurim)\\b/gi, 'Yohm kee-poor'],
-    [/\\b(?:simchat torah|simchas torah)\\b/gi, 'Sim-khat Torah'],
-    [/\\b(?:shmuz|shmooz)\\b/gi, 'shmooz'],
-    [/\\b(?:shmuessin|shmuessen|shmuesin|shmuzin)\\b/gi, 'shmoo-ess-in'],
-    [/\\b(?:bekiyus|bikiyus|bekius)\\b/gi, 'beh-kee-oos'],
-    [/\\b(?:biyun|beyun|iyun)\\b/gi, 'ee-yoon'],
-    [/\\b(?:cheshvan|heshvan)\\b/gi, 'Khesh-vahn'],
-    [/\\b(?:kislev|kisleiv)\\b/gi, 'Kiss-lev'],
+    [/\b(?:chanukah|chanukkah|hanukah|hanukkah|chanookah|chanuka|chanaka|chanakah|hanuka|hanaka)\b/i, 'Kha-noo-kah'],
+    [/\b(?:shavuot|shavuos|shavuoth)\b/i, 'Shah-voo-oht'],
+    [/\b(?:sukkot|sukkos|succos|succot)\b/i, 'Soo-koht'],
+    [/\b(?:pesach|pessach)\b/i, 'Peh-sakh'],
+    [/\b(?:rosh hashana|rosh hashanah|rosh hashonoh)\b/i, 'Rosh hah-shah-nah'],
+    [/\b(?:yom kippur|yom kippurim)\b/i, 'Yohm kee-poor'],
+    [/\b(?:simchat torah|simchas torah)\b/i, 'Sim-khat Torah'],
+    [/\b(?:shmuz|shmooz)\b/i, 'shmooz'],
+    [/\b(?:shmuessin|shmuessen|shmuesin|shmuzin)\b/i, 'shmoo-ess-in'],
+    [/\b(?:bekiyus|bikiyus|bekius)\b/i, 'beh-kee-oos'],
+    [/\b(?:biyun|beyun|iyun)\b/i, 'ee-yoon'],
+    [/\b(?:cheshvan|heshvan)\b/i, 'Khesh-vahn'],
+    [/\b(?:kislev|kisleiv)\b/i, 'Kiss-lev'],
   ];
-  const pronounced = isEnglish ? pronunciationRules.reduce((value, [pattern, alias]) =>
-    value.replace(pattern, (word) => `<sub alias="${alias}">${word}</sub>`), speech) : speech;
+  // Match source text once, before inserting XML, so aliases never rewrite SSML
+  // tags or attributes and each word receives only one pronunciation override.
+  const matcher = new RegExp([
+    '\\bRabbi Y Feldsteen\\b',
+    ...pronunciationRules.map(([pattern]) => pattern.source),
+    '\\b[a-z]*ch[a-z]*\\b',
+  ].join('|'), 'gi');
+  let pronounced = '';
+  let cursor = 0;
+  if (isEnglish) {
+    for (const match of spokenText.matchAll(matcher)) {
+      pronounced += xmlEscape(spokenText.slice(cursor, match.index));
+      const word = match[0];
+      if (word === 'Rabbi Y Feldsteen') {
+        pronounced += '<phoneme alphabet="ipa" ph="ˈræbaɪ waɪ ˈfɛldstiːn">Rabbi Y Feldsteen</phoneme>';
+      } else {
+        const rule = pronunciationRules.find(([pattern]) => pattern.test(word));
+        const alias = rule?.[1] || word.replace(/ch/gi, (letters) => letters === 'CH' ? 'KH' : letters === 'Ch' ? 'Kh' : 'kh');
+        pronounced += `<sub alias="${xmlEscape(alias)}">${xmlEscape(word)}</sub>`;
+      }
+      cursor = match.index + word.length;
+    }
+    pronounced += xmlEscape(spokenText.slice(cursor));
+  } else {
+    pronounced = xmlEscape(spokenText);
+  }
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
   return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${pronounced}</prosody>` : pronounced}</Say>`;
 }
@@ -357,5 +378,3 @@ module.exports = {
   verifySignalWireSignature,
   xmlEscape,
 };
-
-

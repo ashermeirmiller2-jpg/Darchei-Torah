@@ -52,7 +52,8 @@ async function run() {
     const token = new URL(action).searchParams.get('state');
     return { token, value: decodeToken(token, secret, clock) };
   }
-  const stepWith = (engine, xml, digit = '', callId = 'call-a', caller = null) => engine.respond({ digit, token: state(xml).token, callId, callerId: caller });
+  // Navigation assertions compare labels; pronunciation aliases are tested separately.
+  const stepWith = async (engine, xml, digit = '', callId = 'call-a', caller = null) => (await engine.respond({ digit, token: state(xml).token, callId, callerId: caller })).replace(/<sub alias="[^"]*">([^<]*)<\/sub>/g, '$1');
   const step = stepWith.bind(null, multilingual);
   const englishOnly = menu.voice('call-a', 'https://example.com/intro.mp3');
   assert.doesNotMatch(englishOnly, /language=|Para español/);
@@ -229,7 +230,7 @@ async function run() {
   assert.equal(state(help).value.paused, true);
   unavailable = true;
   const returningHome = await step(next, '0');
-  assert.match(returningHome, /Press 8 to continue listening/);
+  assert.ok(state(returningHome).value.resume, 'Returning to the main menu retains the listening position');
   assert.match(returningHome, /Press 7 for My Account/);
   const pending = await step(home, '4');
   assert.equal(state(pending).value.mode, 'loading');
@@ -308,8 +309,8 @@ async function run() {
   clock = restarting.playedAt + 43_000;
   await library.finish(callerId, 'call-a');
   const freshCall = menu.voice('new-call', '', (await library.get(callerId)).resume);
-  assert.match(freshCall, /Welcome to Shivti Torah.*Press 8 to continue listening/);
-  const quickResume = await stepWith(menu, freshCall, '8', 'new-call', callerId);
+  assert.match(freshCall, /Welcome to Shivti Torah.*Press 7 for My Account/);
+  const quickResume = await stepWith(menu, await stepWith(menu, freshCall, '7', 'new-call', callerId), '3', 'new-call', callerId);
   assert.equal(state(quickResume).value.offsetSeconds, 38);
   const bookmark = await step(await step(freshCall, '7', 'new-call', callerId), '3', 'new-call', callerId);
   assert.equal(state(bookmark).value.offsetSeconds, 38);

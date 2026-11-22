@@ -6,6 +6,7 @@ const {
 
 const { keypadDate, spokenDate, titleKeys } = require('./hotline-library');
 const { withDeadline } = require('./hotline-reliability');
+const { matchesHolidayRecording } = require('./holiday-matching');
 
 const pageSize = 6;
 const stateLifetimeSeconds = 6 * 60 * 60;
@@ -38,7 +39,7 @@ function createHotlineMenu(options) {
   return { voice: english.voice, respond };
 }
 
-function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, offerLanguages, audioStatus = () => null, now = Date.now, log = () => {} }, language) {
+function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, library, offerLanguages, getHolidayNames = () => [], audioStatus = () => null, now = Date.now, log = () => {} }, language) {
   const isSpanish = language === 'es';
   const isHebrew = language === 'he';
   const t = (english, spanish, hebrew) => isHebrew ? hebrew : isSpanish ? spanish : english;
@@ -51,16 +52,30 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     || t('Recording details unavailable', 'Datos de la grabación no disponibles', 'פרטי ההקלטה אינם זמינים');
 
   const playbackHelp = t("During playback, press 1 to rewind 30 seconds, 3 to skip forward 30 seconds, 4 to rewind 1 minute, 6 to skip forward 1 minute, 7 to rewind 5 minutes, or 9 to skip forward 5 minutes. Press 2 to pause or resume, 5 for the next shiur, pound to restart, star to go back, or 0 for the main menu.", "Durante la reproducción, oprima 1 para retroceder 30 segundos, 3 para adelantar 30 segundos, 4 para retroceder un minuto, 6 para adelantar un minuto, 7 para retroceder 5 minutos o 9 para adelantar 5 minutos. Oprima 2 para pausar o continuar, 5 para la siguiente clase, numeral para reiniciar, asterisco para volver o 0 para el menú principal.", "בזמן ההשמעה, הקישו 1 לחזרה של שלושים שניות, 3 לדילוג קדימה של שלושים שניות, 4 לחזרה של דקה, 6 לדילוג קדימה של דקה, 7 לחזרה של חמש דקות, או 9 לדילוג קדימה של חמש דקות. הקישו 2 להשהיה או להמשך, 5 לשיעור הבא, סולמית להתחלה מחדש, כוכבית לחזרה, או 0 לתפריט הראשי.");
-  const mainChoices = t("Press 1 for Featured Shiurim. 2 to Browse. 3 for Weekly Parsha. 4 for upcoming holiday shiurim. 5 for Categories. 6 for Shmuz Hub. 7 for a random shiur. 8 for My Account. 0 for Dial Shortcuts.", "Oprima 1 para clases destacadas, 2 para explorar, 3 para la parashá de esta semana, 4 para las clases de las próximas festividades, 5 para categorías, 6 para el centro de Shmuz, 7 para una clase al azar, 8 para Mi cuenta o 0 para los atajos.", "הקישו 1 לשיעורים נבחרים, 2 לחיפוש, 3 לשיעורים על פרשת השבוע, 4 לשיעורי החגים הקרובים, 5 לקטגוריות, 6 לשיחות חיזוק לפי אורך, 7 לשיעור אקראי, 8 לחשבון שלי, או 0 לקיצורי דרך.");
+  const activeHolidayNames = () => [...new Set(getHolidayNames(now()))];
+  const mainEntries = (holidayNames) => [
+    ['featured', t('Featured Shiurim', 'clases destacadas', 'שיעורים נבחרים')],
+    ['browse', t('Browse', 'explorar', 'חיפוש')],
+    ['parsha', t('Weekly Parsha', 'la parashá de esta semana', 'פרשת השבוע')],
+    ...(holidayNames.length ? [['holiday', t('holiday shiurim', 'clases de las festividades', 'שיעורי החגים')]] : []),
+    ['categories', t('Categories', 'categorías', 'קטגוריות')],
+    ['shmuz', t('Shmuz Hub', 'el centro de Shmuz', 'שיחות חיזוק לפי אורך')],
+    ['random', t('a random shiur', 'una clase al azar', 'שיעור אקראי')],
+    ['account', t('My Account', 'Mi cuenta', 'החשבון שלי')],
+  ];
+  const mainChoices = (names) => mainEntries(names).map(([, label], index) =>
+    t(`Press ${index + 1} for ${label}.`, `Oprima ${index + 1} para ${label}.`, `הקישו ${index + 1} עבור ${label}.`)).join(' ')
+    + t(' Press 0 for Dial Shortcuts.', ' Oprima 0 para los atajos.', ' הקישו 0 לקיצורי דרך.');
+  const accountKey = () => mainEntries(activeHolidayNames()).findIndex(([action]) => action === 'account') + 1;
   const quickControls = t("Paused. Press 2 to resume, 1 to go back 30 seconds, or 3 to skip 30 seconds. Press 8 for favorites or star for more controls.", "En pausa. Oprima 2 para continuar, 1 para retroceder 30 segundos o 3 para avanzar 30 segundos. Oprima 8 para favoritos o asterisco para más controles.", "ההשמעה מושהית. הקישו 2 להמשך, 1 לחזרה של שלושים שניות, או 3 לדילוג של שלושים שניות. הקישו 8 למועדפים או כוכבית להוראות נוספות.");
-  const fullHelp = [
-    t("Hotline help. From the main menu, ", "Ayuda de Shivti Torah. Desde el menú principal, ", "עזרה לקו שבתי תורה. בתפריט הראשי, ") + mainChoices,
+  const fullHelp = () => [
+    t("Hotline help. From the main menu, ", "Ayuda de Shivti Torah. Desde el menú principal, ", "עזרה לקו שבתי תורה. בתפריט הראשי, ") + mainChoices(activeHolidayNames()),
     t("In Browse, press 1 to search by Rabbi last name, 2 to enter a recording date, or 3 to search Bekiyus by daf. In this week’s Parsha, choose a Rabbi to hear their shiurim.", "En Explorar, oprima 1 para buscar por nombre de rabino, 2 para ingresar una fecha o 3 para buscar por daf. En la parashá de esta semana, elija un rabino para escuchar sus clases.", "בתפריט החיפוש, הקישו 1 לחיפוש לפי שם הרב, 2 לחיפוש לפי תאריך, או 3 לחיפוש לפי דף. בפרשת השבוע בחרו רב כדי לשמוע את שיעוריו."),
     t("In the Shmuz Hub, enter how many minutes you have, then press pound. My Account has favorites, Continue Listening, and recently played shiurim. You can also remove favorites there.", "En el centro de Shmuz, ingrese los minutos disponibles y oprima numeral. En Mi cuenta encontrará las clases y los rabinos guardados, y podrá continuar escuchando.", "בשיחות חיזוק הזינו את מספר הדקות שיש לכם והקישו סולמית. בחשבון שלי תמצאו שיעורים ורבנים ששמרתם, ותוכלו להמשיך להאזין."),
     t("In Dial Shortcuts, press 2 for title search. During playback, press 8 twice to save a shiur or Rabbi.", "En Atajos, oprima 2 para buscar por título. Durante la reproducción, oprima 8 dos veces para guardar la clase o el rabino.", "בקיצורי דרך הקישו 2 לחיפוש לפי כותרת. בזמן ההשמעה הקישו 8 פעמיים לשמירת השיעור או הרב."),
     t("Lists continue automatically. Press the announced key when you hear your choice, 9 to repeat the list, star to go back, or 0 for the main menu.", "Las listas continúan automáticamente. Oprima la tecla anunciada al escuchar su opción, 9 para repetir la lista, asterisco para volver o 0 para el menú principal.", "הרשימות ממשיכות באופן אוטומטי. הקישו על המקש המתאים כשתשמעו את הבחירה שלכם. הקישו 9 להשמעת הרשימה מהתחלה, כוכבית לחזרה, או 0 לתפריט הראשי."),
     playbackHelp,
-    t("Press 8 during playback to pause and hear the controls. Press 0 before hanging up to save your place. On your next call from the same number, press 8 at the main menu to continue.", "Oprima 8 durante la reproducción para pausar y escuchar los controles. Oprima 0 antes de colgar para guardar su lugar. La próxima vez que llame desde el mismo número, oprima 7 y luego 3 para continuar.", "הקישו 8 בזמן ההשמעה כדי לעצור ולשמוע את הוראות ההשמעה. הקישו 0 לפני הניתוק כדי לשמור את המקום. בשיחה הבאה מאותו מספר, הקישו 7 ואז 3 להמשך."),
+    t(`Press 8 during playback to pause and hear the controls. Press 0 before hanging up to save your place. On your next call from the same number, press ${accountKey()} at the main menu to continue.`, `Oprima 8 durante la reproducción para pausar y escuchar los controles. Oprima 0 antes de colgar para guardar su lugar. La próxima vez que llame desde el mismo número, oprima ${accountKey()} y luego 3 para continuar.`, `הקישו 8 בזמן ההשמעה כדי לעצור ולשמוע את הוראות ההשמעה. הקישו 0 לפני הניתוק כדי לשמור את המקום. בשיחה הבאה מאותו מספר, הקישו ${accountKey()} ואז 3 להמשך.`),
   ].join(' ');
   function url(state, callId) {
     const action = new URL(actionUrl());
@@ -68,14 +83,17 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     return action.toString();
   }
   const listen = (state, callId, prompt, options) => twiml([gather(url(state, callId), prompt, options)]);
-  const main = (state, callId, prefix = '', intro = '', firstName = null) => listen({ mode: 'main', resume: state.resume }, callId, [
-    prefix && say(prefix),
-    intro,
-    say(t(firstName ? `Hey ${firstName}, welcome to Shivti Torah!` : "Welcome to Shivti Torah!", "Bienvenido a Shivti Torah.", "ברוכים הבאים לקו שבתי תורה."), true),
-    offerLanguages && speak(isHebrew ? 'לאנגלית, הקישו סולמית.' : 'לִלְשׁוֹן הַקּוֹדֶשׁ, הַקִּישׁוּ סוּלָמִית.', hebrewVoice),
-    offerLanguages && (isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice)),
-    say(mainChoices),
-  ].filter(Boolean).join(''));
+  const main = (state, callId, prefix = '', intro = '', firstName = null) => {
+    const holidayNames = activeHolidayNames();
+    return listen({ mode: 'main', holidayNames, resume: state.resume }, callId, [
+      prefix && say(prefix),
+      intro,
+      say(t(firstName ? `Hey ${firstName}, welcome to Shivti Torah!` : "Welcome to Shivti Torah!", "Bienvenido a Shivti Torah.", "ברוכים הבאים לקו שבתי תורה."), true),
+      offerLanguages && speak(isHebrew ? 'לאנגלית, הקישו סולמית.' : 'לִלְשׁוֹן הַקּוֹדֶשׁ, הַקִּישׁוּ סוּלָמִית.', hebrewVoice),
+      offerLanguages && (isSpanish ? say('Para inglés, oprima nueve.') : speak('Para español, oprima nueve.', spanishVoice)),
+      say(mainChoices(holidayNames)),
+    ].filter(Boolean).join(''));
+  };
 
   function dafMatches(catalog, number) {
     const bikiyus = (name) => /^(?:b[ei]ki[uy]+s|b[ei]ki[uy]+t|בקיאות)$/i.test(String(name || '').trim());
@@ -120,7 +138,13 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     if (list?.kind === 'saved') return catalog.profile.recordings.map((id) => catalog.recordingsById.get(id)).filter(Boolean);
     if (list?.kind === 'featured') return catalog.featured;
     if (list?.kind === 'parsha') return catalog.parsha;
-    if (list?.kind === 'holiday') return catalog.holidays.find((holiday) => holiday.id === list.id)?.recordingIds.map((id) => catalog.recordingsById.get(id)).filter(Boolean) || [];
+    if (list?.kind === 'holiday') {
+      const names = list.ids || [list.id];
+      const ids = new Set(catalog.holidays.filter((holiday) => names.includes(holiday.id)).flatMap((holiday) => holiday.recordingIds));
+      // The catalog may have been cached before the holiday window opened.
+      // Match its complete library too, without waiting for another Drive scan.
+      return catalog.recordings.filter((recording) => ids.has(recording.id) || names.some((name) => matchesHolidayRecording(recording, name)));
+    }
     if (list?.kind === 'parsha-rabbi') return catalog.parshaByRabbi.get(list.id) || [];
     if (list?.kind === 'shmuz') return catalog.shmuz.filter((item) => Math.abs(Number(item.durationSeconds) - list.minutes * 60) <= 60);
     if (list?.kind === 'rabbi') {
@@ -238,7 +262,6 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       }];
     }
     if (state.mode === 'categories') return categoryMenuItems(catalog, state.parentId);
-    if (state.mode === 'holiday-shelves') return catalog.holidays;
     if (state.mode === 'rabbis') {
       if (state.savedOnly) return catalog.rabbis.filter((rabbi) => catalog.profile.rabbis.includes(rabbi.id));
       if (state.parshaOnly) return catalog.rabbis.filter((rabbi) => catalog.parshaByRabbi.has(rabbi.id));
@@ -256,8 +279,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
     if (state.mode === 'rabbis' && state.parshaOnly) title = t("This week’s Parsha. Choose a Rabbi.", "Parashá de esta semana. Elija un rabino.", "פרשת השבוע. בחרו רב.");
     if (state.list?.kind === 'parsha-rabbi') title = t(`This week’s Parsha with ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'this Rabbi'}.`, `Parashá de esta semana con ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || 'este rabino'}.`, `פרשת השבוע עם ${catalog.rabbis.find((item) => item.id === state.list.id)?.name || "הרב שבחרתם"}.`);
     if (state.list?.kind === 'shmuz') title = t(`Shmuessin within one minute of ${state.list.minutes} minutes.`, `Clases de Shmuz de aproximadamente ${state.list.minutes} minutos.`, `שיחות חיזוק באורך של בערך ${state.list.minutes} דקות.`);
-    if (state.list?.kind === 'holiday') title = t(`${catalog.holidays.find((holiday) => holiday.id === state.list.id)?.name || 'Holiday'} shiurim.`, `Clases de ${catalog.holidays.find((holiday) => holiday.id === state.list.id)?.name || 'la festividad'}.`, `שיעורי ${catalog.holidays.find((holiday) => holiday.id === state.list.id)?.name || 'החג'}.`);
-    if (state.mode === 'holiday-shelves') title = t('Upcoming holiday shiurim.', 'Clases de las próximas festividades.', 'שיעורי החגים הקרובים.');
+    if (state.list?.kind === 'holiday') title = t(`${(state.list.ids || [state.list.id]).filter(Boolean).join(' / ') || 'Holiday'} shiurim.`, `Clases de ${(state.list.ids || [state.list.id]).filter(Boolean).join(' / ') || 'la festividad'}.`, `שיעורי ${(state.list.ids || [state.list.id]).filter(Boolean).join(' / ') || 'החג'}.`);
     if (state.list?.kind === 'date') title = t(`Shiurim recorded on ${sayDate(state.list.id)}.`, `Clases grabadas el ${sayDate(state.list.id)}.`, `שיעורים שהוקלטו בתאריך ${sayDate(state.list.id)}.`);
     if (state.mode === 'categories') {
       const parent = catalog.categories.find((item) => item.id === state.parentId);
@@ -316,12 +338,16 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       state = state.next;
     }
     if (!state || !['main', 'rabbis', 'rabbi-folders', 'categories', 'holiday-shelves', 'recordings', 'playback', 'playback-end', 'dates', 'daf-search', 'search', 'favorites', 'remove-menu', 'remove-confirm', 'save', 'browse', 'shortcuts', 'rabbi-search', 'shmuz-time'].includes(state.mode)) return main({}, callId);
+    if (state.mode === 'holiday-shelves' && digit === '*') return main(state, callId);
+    // Signed menu state keeps each key tied to the choice the caller actually heard.
+    const mainAction = state.mode === 'main' && /^[1-8]$/.test(digit)
+      ? mainEntries(state.holidayNames ?? ['legacy'])[Number(digit) - 1]?.[0] : null;
     if (state.mode === 'main') {
       if (['', '*', '9'].includes(digit)) return main(state, callId);
       if (digit === '0') return shortcutsPrompt(callId, state);
-      if (digit === '2') return browsePrompt(callId, state);
-      if (digit === '6') return shmuzPrompt(callId, state);
-      if (!['1', '3', '4', '5', '7', '8'].includes(digit)) return main(state, callId, t("Please choose one of the listed options.", "Elija una de las opciones anunciadas.", "אנא בחרו אחת מהאפשרויות ששמעתם."));
+      if (mainAction === 'browse') return browsePrompt(callId, state);
+      if (mainAction === 'shmuz') return shmuzPrompt(callId, state);
+      if (!mainAction) return main(state, callId, t("Please choose one of the listed options.", "Elija una de las opciones anunciadas.", "אנא בחרו אחת מהאפשרויות ששמעתם."));
     }
     if (state.mode === 'browse') {
       if (digit === '1') return rabbiSearchPrompt(callId, state);
@@ -331,7 +357,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       return browsePrompt(callId, state);
     }
     if (state.mode === 'shortcuts') {
-      if (digit === '1') return main(state, callId, fullHelp);
+      if (digit === '1') return main(state, callId, fullHelp());
       if (digit === '2') return searchPrompt(callId, state);
       if (digit === '*' || digit === '0') return main(state, callId);
       return shortcutsPrompt(callId, state);
@@ -377,7 +403,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
       if (!callerId && !(digit === '3' && state.resume)) return favoritesPrompt(callId, state, t("Saved items require a visible caller ID.", "Los elementos guardados requieren que su número de teléfono sea visible.", "כדי לשמוע את הפריטים ששמרתם, מספר הטלפון שלכם צריך להיות גלוי."));
     }
     if (state.mode === 'favorites' && digit === '5') return removeMenu(callId, state);
-    const needsProfile = (state.mode === 'main' && digit === '8') || ['favorites', 'remove-menu', 'remove-confirm'].includes(state.mode) || state.savedOnly || state.list?.kind === 'saved'
+    const needsProfile = (state.mode === 'main' && mainAction === 'account') || ['favorites', 'remove-menu', 'remove-confirm'].includes(state.mode) || state.savedOnly || state.list?.kind === 'saved'
       || state.list?.savedOnly;
     const profileRequest = callerId && needsProfile && library
       ? withDeadline(library.get(callerId), 1600).catch(() => null)
@@ -503,14 +529,15 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         return state.paused ? playback(catalog, state, callId, quickControls)
           : playback(catalog, { ...state, offsetSeconds }, callId);
       }
+      if (state.mode === 'holiday-shelves') return listMenu(catalog, { mode: 'recordings', list: { kind: 'holiday', ids: activeHolidayNames() }, resume: state.resume }, callId);
       if (state.mode === 'main') {
-        if (digit === '8') return favoritesPrompt(callId, state);
-        if (digit === '3') return listMenu(catalog, { mode: 'rabbis', parshaOnly: true, resume: state.resume }, callId);
-        if (digit === '4') return catalog.holidays.length
-          ? listMenu(catalog, { mode: 'holiday-shelves', resume: state.resume }, callId)
+        if (mainAction === 'account') return favoritesPrompt(callId, state);
+        if (mainAction === 'parsha') return listMenu(catalog, { mode: 'rabbis', parshaOnly: true, resume: state.resume }, callId);
+        if (mainAction === 'holiday') return activeHolidayNames().length
+          ? listMenu(catalog, { mode: 'recordings', list: { kind: 'holiday', ids: activeHolidayNames() }, resume: state.resume }, callId)
           : main(state, callId, t('There are no holiday shiurim in the current holiday window.', 'No hay clases de festividades en el período actual.', 'אין שיעורי חג בתקופה הנוכחית.'));
-        if (digit === '5') return listMenu(catalog, { mode: 'categories', resume: state.resume }, callId);
-        if (digit === '7') {
+        if (mainAction === 'categories') return listMenu(catalog, { mode: 'categories', resume: state.resume }, callId);
+        if (mainAction === 'random') {
           const recording = catalog.recordings[Math.floor(Math.random() * catalog.recordings.length)];
           return recording ? playback(catalog, { recordingId: recording.id, offsetSeconds: 0 }, callId, '', true)
             : main(state, callId, t("There are no available shiurim right now.", "No hay clases disponibles en este momento.", "אין שיעורים זמינים כרגע."));
@@ -539,7 +566,7 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         if (['saved', 'recent'].includes(state.list?.kind) || state.savedOnly) return favoritesPrompt(callId, state);
         if (state.mode === 'recordings' && state.list?.kind === 'rabbi') return listMenu(catalog, { mode: 'rabbis', savedOnly: state.list.savedOnly, query: state.list.query, page: state.list.parentPage, resume: state.resume }, callId);
         if (state.mode === 'recordings' && state.list?.kind === 'category') return listMenu(catalog, { mode: 'categories', parentId: state.list.parentId, page: state.list.parentPage, resume: state.resume }, callId);
-        if (state.mode === 'recordings' && state.list?.kind === 'holiday') return listMenu(catalog, { mode: 'holiday-shelves', resume: state.resume }, callId);
+        if (state.mode === 'recordings' && state.list?.kind === 'holiday') return main(state, callId);
         if (state.mode === 'holiday-shelves') return main(state, callId);
         if (state.mode === 'categories' && state.parentId) {
           const parent = catalog.categories.find((item) => item.id === state.parentId);
@@ -561,7 +588,6 @@ function createLanguageMenu({ getCatalog, secret, actionUrl, audioBaseUrl, libra
         const label = state.mode === 'rabbis' ? selected.name : recordingDetails(selected);
         return confirmRemoval(callId, { selection, itemId: selected.id, itemLabel: label.slice(0, 250), resume: state.resume }, label.slice(0, 250));
       }
-      if (state.mode === 'holiday-shelves') return listMenu(catalog, { mode: 'recordings', list: { kind: 'holiday', id: selected.id }, resume: state.resume }, callId);
       if (state.mode === 'rabbis') {
         const list = { kind: state.parshaOnly ? 'parsha-rabbi' : 'rabbi', id: selected.id, savedOnly: state.savedOnly, query: state.query, parentPage: page.page };
         const folders = !state.parshaOnly && !state.savedOnly && rabbiFolderChoices(catalog, list).length;

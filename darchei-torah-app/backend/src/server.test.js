@@ -231,7 +231,18 @@ async function request(pathname, options) {
     assert.equal(menu.status, 200);
     assert.match(menu.xml, /<Gather/);
   }
-  menu = await phoneStep(voiceBody, '6');
+  const mainAction = voiceBody.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
+  const mainMenuState = decodeToken(new URL(mainAction).searchParams.get('state'), process.env.SIGNALWIRE_SIGNING_KEY);
+  const hasHoliday = mainMenuState.holidayNames.length > 0;
+  if (hasHoliday) {
+    const holidayMenu = await phoneStep(voiceBody, '4');
+    assert.equal(holidayMenu.status, 200);
+    const holidayAction = holidayMenu.xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
+    const holidayState = decodeToken(new URL(holidayAction).searchParams.get('state'), process.env.SIGNALWIRE_SIGNING_KEY);
+    assert.equal(holidayState.mode, 'recordings');
+    assert.equal(holidayState.list.kind, 'holiday');
+  }
+  menu = await phoneStep(voiceBody, hasHoliday ? '7' : '6');
   assert.match(menu.xml, /Now playing/);
   const seek = await phoneStep(menu.xml, '3');
   const seekUrl = new URL(seek.xml.match(/<Play>([^<]+)<\/Play>/)[1]);
@@ -254,7 +265,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 24);
+  assert.equal((await health.json()).version, 25);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -390,4 +401,3 @@ async function request(pathname, options) {
     if (torahAnytimeServer) await new Promise((resolve) => torahAnytimeServer.close(resolve));
     if (temporaryDirectory) await fs.rm(temporaryDirectory, { recursive: true, force: true });
   });
-
