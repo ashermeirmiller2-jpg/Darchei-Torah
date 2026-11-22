@@ -4,12 +4,12 @@
   "type": "commonjs",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node src/recording-date.test.js && node src/category-tree.test.js && node src/home-calendar.test.js && node src/embedded-title.test.js && node src/drive-error.test.js && node src/server.test.js && node src/hotline.test.js && node src/hotline-menu.test.js && node src/hotline-holiday-menu.test.js && node src/hotline-audio-cache.test.js && node src/search-engine.test.js && node src/search-api.test.js && node src/rabbis-api.test.js && node src/torahanytime.test.js",
+    "test": "node src/recording-date.test.js && node src/category-tree.test.js && node src/home-calendar.test.js && node src/embedded-title.test.js && node src/drive-error.test.js && node src/server.test.js && node src/hotline.test.js && node src/hotline-menu.test.js && node src/hotline-holiday-menu.test.js && node src/hotline-audio-cache.test.js && node src/search-engine.test.js && node src/search-api.test.js && node src/rabbis-api.test.js && node src/torahanytime.test.js && node src/hotline-upgrades.test.js",
     "syntax": "node --check src/server.js",
     "signalwire:setup": "node scripts/setup-signalwire-hotline.js",
     "test:search": "node src/search-engine.test.js && node src/search-api.test.js",
     "test:rabbis": "node src/rabbis-api.test.js && node src/torahanytime.test.js",
-    "test:hotline": "node src/hotline.test.js && node src/hotline-menu.test.js && node src/hotline-holiday-menu.test.js && node src/hotline-audio-cache.test.js"
+    "test:hotline": "node src/hotline.test.js && node src/hotline-menu.test.js && node src/hotline-holiday-menu.test.js && node src/hotline-audio-cache.test.js && node src/hotline-upgrades.test.js"
   },
   "dependencies": {
     "@hebcal/core": "^6.13.0",

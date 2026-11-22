@@ -10,7 +10,7 @@ const path = require('node:path');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar } = require('./recording-date');
 const { initializeHomeCalendar } = require('./home-calendar');
-const { audioTokenFor, decodeToken } = require('./hotline');
+const { audioTokenFor, decodeToken, encodeToken } = require('./hotline');
 
 const originalGoogleAuth = google.auth.GoogleAuth;
 const originalDrive = google.drive;
@@ -265,7 +265,11 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 25);
+  assert.equal((await health.json()).version, 26);
+  const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
+  assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
+  const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
+  assert.equal(sameDetails.body.recording.shiurNumber, numberedDetails.body.recording.shiurNumber);
   const diagnosticResponse = await fetch(`${serverUrl(appServer)}/api/admin/hotline-status`);
   assert.equal(diagnosticResponse.status, 401);
 
@@ -335,6 +339,16 @@ async function request(pathname, options) {
   assert.equal(seekMp3.toString('ascii', 0, 4), 'RIFF');
   await fs.writeFile(mp3Path, seekMp3);
   assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1, 'Seek should play the complete remaining AAC audio');
+  for (const [rate, expectedDuration] of [[1.5, 40 / 1.5], [0.75, 45]]) {
+    const speedToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY, 30, `speed-${rate}`, rate);
+    const response = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${speedToken}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^audio\/wav/);
+    await fs.writeFile(mp3Path, Buffer.from(await response.arrayBuffer()));
+    assert.ok(Math.abs(mp3Duration(mp3Path) - expectedDuration) < 1, `${rate} speed must change actual audio duration`);
+  }
+  const invalidRate = encodeToken({ kind: 'drive', id: aacFile.id, rate: 100 }, process.env.SIGNALWIRE_SIGNING_KEY);
+  assert.equal((await fetch(`${serverUrl(appServer)}/api/hotline/audio/${invalidRate}`)).status, 404);
 
   const slowToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY);
   const slowPlay = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowToken}`);
