@@ -53,10 +53,9 @@ const {mountChavruta} = require('./chavruta');
     invoke('status',{CallStatus:'no-answer'},query());
     const partner={From:env.CHAVRUTA_PARTNER,CallSid:'partner'};
     invoke('pin',{...partner,Digits:env.CHAVRUTA_PARTNER_PIN});
-    assert.match(invoke('response',{...partner,Digits:'4'}),/Enter a time/);
-    assert.match(invoke('custom',{...partner,Digits:'832'}),/Press 1 for A M/);
-    invoke('period',{...partner,Digits:'2'},{time:'832'});
-    assert.match(read(),/8:32 PM/);
+    assert.match(invoke('response',{...partner,Digits:'862'}),/valid time/);
+    assert.match(invoke('response',{...partner,Digits:'832'}),/8:32/);
+    assert.match(read(),/suggested 8:32\./);
     clock+=600000; await worker.tick(); assert.equal(calls.length,5);
     console.log('Chavruta tests passed');
   } finally {fs.rmSync(dir,{recursive:true,force:true})}
