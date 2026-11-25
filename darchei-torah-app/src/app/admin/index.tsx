@@ -2,11 +2,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AdminLogin, AdminShell, useAdminSession } from '@/components/admin-shell';
 
-const stageTwo = [['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'], ['Featured', '/admin/featured'], ['Covers', '/admin/covers'], ['Carousel', '/admin/carousel'], ['Analytics', '/admin/analytics']] as const;
-export default function AdminDashboard() {
-  const router = useRouter();
-  const session = useAdminSession();
-  if (!session.token) return <AdminLogin onLogin={session.setToken} />;
-  return <AdminShell token={session.token} title="Dashboard"><View style={styles.hero}><Text style={styles.heroTitle}>Content control center</Text><Text style={styles.heroText}>Manage the public library without rebuilding the Android app.</Text></View><Text style={styles.section}>CONTENT MANAGEMENT</Text><View style={styles.grid}>{stageTwo.map(([label, href]) => <Pressable key={label} onPress={() => router.push(href as never)} style={styles.card}><Text style={styles.cardTitle}>{label}</Text><Text style={styles.cardText}>Open management</Text></Pressable>)}</View></AdminShell>;
+const groups=[
+  {label:'Library',links:[['Recordings','Edit titles, playback details and visibility.','recordings'],['Rabbis','Manage profiles and shared covers.','rabbis']]},
+  {label:'Home screen',links:[['Featured','Choose the shiurim listeners see first.','featured'],['Carousel','Arrange the home screen highlights.','carousel'],['Covers','Manage library artwork.','covers']]},
+  {label:'Operations',links:[['Analytics','Review listening activity.','analytics'],['Hotline greetings','Manage recognized callers.','hotline-contacts']]}
+];
+export default function AdminDashboard(){
+ const router=useRouter(),session=useAdminSession();
+ if(!session.token)return <AdminLogin onLogin={session.setToken}/>;
+ const open=(page:string)=>router.push(('/admin/'+page) as never);
+ return <AdminShell token={session.token} title="Library desk">
+ <Pressable accessibilityRole="button" onPress={()=>open('categories')} style={s.hero}><Text style={s.kicker}>CATALOG WORKSPACE</Text><Text style={s.headline}>Organize your shiurim</Text><Text style={s.subtitle}>Find a recording, file a whole folder, or build a new category.</Text><Text style={s.cta}>Open category studio  →</Text></Pressable>
+ {groups.map(g=><View key={g.label} style={{marginTop:24}}><Text style={s.label}>{g.label}</Text><View style={s.grid}>{g.links.map(([title,detail,page])=><Pressable accessibilityRole="button" onPress={()=>open(page)} key={page} style={({pressed})=>[s.card,pressed&&{backgroundColor:'#e1f1eb'}]}><Text style={s.title}>{title}  ›</Text><Text style={s.detail}>{detail}</Text></Pressable>)}</View></View>)}</AdminShell>
 }
-const styles = StyleSheet.create({ hero: { backgroundColor: '#26343A', borderRadius: 12, marginTop: 18, padding: 22 }, heroTitle: { color: '#F2EEE7', fontSize: 22, fontWeight: '700' }, heroText: { color: '#B7C0C0', fontSize: 13, lineHeight: 20, marginTop: 8 }, section: { color: '#2d6cdf', fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginTop: 28 }, grid: { gap: 10, marginTop: 12 }, card: { backgroundColor: '#1B2026', borderColor: '#303740', borderRadius: 10, borderWidth: 1, padding: 17 }, cardTitle: { color: '#F2EEE7', fontSize: 16, fontWeight: '700' }, cardText: { color: '#89909A', fontSize: 12, marginTop: 5 }, later: { backgroundColor: '#171C21', borderColor: '#283039', borderRadius: 10, borderWidth: 1, marginTop: 12, paddingHorizontal: 16 }, laterRow: { alignItems: 'center', borderBottomColor: '#283039', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 14 }, laterTitle: { color: '#A7ADB5', fontSize: 14 }, badge: { color: '#69717B', fontSize: 9, fontWeight: '800', letterSpacing: 1 } });
+const s=StyleSheet.create({hero:{backgroundColor:'#123e44',borderRadius:24,padding:26,marginTop:18,borderLeftWidth:6,borderLeftColor:'#c9ad71'},kicker:{fontSize:11,letterSpacing:2,color:'#b2e7d7',fontWeight:'700'},headline:{fontSize:32,fontWeight:'700',color:'white',marginVertical:8},subtitle:{color:'#d4e4e1',fontSize:15},cta:{alignSelf:'flex-start',backgroundColor:'#d6f0dc',color:'#184238',padding:12,borderRadius:10,marginTop:20,fontWeight:'700'},label:{color:'#314e56',fontWeight:'700',fontSize:18},grid:{flexDirection:'row',flexWrap:'wrap',gap:12,marginTop:10},card:{flexGrow:1,flexBasis:235,borderRadius:16,padding:18,backgroundColor:'#fff',borderColor:'#d3e1dc',borderWidth:1},title:{fontSize:17,fontWeight:'700',color:'#153b42'},detail:{color:'#50666a',fontSize:14,lineHeight:20,marginTop:5}});

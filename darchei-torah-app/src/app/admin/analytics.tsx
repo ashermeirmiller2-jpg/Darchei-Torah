@@ -32,7 +32,7 @@ export default function AnalyticsAdmin() {
   return <AdminShell token={session.token} title="Visitor Analytics">
     <View style={styles.panel}>
       <Text style={styles.description}>Approximate anonymous counts by calendar date ({payload?.timeZone || 'site time'}). Browsers that clear storage, use private browsing, or visit from multiple devices may count separately.</Text>
-      {!payload && !error && <ActivityIndicator color="#76A9FF" />}
+      {!payload && !error && <ActivityIndicator color="#086963" />}
       {error && <Text style={styles.error}>{error}</Text>}
       {payload && <><View style={styles.summary}><Metric label="Today's visitors" value={today.uniqueVisitors} /><Metric label="Today's page visits" value={today.pageViews} /><Metric label="Last 90 days visitors" value={payload.totals?.uniqueVisitors || 0} /><Metric label="Last 90 days page visits" value={payload.totals?.pageViews || 0} /></View><Text style={styles.heading}>Daily activity</Text>{payload.history?.length ? payload.history.map((day) => <View key={day.date} style={styles.row}><View><Text style={styles.date}>{day.date}</Text><Text style={styles.firstVisitLabel}>First visits</Text><Text style={styles.firstVisits}>{day.firstVisits?.length ? day.firstVisits.map((visit) => `${visit.visitor} · ${formatFirstVisit(visit.firstVisitAt)}`).join('  ·  ') : 'No first-visit times recorded'}</Text></View><Text style={styles.value}>{day.uniqueVisitors} visitors · {day.pageViews} page visits</Text></View>) : <Text style={styles.empty}>No visitor history yet.</Text>}</>}
     </View>
@@ -44,18 +44,18 @@ function Metric({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: '#171C21', borderColor: '#283039', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 18 },
-  description: { color: '#A7ADB5', fontSize: 13, lineHeight: 20 },
+  panel: { backgroundColor: '#ffffff', borderColor: '#cddcd6', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 18 },
+  description: { color: '#50686d', fontSize: 13, lineHeight: 20 },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
-  metric: { backgroundColor: '#202831', borderRadius: 10, minWidth: 150, padding: 14 },
-  metricValue: { color: '#F2EEE7', fontSize: 24, fontWeight: '800' },
-  metricLabel: { color: '#89909A', fontSize: 12, marginTop: 4 },
-  heading: { color: '#F2EEE7', fontSize: 17, fontWeight: '700', marginTop: 24 },
-  row: { borderBottomColor: '#283039', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
-  date: { color: '#F2EEE7', fontSize: 13, fontWeight: '700' },
-  value: { color: '#A7ADB5', fontSize: 13 },
-  firstVisitLabel: { color: '#76A9FF', fontSize: 11, fontWeight: '700', marginTop: 7 },
-  firstVisits: { color: '#A7ADB5', fontSize: 11, marginTop: 3, maxWidth: 560 },
-  empty: { color: '#89909A', marginTop: 14 },
-  error: { color: '#FF9A9A', marginTop: 14 },
+  metric: { backgroundColor: '#eff5f2', borderRadius: 10, minWidth: 150, padding: 14 },
+  metricValue: { color: '#193b42', fontSize: 24, fontWeight: '800' },
+  metricLabel: { color: '#50686d', fontSize: 12, marginTop: 4 },
+  heading: { color: '#193b42', fontSize: 17, fontWeight: '700', marginTop: 24 },
+  row: { borderBottomColor: '#cddcd6', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
+  date: { color: '#193b42', fontSize: 13, fontWeight: '700' },
+  value: { color: '#50686d', fontSize: 13 },
+  firstVisitLabel: { color: '#086963', fontSize: 11, fontWeight: '700', marginTop: 7 },
+  firstVisits: { color: '#50686d', fontSize: 11, marginTop: 3, maxWidth: 560 },
+  empty: { color: '#50686d', marginTop: 14 },
+  error: { color: '#a52d36', marginTop: 14 },
 });

@@ -430,6 +430,31 @@ async function request(pathname, options) {
   assert.equal((await request(rabbiPhotoPath, { method: 'DELETE', headers })).response.status, 200);
   assert.equal((await request('/api/recording-details/torahanytime-490572')).body.recording.coverUrl, null, 'Removing the cover applies to imported classes too');
 
+  const holidayFolders = require('./holiday-matching');
+  for (const folder of ['Chanookah 5787','חֲנֻכָּה','Hanukah']) {
+    const sample={title:'Class 3',folderPath:[{name:folder},{name:'5787'}]};
+    assert.equal(holidayFolders.matchesHolidayRecording(sample,'Chanukah'),true);
+    assert.equal(holidayFolders.matchesHolidayRecording(sample,'Purim'),false);
+  }
+  const nav=await request('/api/categories/topic-root-holidays?navigation=1');
+  assert.ok(nav.body.subcategories.length>1);
+  assert.equal(nav.body.recordings,undefined);
+  const destination=await request('/api/admin/categories',{method:'POST',headers:{...jsonHeaders,...headers},body:JSON.stringify({name:'Mixed library'})});
+  const categoryId=destination.body.category.id;
+  const ids=[driveFile.id,imported.id];
+  assert.deepEqual((await request('/api/categories/'+categoryId)).body.recordings,[]);
+  const submit={method:'POST',headers:{...jsonHeaders,...headers},body:JSON.stringify({ids,categoryId})};
+  assert.equal((await request('/api/admin/recording-categories',{...submit,headers:jsonHeaders})).response.status,401);
+  assert.equal((await request('/api/admin/recording-categories',submit)).body.updated,2);
+  const mixed=(await request('/api/categories/'+categoryId)).body.recordings;
+  for (const id of ids) assert.ok(mixed.some(item=>item.id===id));
+  const filed=(await request('/api/recordings/folder/kestenbaum-olam-hakavod')).body.recordings[0];
+  assert.equal(filed.categoryId,categoryId);
+  const resolved=(await request('/api/recording-details/'+imported.id)).body.recording;
+  assert.equal(resolved.id,filed.id);
+  assert.equal(resolved.streamUrl,imported.streamUrl);
+  assert.equal(resolved.categoryPath.at(-1).name,'Mixed library');
+  assert.ok((await request('/api/admin/recordings',{headers})).body.recordings.some(r=>r.id===filed.id));
   console.log('Server endpoint and TorahAnytime fallback tests passed');
 })()
   .catch((error) => {

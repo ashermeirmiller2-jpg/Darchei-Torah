@@ -827,7 +827,7 @@ const defaultContent = {
   carousel: [],
 };
 async function readContent() { const bytes = await readStoredFile('content.json'); return bytes ? { ...defaultContent, ...JSON.parse(bytes.toString('utf8')) } : { ...defaultContent }; }
-async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); }
+async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); categorySnapshot=null; hotlineCatalogCache=null; }
 function enqueueContentMutation(operation) {
   const result = contentMutationTail.then(operation, operation);
   contentMutationTail = result.catch(() => {});
@@ -1039,13 +1039,33 @@ function topicTree(base) {
       const holiday = label === 'Holidays';
       const matches = title => holiday ? topicHolidayMatch({title},name) : topicParshaMatch({title},[name]);
       const child = node(name.replace(/\b\w/g,c=>c.toUpperCase()),parent.id,n=>key(n)===key(name)||matches(n),index);
-      if (child.enabled !== false) rules.set(child.id,{matches,holiday});
+      if (child.enabled !== false) rules.set(child.id,{matches,holiday,name});
     });
   }
   return {all,rules};
 }
 
-function buildHome(content, files, covers, folders = [], externalRecordings = []) {
+function importedMetadata(content, recordings, includeHidden = false) {
+  return recordings.map(recording => {
+    const saved = content.recordings?.[recording.id] || {};
+    const category = findCategoryForFolderPath(content.categories || [], recording.folderPath, saved.categoryId);
+    return { ...recording, ...saved, title: saved.title || recording.title,
+      rabbiId: saved.rabbiId || recording.rabbiId,
+      rabbiName: saved.rabbiName || recording.rabbiName,
+      categoryId: category?.id || recording.categoryId,
+      category: category?.name || saved.category || recording.category,
+      categoryPath: category ? getCategoryPath(content.categories, category.id).map(({id,name})=>({id,name})) : recording.categoryPath };
+  }).filter(r => (includeHidden || r.visible !== false) && !content.rabbis.some(b=>b.id===r.rabbiId && b.enabled===false));
+}
+
+function topicMembership(recording, rule, shmuz) {
+  if (rule.holiday) return topicHolidayMatch(recording, rule.name);
+  const parshaFolder = recording.folderPath?.some(folder => /^(parsha|parshas|parashah|פרשה)$/i.test(folder.name));
+  return (shmuz.has(recording.categoryId) || parshaFolder) &&
+    [recording.title, recording.name, ...(parshaFolder ? recording.folderPath.map(f=>f.name) : [])].some(title=>title && rule.matches(title));
+}
+
+function buildHome(content, files, covers, folders = [], externalRecordings = [], includeHidden = false) {
   const driveIds = new Set(files.map((file) => String(file.id)));
   const additionalRecordings = externalRecordings.filter((recording) => !driveIds.has(String(recording.id))
     && !content.rabbis.some((rabbi) => rabbi.id === recording.rabbiId && rabbi.enabled === false));
@@ -1084,7 +1104,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
       rabbiPhotoUrl: resolvedRabbi?.photoUrl || null,
       folderPath: Array.isArray(file._folderPath) ? file._folderPath.map((folder) => ({ id: folder.id, name: canonicalRabbiName(folder.name) })) : [],
     };
-  }), ...additionalRecordings].filter((recording) => recording.visible !== false), rabbis).sort(newestRecordingFirst);
+  }), ...importedMetadata(content, additionalRecordings, includeHidden)].filter((recording) => includeHidden || recording.visible !== false), rabbis).sort(newestRecordingFirst);
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
@@ -1234,6 +1254,9 @@ async function getHotlineCatalog() {
     // Telephone menus need no artwork or cover downloads.
     const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, feiferContents.folders);
     const home = buildHome(content, files, {}, discovery.rootContents.folders, mappedExternalRecordings);
+    const tree = topicTree(content.categories);
+    const shmuz = new Set(content.categories.filter(c=>c.enabled!==false && /^shmuzin$/i.test(c.name.trim())).flatMap(c=>[...getDescendantCategoryIds(tree.all,c.id)]));
+    for (const r of home.recordings) r.topicIds = [...tree.rules].filter(([,rule])=>topicMembership(r,rule,shmuz)).map(([id])=>id);
     const numbered = await withDeadline(hotlineShiurNumbers.assign(home.recordings), 1800).catch(() => home.recordings.map((recording) => ({ ...recording, shiurNumber: hotlineShiurNumbers.numberFor(recording.id) })));
     return normalizeCatalog({ recordings: numbered, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories, holidays: home.holidayShelves });
   });
@@ -1605,7 +1628,7 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
     res.status(500).json({ error: 'Unable to load analytics' });
   }
 });
-app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: applyRabbiArtwork([...contents.recordings.map((file) => recordingMetadata(content, file)), ...externalRecordings], mergeRabbis(content, contents.folders)), folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
+app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: buildHome(content,contents.recordings,{},contents.folders,externalRecordings).recordings, folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {
   const requestedFolderId = req.params.folderId;
   const importedProfile = [breitowitzProfile, kestenbaumProfile].find((profile) => requestedFolderId === profile.id
@@ -1614,7 +1637,7 @@ app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(r
     const [content, external] = await Promise.all([readContent(), getTorahAnytimeRecordings()]);
     const rabbi = mergeRabbis(content).find((item) => item.id === importedProfile.id);
     if (rabbi?.enabled === false) return res.status(404).json({ error: 'Rabbi not found' });
-    const recordings = applyRabbiArtwork(external.filter((recording) => recording.rabbiId === importedProfile.id), [rabbi]);
+    const recordings = applyRabbiArtwork(importedMetadata(content, external.filter((recording) => recording.rabbiId === importedProfile.id)), mergeRabbis(content));
     const library = folderLibrary(recordings, importedProfile, requestedFolderId);
     if (!library) return res.status(404).json({ error: 'Folder not found' });
     if (importedProfile.id === kestenbaumProfile.id) library.recordings.sort((a, b) => (a.seriesNumber || Infinity) - (b.seriesNumber || Infinity) || newestRecordingFirst(a, b));
@@ -1624,7 +1647,7 @@ app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(r
   const torahAnytimeYearMatch = /^torahanytime-year-(\d+)-(\d{4}|unknown)$/.exec(requestedFolderId);
   if (torahAnytimeYearMatch && torahAnytimeYearMatch[1] === torahAnytimeSpeakerId) {
     const [content, externalCatalog] = await Promise.all([readContent(), getTorahAnytimeRecordings()]);
-    const externalRecordings = applyRabbiArtwork(externalCatalog, mergeRabbis(content));
+    const externalRecordings = applyRabbiArtwork(importedMetadata(content, externalCatalog), mergeRabbis(content));
     const folder = { id: requestedFolderId, name: torahAnytimeYearMatch[2] === 'unknown' ? 'Year unavailable' : torahAnytimeYearMatch[2] };
     const recordings = externalRecordings.filter((recording) => recording.folderPath?.some((item) => item.id === requestedFolderId));
     return res.json({ folder, recordings, folders: [] });
@@ -1673,29 +1696,51 @@ app.get('/api/categories/:id/image', async (req, res) => {
     return res.status(500).end();
   }
 });
+// One catalog for adjacent category clicks; share in-flight work and discard failed loads.
+let categorySnapshot;
+function getCategorySnapshot() {
+  if (categorySnapshot && categorySnapshot.until > Date.now()) return categorySnapshot.promise;
+  const promise = Promise.all([readContent(),readMapping(),getRecordingDiscovery(),getTorahAnytimeRecordings()])
+    .then(([content,covers,discovery,imports]) => {
+      const files = discovery.entries.map(({file,folder,folderPath})=>({...file,_folderContext:folder,_folderPath:folderPath}));
+      const {all,rules} = topicTree(content.categories);
+      const shmuz = new Set(content.categories.filter(c=>c.enabled !== false && /^shmuzin$/i.test(c.name.trim())).flatMap(c=>[...getDescendantCategoryIds(all,c.id)]));
+      return {all,rules,shmuz,recordings:buildHome(content,files,covers,discovery.rootContents.folders,imports).recordings, results:new Map()};
+    }).catch(error=>{ if(categorySnapshot?.promise===promise) categorySnapshot=null; throw error; });
+  categorySnapshot = {promise,until:Date.now()+60000};
+  return promise;
+}
 app.get('/api/categories/:id', async (req,res) => {
   try {
-    const [content,covers,files,imports] = await Promise.all([readContent(),readMapping(),listRecordings(),getTorahAnytimeRecordings()]);
-    const {all,rules} = topicTree(content.categories);
-    const category = all.find(c => c.id === req.params.id && c.enabled !== false);
+    const navigation = req.query.navigation === '1';
+    const snapshot = navigation ? null : await getCategorySnapshot();
+    const all = snapshot?.all || topicTree((await readContent()).categories).all;
+    const category = all.find(c=>c.id===req.params.id && c.enabled!==false);
     if (!category) return res.status(404).json({error:'Category not found'});
-    const ids = getDescendantCategoryIds(all,category.id);
-    const eligible = content.categories.filter(c=>c.enabled !== false && /^shmuzin$/i.test(c.name.trim()));
-    const shmuz = new Set(eligible.flatMap(c=>[...getDescendantCategoryIds(content.categories,c.id)]));
-    const checks = [...rules].filter(([id])=>ids.has(id)).map(([,rule])=>rule);
-    const recordings = buildHome(content,files,covers,[],imports).recordings.filter(r=>
-      ids.has(r.categoryId) || checks.some(rule=>(rule.holiday || shmuz.has(r.categoryId)) && [r.title,r.name].some(title=>title && rule.matches(title))));
     const subcategories = all.filter(c=>c.parentId===category.id && c.enabled!==false).sort(compareCategories).map(publicCategory);
-    res.json({category:publicCategory(category),subcategories,recordings});
+    if(navigation) return res.json({category:publicCategory(category),subcategories});
+    if (!snapshot.results.has(category.id)) {
+      const ids=getDescendantCategoryIds(all,category.id);
+      const rules=[...snapshot.rules].filter(([id])=>ids.has(id)).map(([,rule])=>rule);
+      snapshot.results.set(category.id,snapshot.recordings.filter(r=>ids.has(r.categoryId)||rules.some(rule=>topicMembership(r,rule,snapshot.shmuz))));
+    }
+    res.json({category:publicCategory(category),subcategories,recordings:snapshot.results.get(category.id)});
   } catch { res.status(500).json({error:'Unable to load category'}); }
 });
 app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
   if (req.query.parentId && !validId(String(req.query.parentId))) return res.status(400).json({ error: 'Invalid folder ID' });
   try {
     const parentId = String(req.query.parentId || folderId);
+    const imported = [breitowitzProfile,kestenbaumProfile].find(profile => parentId===profile.id || parentId.startsWith(profile===breitowitzProfile?'breitowitz-':'kestenbaum-'));
+    if (imported) {
+      const records=(await getTorahAnytimeRecordings()).filter(r=>r.rabbiId===imported.id);
+      const library=folderLibrary(records,imported,parentId);
+      if (!library) return res.status(404).json({error:'Folder not found'});
+      return res.json({folder:library.folder, folders:library.folders.map(f=>publicFolder(f,parentId))});
+    }
     const parent = await assertFolderUnderRoot(parentId);
     const contents = await listDriveContents(parentId);
-    res.json({ folder: parent, folders: contents.folders.map((child) => publicFolder(child, parentId)) });
+    res.json({ folder: parent, folders: [...contents.folders,...(parentId===folderId?[breitowitzProfile,kestenbaumProfile]:[])].map((child) => publicFolder(child, parentId)) });
   } catch (error) {
     console.error('admin drive folders failed', safeErrorCode(error));
     res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to browse Drive folders', code: safeErrorCode(error) });
@@ -1802,7 +1847,7 @@ app.post('/api/admin/recordings/recover-titles', requireAdmin, async (_req, res)
     res.status(500).json({ error: 'Unable to recover titles' });
   }
 });
-app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery()]); const files = discovery.entries.map(({ file, folder }) => ({ ...file, _folderContext: folder })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
+app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery, imports] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders, imports, true).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
   try {
     const discovery = await getRecordingDiscovery();
@@ -2009,6 +2054,18 @@ app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
     console.error('category delete failed', error.code || error.message);
     res.status(500).json({ error: 'Unable to delete category' });
   }
+});
+app.post('/api/admin/recording-categories', requireAdmin, async (req,res)=>{
+  const {ids,categoryId}=req.body||{};
+  if (!Array.isArray(ids)||!ids.length||ids.length>200||!ids.every(id=>typeof id==='string' && validId(id))||!(categoryId===null||validId(categoryId))) return res.status(400).json({error:'Select up to 200 shiurim and a category.'});
+  try {
+    await mutateContent(content=>{
+      const category=content.categories.find(c=>c.id===categoryId);
+      if(categoryId&&!category) throw new Error('missing');
+      for(const id of new Set(ids)) content.recordings[id]={...content.recordings[id],categoryId,category:category?.name||null,updatedAt:new Date().toISOString()};
+    });
+    res.json({updated:new Set(ids).size});
+  } catch(e){res.status(e.message==='missing'?400:500).json({error:'Assignments could not be saved.'});}
 });
 app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, recordingTimeZone, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
 async function getRecordingMetadata(drive, recordingId, options = {}) {

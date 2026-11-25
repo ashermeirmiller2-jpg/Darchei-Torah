@@ -66,6 +66,7 @@ export default function RecordingsAdmin() {
 
   useEffect(() => { if (session.token) void load(); }, [session.token]);
 
+  const [limit,setLimit]=useState(24);
   const filtered = useMemo(() => items.filter((item) => {
     const text = query.trim().toLowerCase();
     return (!text || item.title.toLowerCase().includes(text))
@@ -155,11 +156,11 @@ export default function RecordingsAdmin() {
   return (
     <AdminShell token={session.token} title="Recording Management">
       <View style={styles.panel}>
-        <Text style={styles.panelTitle}>Google Drive recordings</Text>
-        <Text style={styles.muted}>Audio files remain in Drive. This screen edits metadata only.</Text>
+        <Text style={styles.panelTitle}>Recording library</Text>
+        <Text style={styles.muted}>Edit the details listeners see and hear for any shiur.</Text>
         <Text style={styles.muted}>{missingTitleCount} recordings have no title. Titles are only taken from the saved title, a readable Drive filename, or the audio file's own title tag.</Text>
         <Pressable disabled={recovering} onPress={() => void recoverTitles()}><Text style={styles.action}>{recovering ? 'Checking…' : 'Recover titles from audio tags'}</Text></Pressable>
-        <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#69717B" style={styles.input} value={query} />
+        <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#50686d" style={styles.input} value={query} />
         <View style={styles.filters}>
           <Filter label="Rabbi" value={filters.rabbi} options={rabbis} onChange={(rabbi) => setFilters((current) => ({ ...current, rabbi }))} />
           <Filter label="Category" value={filters.category} options={categories} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
@@ -170,7 +171,7 @@ export default function RecordingsAdmin() {
         </View>
       </View>
 
-      {filtered.map((item) => (
+      {filtered.slice(0,limit).map((item) => (
         <View key={item.id} style={styles.row}>
           <View style={styles.copy}>
             <Text style={styles.rowTitle}>{item.title.trim() || 'Needs title — click Edit to enter it'}</Text>
@@ -182,7 +183,7 @@ export default function RecordingsAdmin() {
         </View>
       ))}
 
-      <Text style={styles.meta}>{filtered.length} matching recordings</Text>
+      <Text style={styles.meta}>{filtered.length} matching recordings</Text>{limit<filtered.length&&<Pressable onPress={()=>setLimit(n=>n+24)}><Text style={styles.action}>Show more recordings</Text></Pressable>}
 
       {editing && (
         <View style={styles.panel}>
@@ -201,7 +202,7 @@ export default function RecordingsAdmin() {
               keyboardType="numeric"
               onChangeText={(value) => update('shiurStartSeconds', value === '' ? null : Number(value))}
               placeholder="Shiur start in seconds"
-              placeholderTextColor="#69717B"
+              placeholderTextColor="#50686d"
               style={styles.input}
               value={editing.shiurStartSeconds === null || editing.shiurStartSeconds === undefined ? '' : String(editing.shiurStartSeconds)}
             />
@@ -242,7 +243,7 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
   return (
     <View style={styles.toggle}>
       <Text style={styles.label}>{label}</Text>
-      <Switch onValueChange={onChange} value={value} trackColor={{ false: '#303740', true: '#2d6cdf' }} />
+      <Switch onValueChange={onChange} value={value} trackColor={{ false: '#cddcd6', true: '#086963' }} />
     </View>
   );
 }
@@ -263,32 +264,32 @@ function Filter({ label, value, options, onChange }: { label: string; value: str
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: '#1B2026', borderColor: '#2A3139', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 16 },
-  panelTitle: { color: '#F2EEE7', fontSize: 17, fontWeight: '700' },
-  muted: { color: '#89909A', fontSize: 12, lineHeight: 18, marginTop: 7 },
-  input: { backgroundColor: '#101317', borderColor: '#303740', borderRadius: 8, borderWidth: 1, color: '#F2EEE7', fontSize: 14, marginTop: 8, padding: 10 },
+  panel: { backgroundColor: '#ffffff', borderColor: '#eff5f2', borderRadius: 18, borderWidth: 1, marginTop: 16, padding: 20 },
+  panelTitle: { color: '#193b42', fontSize: 17, fontWeight: '700' },
+  muted: { color: '#50686d', fontSize: 12, lineHeight: 18, marginTop: 7 },
+  input: { backgroundColor: '#eff5f2', borderColor: '#cddcd6', borderRadius: 8, borderWidth: 1, color: '#193b42', fontSize: 14, marginTop: 8, padding: 10 },
   textarea: { minHeight: 84, textAlignVertical: 'top' },
-  label: { color: '#C7CED6', fontSize: 12, fontWeight: '700', marginTop: 14 },
+  label: { color: '#193b42', fontSize: 12, fontWeight: '700', marginTop: 14 },
   toggle: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
   filter: { marginTop: 14 },
   filters: { gap: 8 },
   options: { gap: 8, paddingRight: 6 },
-  option: { backgroundColor: '#101317', borderColor: '#303740', borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
-  selected: { backgroundColor: '#2d6cdf', borderColor: '#2d6cdf' },
-  optionText: { color: '#F2EEE7', fontSize: 12, fontWeight: '700' },
-  row: { alignItems: 'center', backgroundColor: '#141A1F', borderColor: '#2A3139', borderRadius: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, padding: 12 },
+  option: { backgroundColor: '#eff5f2', borderColor: '#cddcd6', borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
+  selected: { backgroundColor: '#cce8df', borderColor: '#086963' },
+  optionText: { color: '#193b42', fontSize: 12, fontWeight: '700' },
+  row: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#eff5f2', borderRadius: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, padding: 12 },
   copy: { flex: 1 },
-  rowTitle: { color: '#F2EEE7', fontSize: 14, fontWeight: '700' },
-  meta: { color: '#8F98A3', fontSize: 12, marginTop: 5 },
-  action: { color: '#2d6cdf', fontWeight: '700' },
-  primary: { backgroundColor: '#2d6cdf', borderRadius: 8, marginTop: 18, paddingHorizontal: 12, paddingVertical: 10 },
+  rowTitle: { color: '#193b42', fontSize: 14, fontWeight: '700' },
+  meta: { color: '#50686d', fontSize: 12, marginTop: 5 },
+  action: { color: '#086963', fontWeight: '700' },
+  primary: { backgroundColor: '#086963', borderRadius: 8, marginTop: 18, paddingHorizontal: 12, paddingVertical: 10 },
   primaryText: { color: '#ffffff', fontWeight: '800' },
-  secondary: { backgroundColor: '#ffffff', borderColor: '#dfeaf7', borderRadius: 8, borderWidth: 1, marginTop: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  secondary: { backgroundColor: '#ffffff', borderColor: '#193b42', borderRadius: 8, borderWidth: 1, marginTop: 10, paddingHorizontal: 12, paddingVertical: 10 },
   secondaryText: { color: '#142950', fontWeight: '700' },
-  skipSection: { backgroundColor: '#101317', borderColor: '#303740', borderRadius: 10, borderWidth: 1, marginTop: 18, padding: 14 },
+  skipSection: { backgroundColor: '#eff5f2', borderColor: '#cddcd6', borderRadius: 10, borderWidth: 1, marginTop: 18, padding: 14 },
   buttonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   coverLink: { marginTop: 10 },
-  cancel: { color: '#F3B5A5', marginTop: 10, textAlign: 'center' },
-  message: { color: '#A8E1C5', fontSize: 12, marginTop: 12 },
+  cancel: { color: '#a52d36', marginTop: 10, textAlign: 'center' },
+  message: { color: '#086963', fontSize: 12, marginTop: 12 },
   disabled: { opacity: 0.5 },
 });

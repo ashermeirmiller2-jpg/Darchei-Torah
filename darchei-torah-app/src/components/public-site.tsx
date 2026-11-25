@@ -1,3 +1,4 @@
+import { StackBrowser } from '@/components/stack-browser';
 import { Image } from 'expo-image';
 import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -353,7 +354,8 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         <Text style={styles.stackRabbiName}>{rabbiName}</Text>
         <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
       </View>
-      <RecordingCard recording={first} compact />
+      <Cover recording={{...first, coverUrl:first.rabbiPhotoUrl || first.coverUrl}} />
+      {!expanded && <RecordingCard recording={first} compact />}
 
       <Pressable
         accessibilityRole="button"
@@ -364,7 +366,7 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         <Text style={styles.stackToggleText}>{expanded ? 'Show less' : `View all ${recordings.length} shiurim`}</Text>
         <PublicIcon name={expanded ? 'minus' : 'plus'} size={16} />
       </Pressable>
-      {expanded && recordings.slice(1).map(recording => <RecordingCard key={recording.id} recording={recording} compact />)}
+      {expanded && <StackBrowser items={recordings} render={recording=><RecordingCard recording={recording} compact />} />}
     </View>
   </View>;
 }
@@ -522,7 +524,7 @@ export function CategoryShelf({ categories }: { categories: Category[] }) {
     <SectionTitle title="Categories" link="/categories" />
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
       {topLevelCategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
-        <Pressable style={styles.rabbiCard}>
+        <Pressable onPressIn={()=>void fetchPublicJson('/api/categories/'+encodeURIComponent(category.id)+'?navigation=1').catch(()=>{})} style={styles.rabbiCard}>
           {category.imageUrl
             ? <Image contentFit="cover" source={{ uri: apiUrl(category.imageUrl) }} style={styles.rabbiPhoto} />
             : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{category.name.slice(0, 2).toUpperCase()}</Text></View>}
@@ -674,9 +676,10 @@ function HomeBackdrop({ children }: { children: ReactNode }) {
   return <View style={styles.homeBackdrop}>{children}</View>;
 }
 
-export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone }: { title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
+export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone, pending=false }: { pending?:boolean; title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
   const [minutes, setMinutes] = useState(35);
   const [filterEnabled, setFilterEnabled] = useState(false);
+  const [limit,setLimit]=useState(24);
   const filteredRecordings = useMemo(() => {
     if (!filterEnabled) return recordings;
     return recordings.filter((recording) => {
@@ -685,7 +688,7 @@ export function PublicRecordingList({ title, description, recordings, subcategor
     });
   }, [filterEnabled, minutes, recordings]);
   const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View><View style={styles.recordingGrid}>{filteredRecordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={120} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View><View style={styles.recordingGrid}>{filteredRecordings.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
 }
 
 export function PublicDirectory({ title, description, items, kind, loading, status, onRetry }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection'; loading?: boolean; status?: string; onRetry?: () => void }) {

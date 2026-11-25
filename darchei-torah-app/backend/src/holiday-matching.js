@@ -32,6 +32,7 @@ function matchesHolidayRecording(recording, holidayName) {
   // entire holiday folder even when the individual title only contains a date.
   const fields = [recording.title, recording.name, recording.friendlyTitle, recording.displayTitle,
     recording.holiday, recording.holidays, recording.category,
+    ...(recording.folderPath || []).map((folder) => typeof folder === 'string' ? folder : folder?.name),
     ...(recording.categoryPath || []).map((category) => category.name), recording.tags, recording.keywords];
   return fields.flat(Infinity).filter((value) => typeof value === 'string')
     .some((value) => { const text = normalizeHolidayText(value); return match.some((pattern) => pattern.test(text)); });

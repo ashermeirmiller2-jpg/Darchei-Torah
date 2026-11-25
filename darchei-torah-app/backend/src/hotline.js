@@ -287,7 +287,7 @@ function normalizeCatalog(catalog) {
       return {
         ...category,
         recordingIds: recordings
-          .filter((recording) => descendantIds.has(recording.categoryId) || recording.categoryPath?.some((parent) => parent.id === category.id))
+          .filter((recording) => descendantIds.has(recording.categoryId) || recording.topicIds?.some(id=>descendantIds.has(id)) || recording.categoryPath?.some((parent) => parent.id === category.id))
           .map((recording) => recording.id),
       };
     })

@@ -38,10 +38,10 @@ export default function HotlineContacts() {
   </AdminShell>;
 }
 const styles = StyleSheet.create({
-  panel: { padding: 20, gap: 16, borderRadius: 16, backgroundColor: '#152741' },
+  panel: { padding: 20, gap: 16, borderRadius: 16, backgroundColor: '#ffffff' },
   heading: { color: '#ffffff', fontSize: 22, fontWeight: '700' },
-  copy: { color: '#c4d2e4', fontSize: 15, lineHeight: 23 },
-  input: { color: '#ffffff', backgroundColor: '#0b182b', borderColor: '#49678f', borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 240, textAlignVertical: 'top' },
-  button: { backgroundColor: '#2d6cdf', padding: 14, borderRadius: 10 },
+  copy: { color: '#50686d', fontSize: 15, lineHeight: 23 },
+  input: { color: '#ffffff', backgroundColor: '#eff5f2', borderColor: '#cddcd6', borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 240, textAlignVertical: 'top' },
+  button: { backgroundColor: '#086963', padding: 14, borderRadius: 10 },
   buttonText: { color: '#ffffff', fontWeight: '700', textAlign: 'center' },
 });

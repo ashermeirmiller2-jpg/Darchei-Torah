@@ -110,10 +110,10 @@ export default function CarouselAdmin() {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: '#1B2026', borderColor: '#2A3139', borderRadius: 12, borderWidth: 1, marginTop: 18, padding: 16 },
-  panelTitle: { color: '#F2EEE7', fontSize: 17, fontWeight: '700' }, muted: { color: '#89909A', fontSize: 12, lineHeight: 18, marginTop: 7 },
-  input: { backgroundColor: '#12161A', borderColor: '#303740', borderRadius: 8, borderWidth: 1, color: '#F2EEE7', fontSize: 13, marginTop: 10, paddingHorizontal: 12, paddingVertical: 9 },
-  button: { alignSelf: 'flex-start', backgroundColor: '#2d6cdf', borderRadius: 6, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 }, secondary: { alignSelf: 'flex-start', marginTop: 12 }, buttonText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
-  row: { alignItems: 'center', borderBottomColor: '#303740', borderBottomWidth: 1, flexDirection: 'row', gap: 9, paddingVertical: 14 }, copy: { flex: 1 }, title: { color: '#F2EEE7', fontSize: 14, fontWeight: '700' }, meta: { color: '#89909A', fontSize: 11, marginTop: 4 },
-  action: { color: '#8bbcff', fontSize: 11, fontWeight: '700' }, disabled: { color: '#59636E' }, remove: { color: '#E69586', fontSize: 11, fontWeight: '700' }, empty: { color: '#89909A', marginTop: 14 }, message: { color: '#92C9A5', marginTop: 14, textAlign: 'center' },
+  panel: { backgroundColor: '#ffffff', borderColor: '#eff5f2', borderRadius: 18, borderWidth: 1, marginTop: 16, padding: 20 },
+  panelTitle: { color: '#193b42', fontSize: 17, fontWeight: '700' }, muted: { color: '#50686d', fontSize: 12, lineHeight: 18, marginTop: 7 },
+  input: { backgroundColor: '#ffffff', borderColor: '#cddcd6', borderRadius: 8, borderWidth: 1, color: '#193b42', fontSize: 13, marginTop: 10, paddingHorizontal: 12, paddingVertical: 9 },
+  button: { alignSelf: 'flex-start', backgroundColor: '#086963', borderRadius: 6, marginTop: 12, paddingHorizontal: 14, paddingVertical: 9 }, secondary: { alignSelf: 'flex-start', marginTop: 12 }, buttonText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
+  row: { alignItems: 'center', borderBottomColor: '#cddcd6', borderBottomWidth: 1, flexDirection: 'row', gap: 9, paddingVertical: 14 }, copy: { flex: 1 }, title: { color: '#193b42', fontSize: 14, fontWeight: '700' }, meta: { color: '#50686d', fontSize: 11, marginTop: 4 },
+  action: { color: '#086963', fontSize: 11, fontWeight: '700' }, disabled: { color: '#59636E' }, remove: { color: '#a52d36', fontSize: 11, fontWeight: '700' }, empty: { color: '#50686d', marginTop: 14 }, message: { color: '#086963', marginTop: 14, textAlign: 'center' },
 });

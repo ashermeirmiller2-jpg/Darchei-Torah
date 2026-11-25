@@ -61,6 +61,8 @@ async function run() {
   rootUnavailable = false;
   assert.equal((await request('/api/rabbis')).code, 200, 'A transient failure must be retryable');
 
+  vm.runInContext(source.slice(source.indexOf("function importedMetadata"),source.indexOf("function topicMembership")),context);
+  context.findCategoryForFolderPath = () => null;
   context.process = { env: { TORAHANYTIME_RABBI_FOLDER_ID: 'feifer-root' } };
   context.torahAnytimeSpeakerId = '1210';
   context.validId = () => true;
