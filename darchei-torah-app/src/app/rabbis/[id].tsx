@@ -1,3 +1,4 @@
+import { useRecordingSort } from '@/components/recording-sort';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -88,6 +89,7 @@ export default function RabbiProfile() {
   const needle = folderQuery.trim().toLocaleLowerCase();
   const folders = (level?.folders || []).filter((item) => item.name.toLocaleLowerCase().includes(needle));
   const recordings = (level?.recordings || []).filter((item) => normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle));
+  const recordingSort=useRecordingSort(recordings);
   const total = overview?.recordingCount ?? level?.folder?.recordingCount;
   const countLabel = typeof total === 'number' ? `${total.toLocaleString()} shiurim` : 'Shiur library';
   const retryButton = <Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={styles.outlineButton}><Text style={styles.outlineText}>Try again</Text></Pressable>;
@@ -127,7 +129,7 @@ export default function RabbiProfile() {
         {folders.length > 0 && <View style={styles.folderGrid}>{folders.map((folder) => <Pressable key={folder.id} accessibilityRole="link" onPress={() => navigate([...trail, folder])} style={({ pressed }) => [styles.folderCard, narrow && styles.folderNarrow, pressed && styles.pressed]}>
           <View style={styles.folderTop}><View style={styles.folderBadge}><Text style={styles.folderBadgeText}>{/^57\d{2}$/.test(folder.name) ? 'YEAR' : 'FOLDER'}</Text></View><PublicIcon name="right" size={18} /></View><Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text><Text style={styles.folderCount}>{typeof folder.recordingCount === 'number' ? `${folder.recordingCount.toLocaleString()} ${folder.recordingCount === 1 ? 'shiur' : 'shiurim'}` : 'Explore shiurim'}</Text>
         </Pressable>)}</View>}
-        {recordings.length > 0 && <View style={styles.recordings}><Text style={styles.resultsCount}>{recordings.length.toLocaleString()} {recordings.length === 1 ? 'shiur' : 'shiurim'}{folders.length ? ' in this folder' : ''}</Text>{recordings.slice(0, visibleCount).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}{visibleCount < recordings.length && <Pressable accessibilityRole="button" onPress={() => setVisibleCount((value) => value + 24)} style={styles.outlineButton}><Text style={styles.outlineText}>Show more shiurim · {(recordings.length - visibleCount).toLocaleString()} remaining</Text></Pressable>}</View>}
+        {recordings.length > 0 && <View style={styles.recordings}><Text style={styles.resultsCount}>{recordings.length.toLocaleString()} {recordings.length === 1 ? 'shiur' : 'shiurim'}{folders.length ? ' in this folder' : ''}</Text>{recordingSort.control}{recordingSort.sorted.slice(0, visibleCount).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}{visibleCount < recordings.length && <Pressable accessibilityRole="button" onPress={() => setVisibleCount((value) => value + 24)} style={styles.outlineButton}><Text style={styles.outlineText}>Show more shiurim · {(recordings.length - visibleCount).toLocaleString()} remaining</Text></Pressable>}</View>}
         {level && !folders.length && !recordings.length && <View style={styles.empty}><Text style={styles.heading}>{needle ? 'No matches here' : 'No shiurim here yet'}</Text><Text style={styles.body}>{needle ? 'Try a different name, or open another folder.' : 'Check another folder for more shiurim.'}</Text>{needle && <Pressable accessibilityRole="button" onPress={() => setFolderQuery('')} style={styles.outlineButton}><Text style={styles.outlineText}>Clear search</Text></Pressable>}</View>}
       </View>
     </>}
