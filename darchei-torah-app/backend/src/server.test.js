@@ -179,7 +179,9 @@ async function request(pathname, options) {
   assert.notEqual(firstRabbiCover.body.rabbi.photoUrl, secondRabbiCover.body.rabbi.photoUrl);
   const uploadedPhoto = await fetch(`${serverUrl(appServer)}${secondRabbiCover.body.rabbi.photoUrl}`);
   assert.equal(uploadedPhoto.status, 200);
-  assert.deepEqual(Buffer.from(await uploadedPhoto.arrayBuffer()), png);
+  assert.equal(uploadedPhoto.headers.get('content-type'),'image/jpeg');
+  const jpegBytes=Buffer.from(await uploadedPhoto.arrayBuffer());
+  assert.equal(jpegBytes.subarray(0,3).toString('hex'),'ffd8ff');
 
   // Proactive hotline warmup must see the same outage used by the fallback checks.
   torahAnytimeAvailable = false;

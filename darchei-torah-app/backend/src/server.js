@@ -1931,6 +1931,41 @@ app.post('/api/admin/recordings/:id/analyze-shiur-start', requireAdmin, async (r
 app.post('/api/admin/rabbis', requireAdmin, async (req, res) => { const name = String(req.body?.name || '').trim(); if (!name) return res.status(400).json({ error: 'Rabbi name is required' }); try { const content = await readContent(); const rabbi = { id: newContentId('rabbi'), name: name.slice(0, 160), description: String(req.body.description || '').slice(0, 500), biography: String(req.body.biography || '').slice(0, 5000), featured: Boolean(req.body.featured), enabled: req.body.enabled !== false, sortOrder: Number(req.body.sortOrder || content.rabbis.length), photoUrl: null, createdAt: new Date().toISOString() }; content.rabbis.push(rabbi); await writeContent(content); res.status(201).json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to create Rabbi' }); } });
 app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); Object.assign(rabbi, { ...req.body, name: req.body.name === undefined ? rabbi.name : String(req.body.name).trim().slice(0, 160), description: req.body.description === undefined ? rabbi.description : String(req.body.description).slice(0, 500), biography: req.body.biography === undefined ? rabbi.biography : String(req.body.biography).slice(0, 5000), sortOrder: req.body.sortOrder === undefined ? rabbi.sortOrder : Number(req.body.sortOrder), featured: req.body.featured === undefined ? rabbi.featured : Boolean(req.body.featured), enabled: req.body.enabled === undefined ? rabbi.enabled : Boolean(req.body.enabled), updatedAt: new Date().toISOString() }); if (!rabbi.name) return res.status(400).json({ error: 'Rabbi name is required' }); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch { res.status(500).json({ error: 'Unable to update Rabbi' }); } });
 app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); if (folder || [breitowitzProfile.id, kestenbaumProfile.id].includes(rabbi.id)) { rabbi.enabled = false; rabbi.updatedAt = new Date().toISOString(); } else content.rabbis = content.rabbis.filter((item) => item.id !== req.params.id); await writeContent(content); invalidateRecordingDiscovery(); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
+
+const jpegConversions = new Map();
+async function rabbiJpeg(id, bytes) {
+  const key = id + ':' + crypto.createHash('sha256').update(bytes).digest('hex');
+  if (jpegConversions.has(key)) return jpegConversions.get(key);
+  const pending = (async () => {
+    const directory = await fsp.mkdtemp(path.join(require('node:os').tmpdir(), 'shivti-cover-'));
+    try {
+      const input = path.join(directory, 'input');
+      const output = path.join(directory, 'cover.jpg');
+      await fsp.writeFile(input, bytes);
+      await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner','-loglevel','error','-i',input,'-frames:v','1','-q:v','2',output], { timeout:15000 });
+      return await fsp.readFile(output);
+    } finally { await fsp.rm(directory, {recursive:true,force:true}); }
+  })();
+  jpegConversions.set(key, pending);
+  try { return await pending; } finally { jpegConversions.delete(key); }
+}
+async function convertExistingRabbiCovers() {
+  const content = await readContent();
+  for (const rabbi of content.rabbis) {
+    if (!rabbi.photoUrl?.startsWith('/api/rabbis/')) continue;
+    if (await readStoredFile(`rabbis/${rabbi.id}.jpg`)) continue;
+    for (const type of ['png','webp']) {
+      const bytes = await readStoredFile(`rabbis/${rabbi.id}.${type}`);
+      if (!bytes) continue;
+      try {
+        const jpeg = await rabbiJpeg(rabbi.id, bytes);
+        await writeStoredFile(`rabbis/${rabbi.id}.jpg`, jpeg, 'Convert Shivti Rabbi cover to JPEG');
+      } catch (error) { console.error('Rabbi JPEG conversion failed', rabbi.id, error.message); }
+      break;
+    }
+  }
+}
+
 app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Rabbi ID', code: 'invalid_rabbi_id' });
   if (!req.file) return res.status(400).json({ error: 'An image file is required', code: 'missing_image' });
@@ -1941,15 +1976,16 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
     const folder = rootContents.folders.find((item) => item.id === req.params.id);
     const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null);
     if (!rabbi) return res.status(404).json({ error: 'Rabbi not found', code: 'rabbi_not_found' });
-    const ext = extension(req.file.mimetype);
+    const ext = 'jpg';
+    const jpeg = req.file.mimetype === 'image/jpeg' ? req.file.buffer : await rabbiJpeg(rabbi.id, req.file.buffer);
     const photoUrl = `/api/rabbis/${encodeURIComponent(rabbi.id)}/photo`;
-    await writeStoredFile(`rabbis/${rabbi.id}.${ext}`, req.file.buffer, 'Update Shivti Rabbi cover');
+    await writeStoredFile(`rabbis/${rabbi.id}.${ext}`, jpeg, 'Update Shivti Rabbi cover');
     rabbi.photoUrl = photoUrl;
     rabbi.updatedAt = new Date().toISOString();
     await writeContent(content);
-    await Promise.all([...allowedMimeTypes].filter((mimeType) => mimeType !== req.file.mimetype).map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove replaced Shivti Rabbi cover'))).catch((error) => console.error('old Rabbi photo cleanup failed', error.code || error.message));
+    await Promise.all([...allowedMimeTypes].filter((mimeType) => mimeType !== 'image/jpeg').map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove replaced Shivti Rabbi cover'))).catch((error) => console.error('old Rabbi photo cleanup failed', error.code || error.message));
     invalidateRecordingDiscovery();
-    res.json({ rabbi: publicRabbi(rabbi), photo: { url: photoUrl, mimeType: req.file.mimetype, fileName: req.file.originalname || `rabbi-cover.${ext}` } });
+    res.json({ rabbi: publicRabbi(rabbi), photo: { url: photoUrl, mimeType: 'image/jpeg', fileName: req.file.originalname || `rabbi-cover.${ext}` } });
   } catch (error) {
     const code = error?.code || 'photo_storage_error';
     console.error('rabbi photo save failed', code, error?.message || error);
@@ -1957,7 +1993,7 @@ app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), as
   }
 });
 app.delete('/api/admin/rabbis/:id/photo', requireAdmin, async (req, res) => { try { const content = await readContent(); const profile = [breitowitzProfile, kestenbaumProfile].find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (profile ? ensureDiscoveredRabbi(content, profile) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); await Promise.all([...allowedMimeTypes].map((mimeType) => deleteStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`, 'Remove Shivti Rabbi cover'))); rabbi.photoUrl = null; rabbi.updatedAt = new Date().toISOString(); await writeContent(content); invalidateRecordingDiscovery(); res.json({ rabbi: publicRabbi(rabbi) }); } catch (error) { console.error('rabbi photo removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Rabbi photo' }); } });
-app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of allowedMimeTypes) { const bytes = await readStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`); if (bytes) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(bytes); } return res.status(404).end(); } catch (error) { console.error('rabbi photo load failed', error.code || error.message); return res.status(404).end(); } });
+app.get('/api/rabbis/:id/photo', async (req, res) => { try { const content = await readContent(); const rabbi = findEntity(content.rabbis, req.params.id); if (!rabbi?.photoUrl) return res.status(404).end(); for (const mimeType of ['image/jpeg','image/png','image/webp']) { const bytes = await readStoredFile(`rabbis/${rabbi.id}.${extension(mimeType)}`); if (bytes) return res.type(mimeType).set('Cache-Control', 'public, max-age=300').send(bytes); } return res.status(404).end(); } catch (error) { console.error('rabbi photo load failed', error.code || error.message); return res.status(404).end(); } });
 app.post('/api/admin/carousel-order', requireAdmin, async (req, res) => {
   const { id, neighbor, direction } = req.body || {};
   if (![1,-1].includes(direction) || !validId(id) || !validId(neighbor)) return res.status(400).json({error:'Invalid move'});
@@ -2179,6 +2215,7 @@ if (require.main === module) {
   app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
     startDurationHydrationWorker();
+    convertExistingRabbiCovers().catch(error=>console.error('Rabbi cover migration failed',error.message));
     chavruta?.start();
     if (isHotlineEnabled()) {
       getHotlineCatalog().catch(() => {});
