@@ -348,16 +348,13 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
   const first = recordings[0];
   const rabbiName = first.rabbiName || 'this Rabbi';
   return <View style={styles.parshaStack}>
-    <View pointerEvents="none" style={styles.stackBackLayer} />
-    <View pointerEvents="none" style={styles.stackMiddleLayer} />
     <View style={styles.stackContent}>
       <View style={styles.stackHeading}>
         <Text style={styles.stackRabbiName}>{rabbiName}</Text>
         <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
       </View>
-      <Cover recording={first} />
       <RecordingCard recording={first} compact />
-      {expanded && recordings.slice(1).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${expanded ? 'Collapse' : `Show all ${recordings.length} shiurim by`} ${rabbiName}`}
@@ -367,6 +364,7 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         <Text style={styles.stackToggleText}>{expanded ? 'Show less' : `View all ${recordings.length} shiurim`}</Text>
         <PublicIcon name={expanded ? 'minus' : 'plus'} size={16} />
       </Pressable>
+      {expanded && recordings.slice(1).map(recording => <RecordingCard key={recording.id} recording={recording} compact />)}
     </View>
   </View>;
 }

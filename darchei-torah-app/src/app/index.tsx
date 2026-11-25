@@ -129,6 +129,7 @@ export default function HomeScreen() {
   const [thisWeekParshaIds, setThisWeekParshaIds] = useState<string[]>([]);
   const [thisWeekParshaName, setThisWeekParshaName] = useState<string | null>(null);
   const [featuredRabbis, setFeaturedRabbis] = useState<HomePayload['rabbis']>([]);
+  const [openTeacher,setOpenTeacher] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -309,7 +310,11 @@ export default function HomeScreen() {
                 </View>
               )}
               {otherFeaturedShiurim.length > 0 && renderShelf(otherFeaturedShiurim)}
-              {thisWeekParshaName && thisWeekParshaShiurim.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Explore This Week’s Parsha</Text><Text style={styles.sectionCount}>{thisWeekParshaShiurim.length}</Text></View><Text style={styles.cardSpeaker}>{thisWeekParshaName}</Text>{renderShelf(thisWeekParshaShiurim)}</>}
+              {thisWeekParshaName && thisWeekParshaShiurim.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Explore This Week’s Parsha</Text><Text style={styles.sectionCount}>{thisWeekParshaShiurim.length}</Text></View><Text style={styles.cardSpeaker}>{thisWeekParshaName}</Text>{Array.from(new Set(thisWeekParshaShiurim.map(s=>s.speaker))).map(speaker=>{
+                const group=thisWeekParshaShiurim.filter(s=>s.speaker===speaker);
+                const open=openTeacher===speaker || group.length===1;
+                return <View key={speaker} style={styles.emptyShelf}><Pressable disabled={group.length===1} accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setOpenTeacher(open?null:speaker)}><Text style={styles.emptyShelfTitle}>{speaker}</Text><Text style={styles.emptyShelfText}>{group.length} {group.length===1?'shiur':open?'shiurim · Hide':'shiurim · Show all'}</Text></Pressable>{open && group.map(item=><View key={item.id} style={styles.cardFooter}><Text style={[styles.cardTitle,{flex:1}]}>{item.title}</Text>{renderFavoriteButton(item)}{renderPlayButton(item)}</View>)}</View>;
+              })}</>}
 
               {featuredRabbis && featuredRabbis.length > 0 && <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Featured Rabbis</Text><Text style={styles.sectionCount}>{featuredRabbis.length}</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow}>{featuredRabbis.map((rabbi) => <Pressable key={rabbi.id} onPress={() => router.push(`/rabbis/${rabbi.id}` as never)} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text style={styles.rabbiName} numberOfLines={1}>{rabbi.name}</Text><Text style={styles.rabbiDescription} numberOfLines={2}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable>)}</ScrollView></>}
 

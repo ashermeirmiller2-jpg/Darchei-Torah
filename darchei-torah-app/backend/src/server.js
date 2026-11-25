@@ -1018,6 +1018,33 @@ function recordingMetadata(content, file) {
     ...metadata,
   };
 }
+// Topic memberships supplement the primary category and never modify Drive or admin data.
+const { parshaNames, holidayNames, hasParshaTitleMatch: topicParshaMatch } = require('./home-calendar');
+const { matchesHolidayRecording: topicHolidayMatch } = require('./holiday-matching');
+function topicTree(base) {
+  const all = [...base], rules = new Map();
+  const key = s => String(s).trim().toLowerCase();
+  function node(name, parentId, same, order) {
+    const found = all.find(c => (c.parentId || null) === parentId && same(c.name));
+    if (found) return found;
+    const id = 'topic-' + (parentId || 'root') + '-' + key(name).replace(/[^a-z0-9]+/g,'-');
+    const added = { id, name, parentId, enabled:true, sortOrder:order, folderIds:[] };
+    all.push(added);
+    return added;
+  }
+  for (const [label,names] of [['Holidays',holidayNames],['Parsha',parshaNames]]) {
+    const parent = node(label,null,n => key(n) === key(label),99);
+    if (parent.enabled === false) continue;
+    names.forEach((name,index) => {
+      const holiday = label === 'Holidays';
+      const matches = title => holiday ? topicHolidayMatch({title},name) : topicParshaMatch({title},[name]);
+      const child = node(name.replace(/\b\w/g,c=>c.toUpperCase()),parent.id,n=>key(n)===key(name)||matches(n),index);
+      if (child.enabled !== false) rules.set(child.id,{matches,holiday});
+    });
+  }
+  return {all,rules};
+}
+
 function buildHome(content, files, covers, folders = [], externalRecordings = []) {
   const driveIds = new Set(files.map((file) => String(file.id)));
   const additionalRecordings = externalRecordings.filter((recording) => !driveIds.has(String(recording.id))
@@ -1069,7 +1096,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
   const thisWeekParshaRecordings = getRecordingsForThisWeekParsha(recordings.filter((recording) => weeklyCategoryIds.has(recording.categoryId) || externalRecordingIds.has(String(recording.id))), thisWeekParsha);
   const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const activeAnnouncements = content.announcements.filter((item) => isActive(item));
-  return { settings: content.settings, rabbis, categories: content.categories.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, holidayShelves: getHolidayShelves(recordings, new Date(), recordingTimeZone, hebcalIsrael), thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
+  return { settings: content.settings, rabbis, categories: topicTree(content.categories).all.filter((item) => item.enabled !== false).sort(compareCategories), recordings, featuredShiurim, dateFeaturedShiurim, holidayShelves: getHolidayShelves(recordings, new Date(), recordingTimeZone, hebcalIsrael), thisWeekParsha, thisWeekParshaName: thisWeekParsha?.length ? `Parshas ${thisWeekParsha.join('-')}` : null, thisWeekParshaRecordings, newThisWeek: pick((recording) => recording.new || (recording.recordedAt && Date.parse(recording.recordedAt) >= week)), trending: recordings.filter((recording) => recording.trending).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).slice(0, 12), playlists: content.playlists.filter((item) => isActive(item)), stations: content.stations.filter((item) => isActive(item)), advertisements: content.advertisements.filter((item) => isActive(item)).sort((a, b) => (b.priority || 0) - (a.priority || 0)), sponsoredContent: content.sponsoredContent.filter((item) => isActive(item)), announcements: activeAnnouncements, collections: content.collections.filter((item) => isActive(item)), carousel: buildCarousel(content, recordings), _recordingIndex: Object.fromEntries([...byId].map(([id, recording]) => [id, recording])), };
 }
 
 function buildCarousel(content, recordings) {
@@ -1625,7 +1652,7 @@ app.get('/api/home/calendar', async (_req, res) => {
     res.status(500).json({ error: 'Unable to load calendar recordings' });
   }
 });
-app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: content.categories.filter((category) => category.enabled !== false && !category.parentId).sort(compareCategories).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
+app.get('/api/categories', async (_req, res) => { try { const content = await readContent(); res.json({ categories: topicTree(content.categories).all.filter((category) => category.enabled !== false && !category.parentId).sort(compareCategories).map(publicCategory) }); } catch { res.status(500).json({ error: 'Unable to load categories' }); } });
 app.get('/api/categories/:id/image', async (req, res) => {
   try {
     const content = await readContent();
@@ -1639,7 +1666,22 @@ app.get('/api/categories/:id/image', async (req, res) => {
     return res.status(500).end();
   }
 });
-app.get('/api/categories/:id', async (req, res) => { try { const [content, covers, files] = await Promise.all([readContent(), readMapping(), listRecordings()]); const category = content.categories.find((item) => item.id === req.params.id && item.enabled !== false); if (!category) return res.status(404).json({ error: 'Category not found' }); const home = buildHome(content, files, covers); const descendantIds = getDescendantCategoryIds(content.categories, category.id); const subcategories = content.categories.filter((item) => item.enabled !== false && item.parentId === category.id).sort(compareCategories).map(publicCategory); const recordings = home.recordings.filter((recording) => descendantIds.has(recording.categoryId)); res.json({ category: publicCategory(category), subcategories, recordings }); } catch (error) { console.error('category load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load category' }); } });
+app.get('/api/categories/:id', async (req,res) => {
+  try {
+    const [content,covers,files,imports] = await Promise.all([readContent(),readMapping(),listRecordings(),getTorahAnytimeRecordings()]);
+    const {all,rules} = topicTree(content.categories);
+    const category = all.find(c => c.id === req.params.id && c.enabled !== false);
+    if (!category) return res.status(404).json({error:'Category not found'});
+    const ids = getDescendantCategoryIds(all,category.id);
+    const eligible = content.categories.filter(c=>c.enabled !== false && /^shmuzin$/i.test(c.name.trim()));
+    const shmuz = new Set(eligible.flatMap(c=>[...getDescendantCategoryIds(content.categories,c.id)]));
+    const checks = [...rules].filter(([id])=>ids.has(id)).map(([,rule])=>rule);
+    const recordings = buildHome(content,files,covers,[],imports).recordings.filter(r=>
+      ids.has(r.categoryId) || checks.some(rule=>(rule.holiday || shmuz.has(r.categoryId)) && [r.title,r.name].some(title=>title && rule.matches(title))));
+    const subcategories = all.filter(c=>c.parentId===category.id && c.enabled!==false).sort(compareCategories).map(publicCategory);
+    res.json({category:publicCategory(category),subcategories,recordings});
+  } catch { res.status(500).json({error:'Unable to load category'}); }
+});
 app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
   if (req.query.parentId && !validId(String(req.query.parentId))) return res.status(400).json({ error: 'Invalid folder ID' });
   try {

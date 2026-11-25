@@ -193,7 +193,7 @@ function getThisWeekParsha(now = new Date(), timeZone = defaultTimeZone, israel 
 function normalizeParshaText(value) {
   return String(value || '')
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/['’`]/g, '')
     .replace(/[^a-z\u0590-\u05ff]+/g, ' ')
@@ -349,6 +349,8 @@ function getWeeklyParshaSourceCategoryId(categories, settings = {}) {
 }
 
 module.exports = {
+  parshaNames: Object.keys(parshaAliases),
+  holidayNames: holidays.map(h => h.name),
   getDateAwareFeaturedRecordings,
   getHomepageFeaturedRecordings,
   getHolidayShelves,
