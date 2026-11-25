@@ -14,7 +14,7 @@ const {mountChavruta} = require('./chavruta');
       CHAVRUTA_TIMES:'7:30 PM,8:00 PM,8:30 PM',SIGNALWIRE_SPACE:'test.signalwire.com',
       SIGNALWIRE_PROJECT_ID:'11111111-1111-1111-1111-111111111111',SIGNALWIRE_API_TOKEN:'test',SIGNALWIRE_SIGNING_KEY:'test'};
     const mount=()=>{routes={};return mountChavruta({post(p,h){routes[p.split('/').pop()]=h}},x=>x.signature==='valid',
-      env,()=>clock,async (_,opts)=>{calls.push(Object.fromEntries(opts.body));return {ok:true}})};
+      env,()=>clock,async (_,opts)=>{if (!opts.body.has('Method')) calls.push(Object.fromEntries(opts.body));return {ok:true}})};
     const invoke=(route, body={}, query={}, signature='valid')=>{
       let result;
       const res={sendStatus(x){result=x},type(){return this},send(x){result=x}};
@@ -37,7 +37,9 @@ const {mountChavruta} = require('./chavruta');
     assert.equal(calls[0].MachineDetection,'DetectMessageEnd');
     for (const [i,delay] of [120000,300000,300000].entries()) {
       if (i===0) {
-        assert.match(invoke('answer',{AnsweredBy:'machine_end_beep'},query()),/call/);
+        assert.match(invoke('answer',{},query()),/Aharon Bakhshi/);
+        invoke('amd',{AnsweredBy:'machine_end_beep',CallSid:'test-call-123456789'},query());
+        assert.match(invoke('voicemail',{},query()),/Aharon Bakhshi/);
         invoke('status',{CallStatus:'completed'},query());
       } else invoke('status',{CallStatus:'no-answer'},query());
       worker=mount();
@@ -51,8 +53,10 @@ const {mountChavruta} = require('./chavruta');
     invoke('status',{CallStatus:'no-answer'},query());
     const partner={From:env.CHAVRUTA_PARTNER,CallSid:'partner'};
     invoke('pin',{...partner,Digits:env.CHAVRUTA_PARTNER_PIN});
-    invoke('response',{...partner,Digits:'2'});
-    assert.match(read(),/8:00 PM/);
+    assert.match(invoke('response',{...partner,Digits:'4'}),/Enter a time/);
+    assert.match(invoke('custom',{...partner,Digits:'832'}),/Press 1 for A M/);
+    invoke('period',{...partner,Digits:'2'},{time:'832'});
+    assert.match(read(),/8:32 PM/);
     clock+=600000; await worker.tick(); assert.equal(calls.length,5);
     console.log('Chavruta tests passed');
   } finally {fs.rmSync(dir,{recursive:true,force:true})}
