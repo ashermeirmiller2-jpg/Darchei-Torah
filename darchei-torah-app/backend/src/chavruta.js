@@ -39,7 +39,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     state = next;
   }
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-  const say = s => '<Say>' + esc(s) + '</Say>';
+  const say = s => '<Say voice="Polly.Joey" language="en-US">' + esc(s) + '</Say>';
   const gather = (route, prompt, digits) => '<Gather action="' + esc(prefix + route) +
     '" method="POST" ' + (digits ? 'numDigits="' + digits + '"' : 'finishOnKey="#"') + '>' + say(prompt) + '</Gather>';
   const choices = slots.map((s,i) => 'Press '+(i+1)+' for '+s+'.').join(' ') + ' Press 9 if you cannot learn today.';
@@ -68,7 +68,8 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     if (count?.until > now() && count.n >= 8) return say('Try again in fifteen minutes.');
     if (!role) {
       failures.set('shared',{n:(count?.until > now() ? count.n : 0)+1,until:count?.until > now() ? count.until : now()+900000});
-      return say('Incorrect PIN.');
+      if ((failures.get('shared')?.n || 0) >= 8) return say('Too many incorrect attempts. Please try again in fifteen minutes.');
+      return gather('pin', 'That PIN did not match. Try again, then press pound.');
     }
     const session = { role, from:b.From, expires:now()+300000 };
     sessions.set(b.CallSid,session);
@@ -79,7 +80,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     return s?.role === role && s.from === b.From && s.expires > now() ? s : null;
   }
   route('owner', b => {
-    if (!session(b,'owner')) return say('Please call back press star at the main menu, then enter your PIN followed by pound.');
+    if (!session(b,'owner')) return say('Please call back and press star at the main menu, then enter your PIN followed by pound.');
     if (b.Digits === '1') {
       if (active() || state?.status === 'uncertain') return say('Cancel the existing request before trying again.')+menu;
       save({id:randomUUID(),status:'pending',attempt:0,due:now()});
@@ -134,7 +135,8 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
           method:'POST',signal:AbortSignal.timeout(12000),
           headers:{Authorization:'Basic '+Buffer.from(project+':'+token).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},
           body:new URLSearchParams({From:from,To:partner,Url:prefix+'answer'+q,StatusCallback:prefix+'status'+q,
-            StatusCallbackEvent:'completed',MachineDetection:'DetectMessageEnd',MachineDetectionTimeout:'45',Timeout:'45'})
+            StatusCallbackEvent:'completed',MachineDetection:'DetectMessageEnd',MachineDetectionTimeout:'45',MachineDetectionSilenceTimeout:'2500',
+            MachineDetectionSpeechEndThreshold:'800',Timeout:'45'})
         });
         if (!result.ok) throw Error('Provider rejected call');
       } catch {
