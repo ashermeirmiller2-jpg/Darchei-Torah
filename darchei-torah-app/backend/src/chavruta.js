@@ -146,11 +146,9 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   });
   route('status',(b,q) => {
     if (!matching(q) || state.due !== null) return null;
-    const missed = ['no-answer','busy'].includes(b.CallStatus) ||
-      (b.CallStatus === 'completed' && state.machine);
+    const missed = ['no-answer','busy','completed'].includes(b.CallStatus);
     if (missed && state.attempt <= waits.length) save({...state,due:now()+waits[state.attempt-1]});
     else if (missed) save({...state,status:'exhausted'});
-    else if (b.CallStatus === 'completed') save({...state,status:'answered'});
     else if (['failed','canceled'].includes(b.CallStatus)) save({...state,status:'uncertain'});
     return null;
   });
