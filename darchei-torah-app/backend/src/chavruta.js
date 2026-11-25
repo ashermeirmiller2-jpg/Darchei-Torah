@@ -12,11 +12,23 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const number = s => /^\+[1-9]\d{7,14}$/.test(s || '');
   const slots = (env.CHAVRUTA_TIMES || '').split(',').map(s => s.trim());
   const time = /^(?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM)$/i;
-  if (!path.isAbsolute(file || '') || !/^https:\/\/[a-z0-9.-]+$/i.test(base || '') ||
-      ![from, partner].every(number) || from === partner ||
-      ![ownerPin, partnerPin].every(p => /^\d{6,12}$/.test(p || '')) || ownerPin === partnerPin ||
-      !/^[a-z0-9-]+\.signalwire\.com$/i.test(space || '') || !/^[a-f0-9-]{36}$/i.test(project || '') ||
-      !token || !key || slots.length !== 3 || !slots.every(s => time.test(s))) throw Error('Invalid chavruta configuration');
+  const invalid = [];
+  const pin = value => /^\d{6,12}$/.test(value || '');
+  if (!path.isAbsolute(file || '')) invalid.push('CHAVRUTA_STATE_FILE');
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(base || '')) invalid.push('CHAVRUTA_BASE_URL');
+  if (!number(from)) invalid.push('CHAVRUTA_FROM');
+  if (!number(partner) || from === partner) invalid.push('CHAVRUTA_PARTNER');
+  if (!pin(ownerPin)) invalid.push('CHAVRUTA_OWNER_PIN');
+  if (!pin(partnerPin) || ownerPin === partnerPin) invalid.push('CHAVRUTA_PARTNER_PIN');
+  if (!/^[a-z0-9-]+\.signalwire\.com$/i.test(space || '')) invalid.push('SIGNALWIRE_SPACE');
+  if (!/^[a-f0-9-]{36}$/i.test(project || '')) invalid.push('SIGNALWIRE_PROJECT_ID');
+  if (!token?.trim()) invalid.push('SIGNALWIRE_API_TOKEN');
+  if (!key?.trim()) invalid.push('SIGNALWIRE_SIGNING_KEY');
+  if (slots.length !== 3 || !slots.every(s => time.test(s))) invalid.push('CHAVRUTA_TIMES');
+  if (invalid.length) {
+    console.error('Chavruta disabled. Check settings: ' + invalid.join(', '));
+    return;
+  }
   const prefix = base + '/api/chavruta/';
   let state;
   try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
