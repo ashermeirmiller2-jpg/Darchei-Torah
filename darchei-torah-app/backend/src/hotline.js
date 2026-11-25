@@ -47,7 +47,19 @@ function say(text, options = {}) {
       .replace(/\bFeldst(?:ei|ie)n\b/gi, 'Feldsteen')
       .replace(/\b(?:(?:Rabbi|Reb)\s+)?Sruly\s+Bornstein\b/gi, 'Reb Srooly Bornsteen')
     : textToSpeak;
+  // Only named Hebrew/Torah terms get overrides; English ch keeps its usual sound.
   const pronunciationRules = [
+    [/\b(?:chummus|chumus|hummus|khummus)\b/i, 'Khoo-moos'],
+    [/\bchaim\b/i, 'Khaim'],
+    [/\bchabad\b/i, 'Khabad'],
+    [/\bmachlokes\b/i, 'Makhlokes'],
+    [/\b(?:halacha|halachah)\b/i, 'Halakha'],
+    [/\b(?:chabura|chaburah)\b/i, 'Kha-boo-rah'],
+    [/\b(?:challah|challa)\b/i, 'Kha-lah'],
+    [/\b(?:chesed|chessed)\b/i, 'Kheh-sed'],
+    [/\bchumash\b/i, 'Khoo-mahsh'],
+    [/\bchinuch\b/i, 'Khee-nookh'],
+    [/\bmordechai\b/i, 'Mor-deh-khai'],
     [/\b(?:chanukah|chanukkah|hanukah|hanukkah|chanookah|chanuka|chanaka|chanakah|hanuka|hanaka)\b/i, 'Kha-noo-kah'],
     [/\b(?:shavuot|shavuos|shavuoth)\b/i, 'Shah-voo-oht'],
     [/\b(?:sukkot|sukkos|succos|succot)\b/i, 'Soo-koht'],
@@ -67,7 +79,6 @@ function say(text, options = {}) {
   const matcher = new RegExp([
     '\\bRabbi Y Feldsteen\\b',
     ...pronunciationRules.map(([pattern]) => pattern.source),
-    '\\b[a-z]*ch[a-z]*\\b',
   ].join('|'), 'gi');
   let pronounced = '';
   let cursor = 0;
@@ -79,7 +90,7 @@ function say(text, options = {}) {
         pronounced += '<phoneme alphabet="ipa" ph="ˈræbaɪ waɪ ˈfɛldstiːn">Rabbi Y Feldsteen</phoneme>';
       } else {
         const rule = pronunciationRules.find(([pattern]) => pattern.test(word));
-        const alias = rule?.[1] || word.replace(/ch/gi, (letters) => letters === 'CH' ? 'KH' : letters === 'Ch' ? 'Kh' : 'kh');
+        const alias = rule[1];
         pronounced += `<sub alias="${xmlEscape(alias)}">${xmlEscape(word)}</sub>`;
       }
       cursor = match.index + word.length;

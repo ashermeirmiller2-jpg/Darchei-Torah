@@ -141,10 +141,16 @@ function run() {
   assert.equal((playback.match(/<Say /g) || []).length, (playback.match(/<Say voice="Polly\.Joey">/g) || []).length);
   assert.match(say('Test'), /^<Say voice="Polly\.Joey">Test<\/Say>$/);
   const khSpeech = rawSay('Chaim Machlokes Halacha Chanaka Pesach CHABURA Simchas Torah ch');
-  for (const alias of ['Khaim', 'Makhlokes', 'Halakha', 'Kha-noo-kah', 'Peh-sakh', 'KHABURA', 'Sim-khat Torah', 'kh']) {
+  for (const alias of ['Khaim', 'Makhlokes', 'Halakha', 'Kha-noo-kah', 'Peh-sakh', 'Kha-boo-rah', 'Sim-khat Torah']) {
     assert.ok(khSpeech.includes(`alias="${alias}"`), alias);
   }
   assert.doesNotMatch(khSpeech, /<sub[^>]*>[^<]*<sub/, 'Pronunciation overrides must not be nested');
+  const ordinaryEnglish = 'Choose a chapter. Search your shortcuts, change your choice, and check the church schedule. Michael and Charles teach children.';
+  assert.equal(rawSay(ordinaryEnglish), `<Say voice="Polly.Joey">${ordinaryEnglish}</Say>`, 'English words and names must retain normal pronunciation');
+  for (const word of ['chummus', 'Chummus', 'hummus', 'chumus']) assert.match(rawSay(word), /<sub alias="Khoo-moos">/, word);
+  assert.equal(rawSay('humus in the soil'), '<Say voice="Polly.Joey">humus in the soil</Say>', 'Do not confuse ordinary English humus with the food');
+  assert.doesNotMatch(rawSay('Chaim sat on a chair'), /alias="Khaim"[^>]*>chair/);
+
   const escapedSpeech = rawSay('Chaim & <Chabad> "Chaim"');
   assert.match(escapedSpeech, /&amp; &lt;<sub alias="Khabad">Chabad<\/sub>&gt; &quot;/);
   assert.doesNotMatch(escapedSpeech, /<Chabad>/, 'Caller and catalog text must remain escaped');
