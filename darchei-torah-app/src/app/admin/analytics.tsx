@@ -1,25 +1,30 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
+import { AdminLogin, AdminShell, adminFetch, adminApiUrl, useAdminSession } from '@/components/admin-shell';
 
 type Day = { date: string; uniqueVisitors: number; pageViews: number; firstVisits?: Array<{ visitor: string; firstVisitAt: string }> };
 type AnalyticsPayload = { timeZone?: string; today?: Day; history?: Day[]; totals?: Day };
 
 export default function AnalyticsAdmin() {
   const session = useAdminSession();
+  const [days,setDays]=useState(30);
+  const [refresh,setRefresh]=useState(0);
   const [payload, setPayload] = useState<AnalyticsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!session.token) return;
-    fetch(adminApiUrl('/api/admin/analytics?days=90'), { headers: { Authorization: `Bearer ${session.token}` } })
+    let active=true;
+    setError(null);setPayload(null);
+    adminFetch(session.token!, `/api/admin/analytics?days=${days}`, { headers: { Authorization: `Bearer ${session.token}` } })
       .then(async (response) => {
         const value = await response.json() as AnalyticsPayload & { error?: string };
         if (!response.ok) throw new Error(value.error || 'Unable to load analytics');
-        setPayload(value);
+        if(active)setPayload(value);
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load analytics'));
-  }, [session.token]);
+      .catch((reason) => active && setError(reason instanceof Error ? reason.message : 'Unable to load analytics'));
+    return ()=>{active=false};
+  }, [session.token,days,refresh]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
   const today = payload?.today || { date: 'Today', uniqueVisitors: 0, pageViews: 0 };
   const formatFirstVisit = (value: string) => {
@@ -31,10 +36,10 @@ export default function AnalyticsAdmin() {
   };
   return <AdminShell token={session.token} title="Visitor Analytics">
     <View style={styles.panel}>
-      <Text style={styles.description}>Approximate anonymous counts by calendar date ({payload?.timeZone || 'site time'}). Browsers that clear storage, use private browsing, or visit from multiple devices may count separately.</Text>
+      <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{[7,30,90].map(n=><Pressable key={n} accessibilityState={{selected:n===days}} onPress={()=>setDays(n)} style={{padding:12,borderRadius:10,backgroundColor:n===days?'#cce8df':'#eff5f2'}}><Text style={styles.date}>{n} days</Text></Pressable>)}<Pressable onPress={()=>setRefresh(v=>v+1)} style={{padding:12}}><Text style={styles.date}>Refresh</Text></Pressable></View><Text style={styles.description}>Approximate anonymous counts by calendar date ({payload?.timeZone || 'site time'}). Browsers that clear storage, use private browsing, or visit from multiple devices may count separately.</Text>
       {!payload && !error && <ActivityIndicator color="#086963" />}
       {error && <Text style={styles.error}>{error}</Text>}
-      {payload && <><View style={styles.summary}><Metric label="Today's visitors" value={today.uniqueVisitors} /><Metric label="Today's page visits" value={today.pageViews} /><Metric label="Last 90 days visitors" value={payload.totals?.uniqueVisitors || 0} /><Metric label="Last 90 days page visits" value={payload.totals?.pageViews || 0} /></View><Text style={styles.heading}>Daily activity</Text>{payload.history?.length ? payload.history.map((day) => <View key={day.date} style={styles.row}><View><Text style={styles.date}>{day.date}</Text><Text style={styles.firstVisitLabel}>First visits</Text><Text style={styles.firstVisits}>{day.firstVisits?.length ? day.firstVisits.map((visit) => `${visit.visitor} · ${formatFirstVisit(visit.firstVisitAt)}`).join('  ·  ') : 'No first-visit times recorded'}</Text></View><Text style={styles.value}>{day.uniqueVisitors} visitors · {day.pageViews} page visits</Text></View>) : <Text style={styles.empty}>No visitor history yet.</Text>}</>}
+      {payload && <><View style={styles.summary}><Metric label="Today's visitors" value={today.uniqueVisitors} /><Metric label="Today's page visits" value={today.pageViews} /><Metric label={`Visitors · ${days} days`} value={payload.totals?.uniqueVisitors || 0} /><Metric label={`Page visits · ${days} days`} value={payload.totals?.pageViews || 0} /></View><Text style={styles.heading}>Daily activity</Text>{payload.history?.length ? payload.history.map((day) => <View key={day.date} style={styles.row}><View><Text style={styles.date}>{day.date}</Text><Text style={styles.firstVisitLabel}>First visits</Text><Text style={styles.firstVisits}>{day.firstVisits?.length ? day.firstVisits.map((visit) => `${visit.visitor} · ${formatFirstVisit(visit.firstVisitAt)}`).join('  ·  ') : 'No first-visit times recorded'}</Text></View><Text style={styles.value}>{day.uniqueVisitors} visitors · {day.pageViews} page visits</Text></View>) : <Text style={styles.empty}>No visitor history yet.</Text>}</>}
     </View>
   </AdminShell>;
 }

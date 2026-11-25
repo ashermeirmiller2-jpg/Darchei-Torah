@@ -56,9 +56,9 @@ export default function RecordingsAdmin() {
   const load = async () => {
     const headers = { Authorization: `Bearer ${session.token}` };
     const [recordingsResponse, rabbisResponse, contentResponse] = await Promise.all([
-      fetch(adminApiUrl('/api/admin/recordings'), { headers }),
-      fetch(adminApiUrl('/api/admin/rabbis'), { headers }),
-      fetch(adminApiUrl('/api/admin/content'), { headers }),
+      adminFetch(session.token!, '/api/admin/recordings', { headers }),
+      adminFetch(session.token!, '/api/admin/rabbis', { headers }),
+      adminFetch(session.token!, '/api/admin/content', { headers }),
     ]);
     const recordings = await recordingsResponse.json() as { recordings?: Item[] };
     const rabbiPayload = await rabbisResponse.json() as { rabbis?: Option[] };
@@ -153,7 +153,7 @@ export default function RecordingsAdmin() {
   const update = (key: keyof Item, value: string | boolean | number | null) => setEditing((current) => current ? { ...current, [key]: value } : current);
 
   const reAnalyze = async (id: string) => {
-    const response = await fetch(adminApiUrl(`/api/admin/recordings/${id}/analyze-shiur-start`), {
+    const response = await adminFetch(session.token!, `/api/admin/recordings/${id}/analyze-shiur-start`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
     });
@@ -169,37 +169,6 @@ export default function RecordingsAdmin() {
 
   return (
     <AdminShell token={session.token} title="Recording Management">
-      <View style={styles.panel}>
-        <Text style={styles.panelTitle}>Recording library</Text>
-        <Text style={styles.muted}>Edit the details listeners see and hear for any shiur.</Text>
-        <Text style={styles.muted}>{missingTitleCount} recordings have no title. Titles are only taken from the saved title, a readable Drive filename, or the audio file's own title tag.</Text>
-        <Pressable disabled={recovering} onPress={() => void recoverTitles()}><Text style={styles.action}>{recovering ? 'Checking…' : 'Recover titles from audio tags'}</Text></Pressable>
-        <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#50686d" style={styles.input} value={query} />
-        <View style={styles.filters}>
-          <Filter label="Source" value={filters.source} options={[{id:'all',name:'All'},{id:'drive',name:'Drive'},{id:'imported',name:'Imported'}]} onChange={source=>setFilters(current=>({...current,source}))}/>
-          <Filter label="Rabbi" value={filters.rabbi} options={rabbis} onChange={(rabbi) => setFilters((current) => ({ ...current, rabbi }))} />
-          <Filter label="Category" value={filters.category} options={categories} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
-          <Filter label="Title" value={filters.title} options={[{ id: 'all', name: 'All' }, { id: 'missing', name: 'Needs title' }]} onChange={(value) => setFilters((current) => ({ ...current, title: value }))} />
-          <Filter label="Visibility" value={filters.visibility} options={[{ id: 'all', name: 'All' }, { id: 'visible', name: 'Visible' }, { id: 'hidden', name: 'Hidden' }]} onChange={(visibility) => setFilters((current) => ({ ...current, visibility }))} />
-          <Filter label="Featured" value={filters.featured} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(featured) => setFilters((current) => ({ ...current, featured }))} />
-          <Filter label="New" value={filters.new} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(value) => setFilters((current) => ({ ...current, new: value }))} />
-        </View>
-      </View>
-
-      {filtered.slice(0,limit).map((item) => (
-        <View key={item.id} style={styles.row}>
-          <View style={styles.copy}>
-            <Text style={styles.rowTitle}>{item.title.trim() || 'Needs title — click Edit to enter it'}</Text>
-            {!item.title.trim() && <Text style={styles.meta}>File: {item.name || item.id}{item.recordedDateLabel ? ` · ${item.recordedDateLabel}` : ''}</Text>}
-            <Text style={styles.meta}>{item.source==='torahanytime'?'TorahAnytime':item.source||'Drive'} · {item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
-            <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featuredMode==='pin'?'Pinned':item.featuredMode==='exclude'?'Excluded from Featured':'Automatic Featured'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
-          </View>
-          <Pressable onPress={() => setEditing({ ...item })}><Text style={styles.action}>Edit</Text></Pressable>
-        </View>
-      ))}
-
-      <Text style={styles.meta}>{filtered.length} matching recordings</Text>{limit<filtered.length&&<Pressable onPress={()=>setLimit(n=>n+24)}><Text style={styles.action}>Show more recordings</Text></Pressable>}
-
       {editing && (
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Edit metadata</Text>
@@ -239,6 +208,38 @@ export default function RecordingsAdmin() {
           <Pressable onPress={() => setEditing(null)}><Text style={styles.cancel}>Cancel</Text></Pressable>
         </View>
       )}
+      <View style={styles.panel}>
+        <Text style={styles.panelTitle}>Recording library</Text>
+        <Text style={styles.muted}>Edit the details listeners see and hear for any shiur.</Text>
+        <Text style={styles.muted}>{missingTitleCount} recordings have no title. Titles are only taken from the saved title, a readable Drive filename, or the audio file's own title tag.</Text>
+        <Pressable disabled={recovering} onPress={() => void recoverTitles()}><Text style={styles.action}>{recovering ? 'Checking…' : 'Recover titles from audio tags'}</Text></Pressable>
+        <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#50686d" style={styles.input} value={query} />
+        <View style={styles.filters}>
+          <Filter label="Source" value={filters.source} options={[{id:'all',name:'All'},{id:'drive',name:'Drive'},{id:'imported',name:'Imported'}]} onChange={source=>setFilters(current=>({...current,source}))}/>
+          <Filter label="Rabbi" value={filters.rabbi} options={rabbis} onChange={(rabbi) => setFilters((current) => ({ ...current, rabbi }))} />
+          <Filter label="Category" value={filters.category} options={categories} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
+          <Filter label="Title" value={filters.title} options={[{ id: 'all', name: 'All' }, { id: 'missing', name: 'Needs title' }]} onChange={(value) => setFilters((current) => ({ ...current, title: value }))} />
+          <Filter label="Visibility" value={filters.visibility} options={[{ id: 'all', name: 'All' }, { id: 'visible', name: 'Visible' }, { id: 'hidden', name: 'Hidden' }]} onChange={(visibility) => setFilters((current) => ({ ...current, visibility }))} />
+          <Filter label="Featured" value={filters.featured} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(featured) => setFilters((current) => ({ ...current, featured }))} />
+          <Filter label="New" value={filters.new} options={[{ id: 'all', name: 'All' }, { id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]} onChange={(value) => setFilters((current) => ({ ...current, new: value }))} />
+        </View>
+      </View>
+
+      {filtered.slice(0,limit).map((item) => (
+        <View key={item.id} style={styles.row}>
+          <View style={styles.copy}>
+            <Text style={styles.rowTitle}>{item.title.trim() || 'Needs title — click Edit to enter it'}</Text>
+            {!item.title.trim() && <Text style={styles.meta}>File: {item.name || item.id}{item.recordedDateLabel ? ` · ${item.recordedDateLabel}` : ''}</Text>}
+            <Text style={styles.meta}>{item.source==='torahanytime'?'TorahAnytime':item.source||'Drive'} · {item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
+            <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featuredMode==='pin'?'Pinned':item.featuredMode==='exclude'?'Excluded from Featured':'Automatic Featured'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
+          </View>
+          <Pressable onPress={() => setEditing({ ...item })}><Text style={styles.action}>Edit</Text></Pressable>
+        </View>
+      ))}
+
+      <Text style={styles.meta}>{filtered.length} matching recordings</Text>{limit<filtered.length&&<Pressable onPress={()=>setLimit(n=>n+24)}><Text style={styles.action}>Show more recordings</Text></Pressable>}
+
+
 
       {message && <Text style={styles.message}>{message}</Text>}
     </AdminShell>

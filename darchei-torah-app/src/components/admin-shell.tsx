@@ -1,6 +1,7 @@
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useWindowDimensions, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { invalidatePublicCache } from '@/lib/public-api-cache';
 import { apiUrl } from '@/lib/api';
 
 export const adminApiUrl = apiUrl;
@@ -10,20 +11,31 @@ export async function adminFetch(token: string, path: string, init: RequestInit 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    return await fetch(adminApiUrl(path), {
+    const response = await fetch(adminApiUrl(path), {
       ...init,
       headers: { Authorization: `Bearer ${token}`, ...init.headers },
       signal: controller.signal,
     });
+    if (response.status === 401 && token === activeAdminToken) updateSession(null);
+    if (response.ok && init.method && init.method !== 'GET') invalidatePublicCache();
+    return response;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-const navigation = [
-  ['Dashboard', '/admin'], ['Recordings', '/admin/recordings'], ['Rabbis', '/admin/rabbis'], ['Categories', '/admin/categories'],
-  ['Featured Content', '/admin/featured'], ['Carousel', '/admin/carousel'], ['Covers', '/admin/covers'], ['Analytics','/admin/analytics'], ['Hotline','/admin/hotline-contacts'],
-] as const;
+const sections = [
+  { name: 'Workspace', links: [['Overview', '/admin']] },
+  { name: 'Library', links: [['Recordings', '/admin/recordings'], ['Categories', '/admin/categories'], ['Rabbis', '/admin/rabbis'], ['Artwork', '/admin/covers']] },
+  { name: 'Homepage', links: [['Featured shiurim', '/admin/featured'], ['Carousel', '/admin/carousel']] },
+  { name: 'Operations', links: [['Analytics', '/admin/analytics'], ['Hotline greetings', '/admin/hotline-contacts']] },
+];
+const sessionListeners = new Set<(token:string|null)=>void>();
+function updateSession(token:string|null) {
+  activeAdminToken = token;
+  persistAdminToken(token);
+  sessionListeners.forEach(listener=>listener(token));
+}
 let activeAdminToken: string | null = null;
 const adminTokenStorageKey = 'shivti-admin-session';
 
@@ -48,35 +60,46 @@ export function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to sign in'); }
     finally { setLoading(false); }
   };
-  return <View style={styles.login}><Text style={styles.eyebrow}>SHIVTI   /   EDITORIAL DESK</Text><Text style={styles.title}>Admin sign in</Text><Text style={styles.muted}>Sign in to manage the Shivti library.</Text><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder="Username" placeholderTextColor="#50686d" style={styles.input} value={username} /><TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Password" placeholderTextColor="#50686d" secureTextEntry style={styles.input} value={password} /><Pressable disabled={loading} onPress={login} style={[styles.primary, loading && styles.disabled]}><Text style={styles.primaryText}>{loading ? 'Signing in...' : 'Sign in'}</Text></Pressable>{error && <Text style={styles.error}>{error}</Text>}</View>;
+  return <View style={styles.login}><Text style={styles.eyebrow}>SHIVTI   /   EDITORIAL DESK</Text><Text style={styles.title}>Admin sign in</Text><Text style={styles.muted}>Sign in to manage the Shivti library.</Text><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder="Username" placeholderTextColor="#50686d" style={styles.input} value={username} /><TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Password" placeholderTextColor="#50686d" secureTextEntry onSubmitEditing={()=>{if(!loading)void login()}} style={styles.input} value={password} /><Pressable disabled={loading} onPress={login} style={[styles.primary, loading && styles.disabled]}><Text style={styles.primaryText}>{loading ? 'Signing in...' : 'Sign in'}</Text></Pressable>{error && <Text style={styles.error}>{error}</Text>}</View>;
 }
 
 export function AdminShell({ token, title, children }: { token: string; title: string; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const logout = () => {
-    activeAdminToken = null;
-    persistAdminToken(null);
-    router.replace('/admin' as never);
-  };
-  return <SafeAreaView style={styles.safe}><Stack.Screen options={{ title, headerShown: false }} /><ScrollView contentContainerStyle={styles.container}><View style={styles.header}><Pressable onPress={() => router.push('/')} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable><View style={styles.headerCopy}><Text style={styles.eyebrow}>SHIVTI   /   EDITORIAL DESK</Text><Text style={styles.title}>{title}</Text></View><Pressable accessibilityLabel="Log out" onPress={logout} style={styles.logout}><Text style={styles.logoutText}>Log out</Text></Pressable></View><View style={styles.nav}>{navigation.map(([label, href]) => <Pressable key={label} disabled={!href} onPress={() => href && router.push(href as never)} style={[styles.navItem, href === pathname && styles.navActive, !href && styles.navDisabled]}><Text style={styles.navText}>{label}</Text></Pressable>)}</View>{children}</ScrollView></SafeAreaView>;
+  const wide = useWindowDimensions().width >= 840;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const navigation = <View style={{gap:14,padding:16}}>
+    {sections.map(group=><View key={group.name} style={{gap:3}}>
+      <Text style={styles.eyebrow}>{group.name.toUpperCase()}</Text>
+      {group.links.map(([label,href])=><Pressable key={href} accessibilityRole="link" accessibilityState={{selected:pathname===href}} onPress={()=>{setMenuOpen(false);router.replace(href as never)}} style={[{minHeight:42,justifyContent:'center',paddingHorizontal:12,borderRadius:9},pathname===href&&styles.navActive]}>
+        <Text style={styles.navText}>{label}</Text>
+      </Pressable>)}
+    </View>)}
+  </View>;
+  return <SafeAreaView style={styles.safe}>
+    <Stack.Screen options={{title,headerShown:false}}/>
+    <View style={{paddingHorizontal:20,paddingVertical:12,backgroundColor:'#153e42',flexDirection:'row',alignItems:'center',gap:12}}>
+      <Text style={{color:'#fff',fontSize:20,fontWeight:'700',flex:1}}>Shivti Admin</Text>
+      <Pressable onPress={()=>router.push('/')} style={{padding:10}}><Text style={{color:'#def0e9'}}>View website</Text></Pressable>
+      <Pressable onPress={()=>{updateSession(null);router.replace('/admin' as never)}} style={{padding:10}}><Text style={{color:'#fff'}}>Sign out</Text></Pressable>
+    </View>
+    {!wide&&<Pressable accessibilityState={{expanded:menuOpen}} onPress={()=>setMenuOpen(!menuOpen)} style={{padding:14,backgroundColor:'#deede7'}}><Text style={styles.navText}>{menuOpen?'Close navigation':'Admin menu'}  ·  {title}</Text></Pressable>}
+    <View style={{flex:1,flexDirection:wide?'row':'column'}}>
+      {(wide||menuOpen)&&<ScrollView style={wide?{width:210,flexGrow:0,backgroundColor:'#fff'}:{backgroundColor:'#fff'}}>{navigation}</ScrollView>}
+      {(wide||!menuOpen)&&<ScrollView key={pathname} keyboardShouldPersistTaps="handled" style={{flex:1}} contentContainerStyle={styles.container}><Text accessibilityRole="header" style={styles.title}>{title}</Text>{children}</ScrollView>}
+    </View>
+  </SafeAreaView>;
 }
 
 export function useAdminSession() {
-  const [token, setTokenState] = useState<string | null>(activeAdminToken);
-  useEffect(() => {
-    if (activeAdminToken || typeof window === 'undefined') return;
-    const storedToken = window.sessionStorage.getItem(adminTokenStorageKey);
-    if (storedToken) {
-      activeAdminToken = storedToken;
-      setTokenState(storedToken);
-    }
-  }, []);
-  const setToken = (nextToken: string) => {
-    activeAdminToken = nextToken;
-    persistAdminToken(nextToken);
-    setTokenState(nextToken);
-  };
+  const [token,setTokenState]=useState(activeAdminToken);
+  useEffect(()=>{
+    sessionListeners.add(setTokenState);
+    if (!activeAdminToken && typeof window!=='undefined') activeAdminToken=window.sessionStorage.getItem(adminTokenStorageKey);
+    setTokenState(activeAdminToken);
+    return ()=>{sessionListeners.delete(setTokenState)};
+  },[]);
+  const setToken=updateSession;
   return { token, setToken, headers: token ? { Authorization: `Bearer ${token}` } : undefined };
 }
 

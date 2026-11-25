@@ -14,12 +14,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { AdminShell, AdminLogin, adminFetch, useAdminSession } from '@/components/admin-shell';
 import { apiUrl } from '@/lib/api';
 
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
 // TODO: Replace the fallback artwork with the official Shivti logo asset when available.
 
-type Shiur = { id: string; name: string; mimeType: string; createdTime: string | null };
+type Shiur = { id: string; name: string; title?:string; rabbiName?:string; rabbiId?:string; mimeType: string; createdTime: string | null };
 type Cover = { coverUrl: string; fileName: string; mimeType: string; updatedAt: string };
 
 function DefaultCover({ style }: { style?: object }) {
@@ -27,8 +28,11 @@ function DefaultCover({ style }: { style?: object }) {
 }
 
 export default function CoverAdminScreen() {
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const router=useRouter();
+  const session = useAdminSession();
+  const sessionToken=session.token;
+  const [file,setFile]=useState<File|null>(null);
+  const [limit,setLimit]=useState(24);
   const [shiurim, setShiurim] = useState<Shiur[]>([]);
   const [covers, setCovers] = useState<Record<string, Cover>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -40,17 +44,12 @@ export default function CoverAdminScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-
   const loadData = async () => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
       const [recordingsResponse, coversResponse] = await Promise.all([
-        fetch(apiUrl('/api/recordings')),
+        adminFetch(sessionToken!, '/api/admin/recordings'),
         fetch(apiUrl('/api/covers'), { headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined }),
       ]);
       const recordings = (await recordingsResponse.json()) as { recordings?: Shiur[]; error?: string };
@@ -70,7 +69,7 @@ export default function CoverAdminScreen() {
 
   const filteredShiurim = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return shiurim.filter((shiur) => !normalized || shiur.name.toLowerCase().includes(normalized));
+    return shiurim.filter(shiur=>!shiur.rabbiId && !shiur.rabbiName).filter((shiur) => !normalized || [shiur.title,shiur.name,shiur.rabbiName].join(' ').toLowerCase().includes(normalized));
   }, [query, shiurim]);
   const selectedShiur = shiurim.find((shiur) => shiur.id === selectedId) ?? null;
   const selectedCover = selectedId ? covers[selectedId] : null;
@@ -84,6 +83,7 @@ export default function CoverAdminScreen() {
     });
     if (result.canceled || !result.assets[0]?.uri) return;
     const asset = result.assets[0];
+    setFile(asset.file || null);
     setPreviewUri(asset.uri);
     setPreviewData(asset.uri);
     setPreviewMimeType(asset.mimeType ?? 'image/jpeg');
@@ -97,10 +97,10 @@ export default function CoverAdminScreen() {
     setMessage(null);
     setErrorMessage(null);
     try {
-      const response = await fetch(apiUrl(`/api/covers/${encodeURIComponent(selectedId)}`), {
+      const response = await adminFetch(sessionToken!, `/api/covers/${encodeURIComponent(selectedId)}`, {
         method: 'POST',
         headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
-        body: (() => { const form = new FormData(); form.append('image', { uri: previewData, name: previewUri?.split('/').pop() ?? 'cover.jpg', type: previewMimeType } as unknown as Blob); return form; })(),
+        body: (() => { const form = new FormData(); form.append('image', file || { uri: previewData, name: previewUri?.split('/').pop() ?? 'cover.jpg', type: previewMimeType } as unknown as Blob); return form; })(),
       });
       const payload = (await response.json()) as { cover?: Cover; error?: string };
       if (!response.ok || !payload.cover) throw new Error(payload.error ?? 'Unable to save cover');
@@ -121,7 +121,7 @@ export default function CoverAdminScreen() {
     setMessage(null);
     setErrorMessage(null);
     try {
-      const response = await fetch(apiUrl(`/api/covers/${encodeURIComponent(coverId)}`), { method: 'DELETE', headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined });
+      const response = await adminFetch(sessionToken!, `/api/covers/${encodeURIComponent(coverId)}`, { method: 'DELETE', headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined });
       const payload = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? 'Unable to remove cover');
       setCovers((current) => { const next = { ...current }; delete next[coverId]; return next; });
@@ -135,39 +135,24 @@ export default function CoverAdminScreen() {
     }
   };
 
-  const login = async () => {
-    setIsLoggingIn(true);
-    setErrorMessage(null);
-    try {
-      const response = await fetch(apiUrl('/api/admin/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
-      });
-      const payload = (await response.json()) as { sessionToken?: string; error?: string };
-      if (!response.ok || !payload.sessionToken) throw new Error(payload.error ?? 'Unable to sign in');
-      setSessionToken(payload.sessionToken);
-      setPassword('');
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in');
-    } finally {
-      setIsLoggingIn(false);
-    }
+  if (!sessionToken) return <AdminLogin onLogin={session.setToken}/>;
+  const confirmRemoval=(id:string)=>{
+    if(typeof window!=='undefined' && typeof window.confirm==='function') {
+      if(window.confirm('Remove this recording cover?'))void removeCover(id);
+    } else Alert.alert('Remove this recording cover?',undefined,[{text:'Cancel'},{text:'Remove',onPress:()=>void removeCover(id)}]);
   };
-
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <Stack.Screen options={{ title: 'Shiur Covers', headerShown: false }} />
-      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: 36 + insets.bottom }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <Pressable accessibilityLabel="Back" onPress={() => router.back()} style={styles.backButton}><Text style={styles.backText}>‹</Text></Pressable>
-          <View style={styles.headerCopy}><Text style={styles.eyebrow}>SHIVTI / ADMIN</Text><Text style={styles.title}>Shiur Cover Manager</Text><Text style={styles.subtitle}>Choose the cover shown for each Shiur.</Text></View>
-        </View>
-        {!sessionToken ? <View style={styles.loginPanel}><Text style={styles.stateTitle}>Admin sign in</Text><Text style={styles.stateText}>Use your server-configured admin credentials to manage Shiur artwork.</Text><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder="Username" placeholderTextColor="#50686d" style={styles.input} value={username} /><TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Password" placeholderTextColor="#50686d" secureTextEntry style={styles.input} value={password} /><Pressable disabled={isLoggingIn} onPress={login} style={({ pressed }) => [styles.primaryButton, isLoggingIn && styles.disabled, pressed && styles.pressed]}><Text style={styles.primaryText}>{isLoggingIn ? 'Signing in...' : 'Sign in'}</Text></Pressable>{errorMessage && <Text style={styles.error}>{errorMessage}</Text>}</View> : isLoading ? <View style={styles.state}><ActivityIndicator color="#086963" size="large" /><Text style={styles.stateText}>Loading Shiurim...</Text></View> : errorMessage && !selectedShiur ? <View style={styles.state}><Text style={styles.stateTitle}>Could not load Shiurim</Text><Text style={styles.stateText}>{errorMessage}</Text><Pressable onPress={loadData} style={styles.primaryButton}><Text style={styles.primaryText}>Try again</Text></Pressable></View> : !selectedShiur ? (
+  return <AdminShell token={sessionToken} title="Artwork"><View style={{gap:10,marginTop:16}}>
+    <Text style={styles.subtitle}>Manage shared portraits in Rabbis and category images in Categories. Individual covers apply to recordings without an assigned Rabbi.</Text>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:10}}>
+      <Pressable onPress={()=>router.push('/admin/rabbis')} style={styles.secondaryButton}><Text style={styles.secondaryText}>Rabbi portraits</Text></Pressable>
+      <Pressable onPress={()=>router.push('/admin/categories')} style={styles.secondaryButton}><Text style={styles.secondaryText}>Category covers</Text></Pressable>
+    </View>
+    {isLoading ? <View style={styles.state}><ActivityIndicator color="#086963" size="large" /><Text style={styles.stateText}>Loading Shiurim...</Text></View> : errorMessage && !selectedShiur ? <View style={styles.state}><Text style={styles.stateTitle}>Could not load Shiurim</Text><Text style={styles.stateText}>{errorMessage}</Text><Pressable onPress={loadData} style={styles.primaryButton}><Text style={styles.primaryText}>Try again</Text></Pressable></View> : !selectedShiur ? (
           <>
-            <TextInput accessibilityLabel="Search Shiurim" onChangeText={setQuery} placeholder="Search Shiurim" placeholderTextColor="#50686d" style={styles.search} value={query} />
-            <Text style={styles.listLabel}>{filteredShiurim.length} Shiurim</Text>
-            <View style={styles.list}>{filteredShiurim.map((shiur) => <View key={shiur.id} style={styles.listItem}>{covers[shiur.id] ? <Image contentFit="cover" source={{ uri: apiUrl(covers[shiur.id].coverUrl) }} style={styles.listArtwork} /> : <DefaultCover style={styles.listArtwork} />}<View style={styles.listCopy}><Text style={styles.listTitle} numberOfLines={2}>{shiur.name}</Text><Text style={styles.listMeta}>{covers[shiur.id] ? 'Custom cover' : 'Default cover'}</Text></View><View style={styles.rowActions}><Pressable onPress={() => { setSelectedId(shiur.id); setPreviewUri(null); setPreviewData(null); setMessage(null); setErrorMessage(null); }} style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}><Text style={styles.rowButtonText}>Choose</Text></Pressable>{covers[shiur.id] && <Pressable onPress={() => Alert.alert('Remove cover?', 'This Shiur will use the default Shivti cover.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => removeCover(shiur.id) }])} style={({ pressed }) => [styles.rowButton, styles.removeRowButton, pressed && styles.pressed]}><Text style={styles.removeRowText}>Remove</Text></Pressable>}</View></View>)}</View>
+            <TextInput accessibilityLabel="Search Shiurim" onChangeText={value=>{setQuery(value);setLimit(24)}} placeholder="Search Shiurim" placeholderTextColor="#50686d" style={styles.search} value={query} />
+            <Text style={styles.listLabel}>{filteredShiurim.length} recordings with individual artwork</Text>
+            <View style={styles.list}>{filteredShiurim.slice(0,limit).map((shiur) => <View key={shiur.id} style={styles.listItem}>{covers[shiur.id] ? <Image contentFit="cover" source={{ uri: apiUrl(covers[shiur.id].coverUrl) }} style={styles.listArtwork} /> : <DefaultCover style={styles.listArtwork} />}<View style={styles.listCopy}><Text style={styles.listTitle} numberOfLines={2}>{shiur.title || shiur.name}</Text><Text style={styles.listMeta}>{covers[shiur.id] ? 'Custom cover' : 'Default cover'}</Text></View><View style={styles.rowActions}><Pressable onPress={() => { setSelectedId(shiur.id); setPreviewUri(null); setPreviewData(null); setMessage(null); setErrorMessage(null); }} style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}><Text style={styles.rowButtonText}>Choose</Text></Pressable>{covers[shiur.id] && <Pressable onPress={()=>confirmRemoval(shiur.id)} style={({ pressed }) => [styles.rowButton, styles.removeRowButton, pressed && styles.pressed]}><Text style={styles.removeRowText}>Remove</Text></Pressable>}</View></View>)}</View>
+            {limit<filteredShiurim.length&&<Pressable onPress={()=>setLimit(limit+24)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Show more recordings</Text></Pressable>}
           </>
         ) : (
           <>
@@ -177,15 +162,13 @@ export default function CoverAdminScreen() {
             {previewUri ? <Image contentFit="cover" source={{ uri: previewUri }} style={styles.preview} /> : selectedCover?.coverUrl ? <Image contentFit="cover" source={{ uri: apiUrl(selectedCover.coverUrl) }} style={styles.preview} /> : <DefaultCover style={styles.preview} />}
             <Pressable onPress={chooseCover} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}><Text style={styles.primaryText}>Choose Cover</Text></Pressable>
             {previewData && <Text style={styles.previewLabel}>New image ready to save</Text>}
-            <View style={styles.actions}>{<Pressable disabled={!previewData || isSaving} onPress={saveCover} style={({ pressed }) => [styles.saveButton, (!previewData || isSaving) && styles.disabled, pressed && styles.pressed]}><Text style={styles.saveText}>{isSaving ? 'Saving...' : 'Save Cover'}</Text></Pressable>}<Pressable disabled={!selectedCover || isSaving} onPress={() => Alert.alert('Remove cover?', 'This Shiur will use the default Shivti cover.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: removeCover }])} style={({ pressed }) => [styles.secondaryButton, (!selectedCover || isSaving) && styles.disabled, pressed && styles.pressed]}><Text style={styles.secondaryText}>Remove Cover</Text></Pressable></View>
+            <View style={styles.actions}>{<Pressable disabled={!previewData || isSaving} onPress={saveCover} style={({ pressed }) => [styles.saveButton, (!previewData || isSaving) && styles.disabled, pressed && styles.pressed]}><Text style={styles.saveText}>{isSaving ? 'Saving...' : 'Save Cover'}</Text></Pressable>}<Pressable disabled={!selectedCover || isSaving} onPress={()=>confirmRemoval(selectedShiur.id)} style={({ pressed }) => [styles.secondaryButton, (!selectedCover || isSaving) && styles.disabled, pressed && styles.pressed]}><Text style={styles.secondaryText}>Remove Cover</Text></Pressable></View>
             {message && <Text style={styles.success}>{message}</Text>}
             {errorMessage && <Text style={styles.error}>{errorMessage}</Text>}
             <Text style={styles.authNote}>Signed admin sessions protect cover changes. Sessions expire automatically.</Text>
           </>
         )}
-      </ScrollView>
-    </SafeAreaView>
-  );
+      </View></AdminShell>;
 }
 
 const styles = StyleSheet.create({

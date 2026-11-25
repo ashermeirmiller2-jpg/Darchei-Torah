@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { AdminLogin, AdminShell, adminApiUrl, useAdminSession } from '@/components/admin-shell';
+import { AdminLogin, AdminShell, adminFetch, adminApiUrl, useAdminSession } from '@/components/admin-shell';
 
 type CarouselItem = { id: string; title: string; altText?: string; subtitle?: string; kind?: string; recordingId?: string | null; coverUrl?: string | null; link?: string | null; countdownAt?: string | null; enabled?: boolean; sortOrder?: number };
 
@@ -15,24 +15,32 @@ export default function CarouselAdmin() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
 
+  const [working,setWorking]=useState(false);
+  const run=async(operation:()=>Promise<void>)=>{
+    if(working)return;
+    setWorking(true);
+    try{await operation()}catch(error){setMessage(error instanceof Error?error.message:'Unable to update carousel')}finally{setWorking(false)}
+  };
   const load = async () => {
-    const response = await fetch(adminApiUrl('/api/admin/carousel'), { headers: { Authorization: `Bearer ${session.token}` } });
+    const response = await adminFetch(session.token!, '/api/admin/carousel', { headers: { Authorization: `Bearer ${session.token}` } });
     const payload = await response.json() as { carousel?: CarouselItem[] };
+    if (!response.ok) throw Error('Unable to load carousel items.');
     setItems(payload.carousel || []);
   };
-  useEffect(() => { if (session.token) void load(); }, [session.token]);
+  useEffect(() => { if (session.token) void run(load); }, [session.token]);
   const sorted = useMemo(() => [...items].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [items]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
 
   const save = async () => {
     if (!draft.title.trim()) { setMessage('A title is required'); return; }
     const payload = { title: draft.title.trim(), altText: draft.altText.trim(), subtitle: draft.subtitle.trim(), recordingId: draft.recordingId.trim() || null, coverUrl: draft.coverUrl.trim() || null, link: draft.link.trim() || null, countdownAt: draft.countdownAt.trim() || null, kind: draft.countdownAt.trim() ? 'upcoming' : (draft.recordingId.trim() ? 'recording' : 'custom') };
-    const response = await fetch(adminApiUrl(editingId ? `/api/admin/carousel/${editingId}` : '/api/admin/carousel'), {
+    const response = await adminFetch(session.token!, editingId ? `/api/admin/carousel/${editingId}` : '/api/admin/carousel', {
       method: editingId ? 'PATCH' : 'POST', headers,
       body: JSON.stringify(payload),
     });
     if (!response.ok) { setMessage('Unable to save carousel item'); return; }
     const saved = await response.json() as { item?: CarouselItem };
+    if (saved.item) setEditingId(saved.item.id);
     if (image && saved.item?.id) {
       const form = new FormData();
       if (Platform.OS === 'web') {
@@ -41,7 +49,7 @@ export default function CarouselAdmin() {
       } else {
         form.append('image', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
       }
-      const imageResponse = await fetch(adminApiUrl(`/api/admin/carousel/${saved.item.id}/image`), { method: 'POST', headers: { Authorization: ['Bearer', session.token].join(' ') }, body: form });
+      const imageResponse = await adminFetch(session.token!, `/api/admin/carousel/${saved.item.id}/image`, { method: 'POST', headers: { Authorization: ['Bearer', session.token].join(' ') }, body: form });
       if (!imageResponse.ok) {
         const uploadError = await imageResponse.json().catch(() => ({})) as { error?: string };
         setMessage(`Carousel item saved, but the image upload failed: ${uploadError.error || imageResponse.status}`);
@@ -49,7 +57,7 @@ export default function CarouselAdmin() {
       }
     }
     setMessage(`Carousel item ${editingId ? 'updated' : 'added'}`);
-    setDraft({ title: '', altText: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); setImage(null); setEditingId(null); void load();
+    setDraft({ title: '', altText: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); setImage(null); setEditingId(null); await load();
   };
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [2, 1], quality: 0.85 });
@@ -58,28 +66,29 @@ export default function CarouselAdmin() {
     setImage({ uri: asset.uri, type: asset.mimeType || 'image/jpeg', name: asset.fileName || 'carousel-image.jpg' });
   };
   const update = async (item: CarouselItem, patch: Partial<CarouselItem>) => {
-    const response = await fetch(adminApiUrl(`/api/admin/carousel/${item.id}`), { method: 'PATCH', headers, body: JSON.stringify(patch) });
+    const response = await adminFetch(session.token!, `/api/admin/carousel/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify(patch) });
     setMessage(response.ok ? 'Carousel item saved' : 'Unable to save carousel item');
-    if (response.ok) void load();
+    if (response.ok) await load();
   };
   const remove = async (item: CarouselItem) => {
-    const response = await fetch(adminApiUrl(`/api/admin/carousel/${item.id}`), { method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` } });
+    const response = await adminFetch(session.token!, `/api/admin/carousel/${item.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` } });
     setMessage(response.ok ? 'Carousel item removed' : 'Unable to remove carousel item');
-    if (response.ok) void load();
+    if (response.ok) await load();
   };
   const move = async (index: number, direction: -1 | 1) => {
     const item = sorted[index]; const other = sorted[index + direction];
     if (!item || !other) return;
-    await Promise.all([
-      update(item, { sortOrder: other.sortOrder ?? index + direction }),
-      update(other, { sortOrder: item.sortOrder ?? index }),
-    ]);
+    const response=await adminFetch(session.token!, '/api/admin/carousel-order', {
+      method:'POST',headers,body:JSON.stringify({id:item.id,neighbor:other.id,direction})
+    });
+    await load();
+    setMessage(response.ok?'Carousel order saved.':'The order changed. Try moving this item again.');
   };
 
   return <AdminShell token={session.token} title="Content Carousel">
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{editingId ? 'Edit carousel item' : 'Add carousel item'}</Text>
-      <Text style={styles.muted}>Curated items appear on the home page carousel in the order below. If no items are added, recently added recordings are shown automatically — this is not a fake live event, just a fallback.</Text>
+      <Text style={styles.muted}>Visible items with artwork appear on the homepage in the order below.</Text>
       <TextInput placeholder="Title" placeholderTextColor="#59636E" style={styles.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} />
       <TextInput placeholder="Alt text (optional)" placeholderTextColor="#59636E" style={styles.input} value={draft.altText} onChangeText={(altText) => setDraft({ ...draft, altText })} />
       <TextInput placeholder="Subtitle (e.g. Rabbi name)" placeholderTextColor="#59636E" style={styles.input} value={draft.subtitle} onChangeText={(subtitle) => setDraft({ ...draft, subtitle })} />
@@ -88,7 +97,7 @@ export default function CarouselAdmin() {
       <TextInput placeholder="Link (optional, e.g. /recordings/xyz)" placeholderTextColor="#59636E" style={styles.input} value={draft.link} onChangeText={(link) => setDraft({ ...draft, link })} />
       <TextInput placeholder="Countdown date/time ISO (optional, upcoming events)" placeholderTextColor="#59636E" style={styles.input} value={draft.countdownAt} onChangeText={(countdownAt) => setDraft({ ...draft, countdownAt })} />
       <Pressable onPress={() => void pickImage()} style={styles.secondary}><Text style={styles.action}>{image ? `Selected: ${image.name}` : 'Choose carousel image'}</Text></Pressable>
-      <Pressable onPress={() => void save()} style={styles.button}><Text style={styles.buttonText}>{editingId ? 'Save item' : 'Add item'}</Text></Pressable>
+      <Pressable onPress={() => void run(save)} style={styles.button}><Text style={styles.buttonText}>{editingId ? 'Save item' : 'Add item'}</Text></Pressable>
       {editingId && <Pressable onPress={() => { setEditingId(null); setImage(null); setDraft({ title: '', altText: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' }); }}><Text style={styles.action}>Cancel edit</Text></Pressable>}
     </View>
     <View style={styles.panel}>
@@ -98,12 +107,12 @@ export default function CarouselAdmin() {
           <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
           <Text style={styles.meta}>{item.kind || 'custom'}{item.subtitle ? ` · ${item.subtitle}` : ''}{item.coverUrl ? ' · custom image' : ' · recording/fallback image'}{item.enabled === false ? ' · hidden' : ''}</Text>
         </View>
-        <Pressable disabled={!index} onPress={() => void move(index, -1)}><Text style={[styles.action, !index && styles.disabled]}>Up</Text></Pressable>
-        <Pressable disabled={index === sorted.length - 1} onPress={() => void move(index, 1)}><Text style={[styles.action, index === sorted.length - 1 && styles.disabled]}>Down</Text></Pressable>
+        <Pressable disabled={!index} onPress={() => void run(()=>move(index, -1))}><Text style={[styles.action, !index && styles.disabled]}>Up</Text></Pressable>
+        <Pressable disabled={index === sorted.length - 1} onPress={() => void run(()=>move(index, 1))}><Text style={[styles.action, index === sorted.length - 1 && styles.disabled]}>Down</Text></Pressable>
         <Pressable onPress={() => { setEditingId(item.id); setImage(null); setDraft({ title: item.title, altText: item.altText || '', subtitle: item.subtitle || '', recordingId: item.recordingId || '', coverUrl: item.coverUrl || '', link: item.link || '', countdownAt: item.countdownAt || '' }); }}><Text style={styles.action}>Edit</Text></Pressable>
-        <Pressable onPress={() => void update(item, { enabled: item.enabled === false })}><Text style={styles.action}>{item.enabled === false ? 'Show' : 'Hide'}</Text></Pressable>
-        <Pressable onPress={() => void remove(item)}><Text style={styles.remove}>Remove</Text></Pressable>
-      </View>) : <Text style={styles.empty}>No carousel items yet — the home page will show recently added recordings.</Text>}
+        <Pressable onPress={() => void run(()=>update(item, { enabled: item.enabled === false }))}><Text style={styles.action}>{item.enabled === false ? 'Show' : 'Hide'}</Text></Pressable>
+        <Pressable onPress={() => void run(()=>remove(item))}><Text style={styles.remove}>Remove</Text></Pressable>
+      </View>) : <Text style={styles.empty}>Add an item with artwork to start the homepage carousel.</Text>}
     </View>
     {message ? <Text style={styles.message}>{message}</Text> : null}
   </AdminShell>;

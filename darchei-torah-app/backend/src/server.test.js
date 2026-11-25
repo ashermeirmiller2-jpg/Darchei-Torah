@@ -469,6 +469,18 @@ async function request(pathname, options) {
   const excluded=(await request(featuredPath,{headers})).body;
   assert.ok(!excluded.live.some(r=>r.id===imported.id));
   assert.equal(excluded.library.find(r=>r.id===imported.id).featuredMode,'exclude');
+  for (const route of ['analytics?days=90','rabbis','categories','drive/folders','recordings','content','featured','carousel']) {
+    assert.equal((await request('/api/admin/'+route)).response.status,401,route);
+    assert.equal((await request('/api/admin/'+route,{headers})).response.status,200,route);
+  }
+  const carouselPost=(url,body)=>request('/api/admin/'+url,{method:'POST',headers:{...headers,...jsonHeaders},body:JSON.stringify(body)});
+  const first=(await carouselPost('carousel',{title:'First'})).body.item;
+  const second=(await carouselPost('carousel',{title:'Second'})).body.item;
+  const move={id:second.id,neighbor:first.id,direction:-1};
+  assert.equal((await carouselPost('carousel-order',move)).response.status,200);
+  assert.equal((await carouselPost('carousel-order',move)).response.status,409);
+  const order=(await request('/api/admin/carousel',{headers})).body.carousel.map(item=>item.id);
+  assert.ok(order.indexOf(second.id)<order.indexOf(first.id));
   console.log('Server endpoint and TorahAnytime fallback tests passed');
 })()
   .catch((error) => {

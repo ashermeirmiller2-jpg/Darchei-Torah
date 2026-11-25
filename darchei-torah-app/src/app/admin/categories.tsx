@@ -8,7 +8,6 @@ import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from
 
 type Category = { id: string; name: string; description: string; enabled: boolean; sortOrder: number; imageUrl?: string | null; parentId?: string | null; folderIds?: string[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type Recording = { id: string; title: string; rabbiName?:string; folderPath?:{name:string}[]; categoryId: string | null };
-type Rabbi = { id: string; name: string };
 type DriveFolder = { id: string; name: string; parentId: string | null };
 const empty = { name: '', description: '', enabled: true, sortOrder: '0', parentId: '', calendarDate: '', calendarTime: '', timeZone: '' };
 
@@ -16,7 +15,6 @@ export default function CategoriesAdmin() {
   const session = useAdminSession();
   const [categories, setCategories] = useState<Category[]>([]);
   const [recordings, setRecordings] = useState<Recording[]>([]);
-  const [rabbis, setRabbis] = useState<Rabbi[]>([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -41,20 +39,18 @@ export default function CategoriesAdmin() {
   const auth = { Authorization: `Bearer ${session.token}` };
   const headers = { ...auth, 'Content-Type': 'application/json' };
   const load = async () => {
-    const [categoryResponse, recordingResponse, rabbisResponse, driveResponse, contentResponse] = await Promise.all([
-      fetch(adminApiUrl('/api/admin/categories'), { headers: auth }),
-      fetch(adminApiUrl('/api/admin/recordings'), { headers: auth }),
-      fetch(adminApiUrl('/api/admin/rabbis'), { headers: auth }),
-      fetch(adminApiUrl('/api/admin/drive/folders'), { headers: auth }),
-      fetch(adminApiUrl('/api/admin/content'), { headers: auth }),
+    const [categoryResponse, recordingResponse, driveResponse, contentResponse] = await Promise.all([
+      adminFetch(session.token!, '/api/admin/categories', { headers: auth }),
+      adminFetch(session.token!, '/api/admin/recordings', { headers: auth }),
+      adminFetch(session.token!, '/api/admin/drive/folders', { headers: auth }),
+      adminFetch(session.token!, '/api/admin/content', { headers: auth }),
     ]);
+    if (![categoryResponse,recordingResponse,driveResponse,contentResponse].every(response=>response.ok)) throw Error('Unable to load the library.');
     const categoryPayload = await categoryResponse.json() as { categories?: Category[]; defaultTimeZone?: string };
     const recordingPayload = await recordingResponse.json() as { recordings?: Recording[] };
-    const rabbisPayload = await rabbisResponse.json() as { rabbis?: Rabbi[] };
     setCategories(categoryPayload.categories || []);
     setDefaultTimeZone(categoryPayload.defaultTimeZone || 'America/New_York');
     setRecordings(recordingPayload.recordings || []);
-    setRabbis(rabbisPayload.rabbis || []);
     const drivePayload = await driveResponse.json() as { folder?: DriveFolder; folders?: DriveFolder[] };
     setDriveFolder(drivePayload.folder || null);
     setDriveFolders(drivePayload.folders || []);
@@ -120,7 +116,7 @@ export default function CategoriesAdmin() {
     setForm({ name: category.name, description: category.description, enabled: category.enabled, sortOrder: String(category.sortOrder), parentId: category.parentId || '', calendarDate: category.calendarDate || '', calendarTime: category.calendarTime || '', timeZone: category.timeZone || defaultTimeZone });
   };
   const remove = async (id: string) => {
-    const response = await fetch(adminApiUrl(`/api/admin/categories/${id}`), { method: 'DELETE', headers });
+    const response = await adminFetch(session.token!, `/api/admin/categories/${id}`, { method: 'DELETE', headers });
     setMessage(response.ok ? 'Category deleted' : 'Unable to delete category');
     if (response.ok) void load();
   };
@@ -136,7 +132,7 @@ export default function CategoriesAdmin() {
   const toggleFolder = async (category: Category, folderId: string) => {
     const current = new Set(category.folderIds || []);
     if (current.has(folderId)) current.delete(folderId); else current.add(folderId);
-    const response = await fetch(adminApiUrl(`/api/admin/categories/${category.id}`), {
+    const response = await adminFetch(session.token!, `/api/admin/categories/${category.id}`, {
       method: 'PATCH', headers, body: JSON.stringify({ folderIds: [...current] }),
     });
     setMessage(response.ok ? 'Rabbi folder assignment saved' : 'Unable to assign Rabbi folder');
@@ -144,7 +140,7 @@ export default function CategoriesAdmin() {
   };
   const openDriveFolder = async (folder: DriveFolder) => {
     try {
-      const response = await fetch(adminApiUrl(`/api/admin/drive/folders?parentId=${encodeURIComponent(folder.id)}`), { headers: auth });
+      const response = await adminFetch(session.token!, `/api/admin/drive/folders?parentId=${encodeURIComponent(folder.id)}`, { headers: auth });
       const payload = await response.json() as { folder?: DriveFolder; folders?: DriveFolder[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'Unable to browse Drive folder');
       setDriveFolder(payload.folder || folder);
@@ -158,7 +154,7 @@ export default function CategoriesAdmin() {
     const target = drivePath[index];
     if (!target) return;
     try {
-      const response = await fetch(adminApiUrl(`/api/admin/drive/folders?parentId=${encodeURIComponent(target.id)}`), { headers: auth });
+      const response = await adminFetch(session.token!, `/api/admin/drive/folders?parentId=${encodeURIComponent(target.id)}`, { headers: auth });
       const payload = await response.json() as { folder?: DriveFolder; folders?: DriveFolder[]; error?: string };
       if (!response.ok) throw new Error(payload.error || 'Unable to browse Drive folder');
       setDriveFolder(payload.folder || target);
@@ -211,7 +207,7 @@ export default function CategoriesAdmin() {
   return <AdminShell token={session.token} title="Organize the library">
     <View style={styles.panel}><Text style={styles.panelTitle}>Category studio</Text><Text style={styles.muted}>File individual shiurim, assign a whole folder, or edit the category tree.</Text><View style={styles.parentChoices}>{['Shiurim','Folders','Categories','Weekly Parsha'].map(tab)}</View></View>
     {message&&<Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
-    {!ready&&<Text style={styles.muted}>Loading library…</Text>}
+    {!ready&&(message?<Pressable onPress={()=>void load().catch(()=>setMessage('Unable to load. Please try again.'))}><Text style={styles.action}>Retry loading library</Text></Pressable>:<Text style={styles.muted}>Loading library…</Text>)}
     {section==='Weekly Parsha'&&<View style={styles.panel}>
       <Text style={styles.panelTitle}>Weekly Parsha source</Text>
       <Text style={styles.muted}>Only recordings assigned to this category and its nested descendants are eligible for Explore This Week’s Parsha.</Text>
