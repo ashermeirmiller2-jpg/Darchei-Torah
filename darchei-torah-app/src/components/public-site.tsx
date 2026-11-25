@@ -144,7 +144,7 @@ export function PublicHeader({ query, setQuery }: { query: string; setQuery: (va
         </Pressable>
       </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.navScroll} contentContainerStyle={styles.nav}>
+      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.navScroll} contentContainerStyle={styles.nav}>
         {navItems.map((item) => {
           const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
           return (
@@ -323,18 +323,18 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
         </Pressable>
       </View>
       <Text style={styles.sessionFilterLabel}>Topics</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionTags}>
+      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.sessionTags}>
         {categoryOptions.map(([id, name]) => <Pressable key={id} onPress={() => setSelectedCategories((values) => toggle(values, id))} style={[styles.sessionTag, selectedCategories.includes(id) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedCategories.includes(id) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
       </ScrollView>
       <Text style={styles.sessionFilterLabel}>Rabbis</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sessionTags}>
+      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.sessionTags}>
         {rabbiOptions.map((name) => <Pressable key={name} onPress={() => setSelectedRabbis((values) => toggle(values, name))} style={[styles.sessionTag, selectedRabbis.includes(name) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedRabbis.includes(name) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
       </ScrollView>
       {results.length > 0 && (
         <>
           <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
           <Text style={styles.sessionResult}>Shiurim about {formatMinutesLabel(minutes)} each</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeFrameResults}>
+          <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.timeFrameResults}>
             {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
           </ScrollView>
         </>
@@ -379,7 +379,7 @@ function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRa
     {prominent && <Text style={styles.featuredEyebrow}>SELECTED FOR YOUR LISTENING</Text>}
     <SectionTitle title={title} link={link} inverse={prominent} />
     {subtitle && <View style={styles.shelfSubtitleRow}><Text style={styles.shelfSubtitle}>{subtitle}</Text>{groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}</View>}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.shelf, groupByRabbi && styles.parshaShelf]}>
+    <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={[styles.shelf, groupByRabbi && styles.parshaShelf]}>
       {groupByRabbi ? groups.map((group) => group.recordings.length > 1
         ? <ParshaRabbiStack key={group.key} recordings={group.recordings} />
         : <RecordingCard key={group.key} recording={group.recordings[0]} />)
@@ -522,7 +522,7 @@ export function CategoryShelf({ categories }: { categories: Category[] }) {
   if (!topLevelCategories.length) return null;
   return <View testID="home-category-shelf" style={styles.section}>
     <SectionTitle title="Categories" link="/categories" />
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
+    <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>
       {topLevelCategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
         <Pressable onPressIn={()=>void fetchPublicJson('/api/categories/'+encodeURIComponent(category.id)+'?navigation=1').catch(()=>{})} style={styles.rabbiCard}>
           {category.imageUrl
@@ -645,7 +645,7 @@ export function PublicHome() {
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       <HolidayShelves shelves={payload?.holidayShelves} />
-      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
+      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <DeferredSection><TimeFrameBuilder recordings={recordings} /></DeferredSection>
       <DeferredSection><CategoryShelf categories={homeCategories} /></DeferredSection>
       {continueListening.length > 0 && <DeferredSection><Shelf title="Continue Where You Left Off" recordings={continueListening} /></DeferredSection>}

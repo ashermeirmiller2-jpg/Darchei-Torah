@@ -58,6 +58,8 @@ export function MiniPlayer() {
     seekBy,
     resumeFromSavedPosition,
   } = useListener();
+  const [dismissed,setDismissed]=useState<string|null>(null);
+  useEffect(()=>{if(status.playing)setDismissed(null)},[status.playing,activeRecording?.id]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
@@ -84,7 +86,7 @@ export function MiniPlayer() {
     player.volume = next;
   };
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
-  if (!activeRecording) return null;
+  if (!activeRecording || dismissed===activeRecording.id) return null;
 
   const isDesktop = hydrated && Platform.OS === 'web' && width >= 980;
   const shiurSkipSeconds = getShiurSkipSeconds(activeRecording);
@@ -114,6 +116,7 @@ export function MiniPlayer() {
             </View>
           </Pressable>
           <View style={styles.rightControls}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close player and pause audio" onPress={()=>{player.pause();setExpanded(false);setDismissed(activeRecording.id)}} style={styles.closeButton}><Text style={styles.closeText}>×</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? 'Pause' : 'Play'} onPress={() => (status.playing ? player.pause() : player.play())} style={styles.play}>
               <PublicIcon name={status.playing ? 'pause' : 'play'} color="#fff" size={22} filled={!status.playing} />
             </Pressable>
