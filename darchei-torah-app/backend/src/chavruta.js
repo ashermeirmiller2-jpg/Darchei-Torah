@@ -10,8 +10,6 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     CHAVRUTA_PARTNER_PIN: partnerPin, SIGNALWIRE_SPACE: space, SIGNALWIRE_PROJECT_ID: project,
     SIGNALWIRE_API_TOKEN: token, SIGNALWIRE_SIGNING_KEY: key } = env;
   const number = s => /^\+[1-9]\d{7,14}$/.test(s || '');
-  const slots = (env.CHAVRUTA_TIMES || '').split(',').map(s => s.trim());
-  const time = /^(?:[1-9]|1[0-2]):[0-5]\d (?:AM|PM)$/i;
   const invalid = [];
   const pin = value => /^\d{6,12}$/.test(value || '');
   if (!path.isAbsolute(file || '')) invalid.push('CHAVRUTA_STATE_FILE');
@@ -24,7 +22,6 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   if (!/^[a-f0-9-]{36}$/i.test(project || '')) invalid.push('SIGNALWIRE_PROJECT_ID');
   if (!token?.trim()) invalid.push('SIGNALWIRE_API_TOKEN');
   if (!key?.trim()) invalid.push('SIGNALWIRE_SIGNING_KEY');
-  if (slots.length !== 3 || !slots.every(s => time.test(s))) invalid.push('CHAVRUTA_TIMES');
   if (invalid.length) {
     console.error('Chavruta disabled. Check settings: ' + invalid.join(', '));
     return;
@@ -44,7 +41,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     '" method="POST" ' + (digits ? 'numDigits="' + digits + '"' : 'finishOnKey="#"') + '>' + say(prompt) + '</Gather>';
   const callUrl = 'https://'+space+'/api/laml/2010-04-01/Accounts/'+project+'/Calls';
   const headers = {Authorization:'Basic '+Buffer.from(project+':'+token).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'};
-  const choices = slots.map((s,i) => 'Press '+(i+1)+' for '+s+'.').join(' ') + ' Press 4 to suggest another time, or 9 if you cannot learn today.';
+  const timePrompt = 'Enter a time, then press pound. For eight thirty two, press eight three two, then pound. If you cannot learn today, press nine, then pound.';
   const menu = gather('owner', 'Press 1 to request a time. Press 2 to hear the answer. Press 3 to cancel.', 1);
   const sessions = new Map();
   const failures = new Map();
@@ -75,7 +72,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     }
     const session = { role, from:b.From, expires:now()+300000 };
     sessions.set(b.CallSid,session);
-    return role === 'owner' ? menu : active() ? (session.id=state.id,gather('response',choices,1)) : say('No pending request.');
+    return role === 'owner' ? menu : active() ? (session.id=state.id,gather('response',timePrompt)) : say('No pending request.');
   });
   function session(b, role) {
     const s = sessions.get(b.CallSid);
@@ -100,7 +97,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const action = () => 'response?id='+state.id+'&attempt='+state.attempt;
   route('answer', (b,q) => {
     if (!matching(q)) return say('This request is no longer active.');
-    return gather(action(),'Hi, this is Aharon Bakhshi. What time works for you? '+choices,1);
+    return gather(action(),'Hi, this is Aharon Bakhshi. What time works for you? '+timePrompt);
   });
   route('voicemail', (_b,q) => matching(q) && state.machine
     ? say('Hi, this is Aharon Bakhshi calling to find a time to learn. Please call '+from.slice(1).split('').join(' ')+' and enter your PIN.') : '');
@@ -118,31 +115,14 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   });
   route('response',(b,q) => {
     if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
-    if (b.Digits === '4') return customPrompt(q);
-    const answer = /^[123]$/.test(b.Digits) ? 'Your partner selected '+slots[Number(b.Digits)-1]+'.' :
-      b.Digits === '9' ? 'Your partner cannot learn today.' : null;
-    if (!answer) return say('No selection saved.');
+    const digits = String(b.Digits || '');
+    const match = /^(1[0-2]|[1-9])([0-5][0-9])$/.exec(digits);
+    if (!match && digits !== '9') {
+      return gather(matching(q) ? action() : 'response', 'Please enter a valid time. '+timePrompt);
+    }
+    const answer = match ? 'Your partner suggested '+match[1]+':'+match[2]+'.' : 'Your partner cannot learn today.';
     save({...state,status:'complete',answer,due:null});
-    return say('Your response was saved.');
-  });
-  function nextRoute(name,q) { return matching(q) ? name+'?id='+q.id+'&attempt='+q.attempt : name; }
-  function customPrompt(q) {
-    return gather(nextRoute('custom',q),'Enter a time, then press pound. For eight thirty two, enter eight three two, then pound.');
-  }
-  route('custom',(b,q) => {
-    if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
-    const match = /^(1[0-2]|[1-9])([0-5][0-9])$/.exec(String(b.Digits || ''));
-    if (!match) return say('That time did not match the format.')+customPrompt(q);
-    return gather(nextRoute('period',q)+(matching(q) ? '&' : '?')+'time='+match[0],
-      'Press 1 for A M or 2 for P M.',1);
-  });
-  route('period',(b,q) => {
-    if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
-    const match = /^(1[0-2]|[1-9])([0-5][0-9])$/.exec(String(q.time || ''));
-    if (!match || !['1','2'].includes(b.Digits)) return customPrompt(q);
-    const time = match[1]+':'+match[2]+(b.Digits === '1' ? ' AM' : ' PM');
-    save({...state,status:'complete',answer:'Your partner suggested '+time+'.',due:null});
-    return say('Your suggested time is '+time+'.');
+    return say(answer.replace('Your partner suggested ', 'You suggested ').replace('Your partner cannot', 'You cannot')+' Your response was saved.');
   });
   route('status',(b,q) => {
     if (!matching(q) || state.due !== null) return null;
