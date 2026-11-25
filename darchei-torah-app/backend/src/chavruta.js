@@ -42,7 +42,9 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const say = s => '<Say voice="Polly.Joey" language="en-US">' + esc(s) + '</Say>';
   const gather = (route, prompt, digits) => '<Gather action="' + esc(prefix + route) +
     '" method="POST" ' + (digits ? 'numDigits="' + digits + '"' : 'finishOnKey="#"') + '>' + say(prompt) + '</Gather>';
-  const choices = slots.map((s,i) => 'Press '+(i+1)+' for '+s+'.').join(' ') + ' Press 9 if you cannot learn today.';
+  const callUrl = 'https://'+space+'/api/laml/2010-04-01/Accounts/'+project+'/Calls';
+  const headers = {Authorization:'Basic '+Buffer.from(project+':'+token).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'};
+  const choices = slots.map((s,i) => 'Press '+(i+1)+' for '+s+'.').join(' ') + ' Press 4 to suggest another time, or 9 if you cannot learn today.';
   const menu = gather('owner', 'Press 1 to request a time. Press 2 to hear the answer. Press 3 to cancel.', 1);
   const sessions = new Map();
   const failures = new Map();
@@ -98,16 +100,49 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const action = () => 'response?id='+state.id+'&attempt='+state.attempt;
   route('answer', (b,q) => {
     if (!matching(q)) return say('This request is no longer active.');
-    if (String(b.AnsweredBy || '').startsWith('machine')) { save({...state,machine:true}); return say('This is Aharon calling to arrange learning. Please call '+from.split('').join(' ')+' and enter your PIN.'); }
-    return gather(action(),'Aharon would like to learn. '+choices,1);
+    return gather(action(),'Hi, this is Aharon Bakhshi. What time works for you? '+choices,1);
+  });
+  route('voicemail', (_b,q) => matching(q) && state.machine
+    ? say('Hi, this is Aharon Bakhshi calling to find a time to learn. Please call '+from.slice(1).split('').join(' ')+' and enter your PIN.') : '');
+  route('amd', (b,q) => {
+    if (!matching(q) || state.due !== null || state.machine ||
+        !String(b.AnsweredBy || '').startsWith('machine_end_') ||
+        !/^[a-zA-Z0-9-]{16,64}$/.test(b.CallSid || '')) return null;
+    save({...state,machine:true});
+    send(callUrl+'/'+b.CallSid,{
+      method:'POST',headers,signal:AbortSignal.timeout(12000),
+      body:new URLSearchParams({Url:prefix+'voicemail?id='+q.id+'&attempt='+q.attempt,Method:'POST'})
+    }).then(result => { if (!result.ok) console.error('Chavruta voicemail redirect rejected'); })
+      .catch(() => console.error('Chavruta voicemail redirect failed'));
+    return null;
   });
   route('response',(b,q) => {
     if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
+    if (b.Digits === '4') return customPrompt(q);
     const answer = /^[123]$/.test(b.Digits) ? 'Your partner selected '+slots[Number(b.Digits)-1]+'.' :
       b.Digits === '9' ? 'Your partner cannot learn today.' : null;
     if (!answer) return say('No selection saved.');
     save({...state,status:'complete',answer,due:null});
     return say('Your response was saved.');
+  });
+  function nextRoute(name,q) { return matching(q) ? name+'?id='+q.id+'&attempt='+q.attempt : name; }
+  function customPrompt(q) {
+    return gather(nextRoute('custom',q),'Enter a time, then press pound. For eight thirty two, enter eight three two, then pound.');
+  }
+  route('custom',(b,q) => {
+    if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
+    const match = /^(1[0-2]|[1-9])([0-5][0-9])$/.exec(String(b.Digits || ''));
+    if (!match) return say('That time did not match the format.')+customPrompt(q);
+    return gather(nextRoute('period',q)+(matching(q) ? '&' : '?')+'time='+match[0],
+      'Press 1 for A M or 2 for P M.',1);
+  });
+  route('period',(b,q) => {
+    if (!matching(q) && !(active() && session(b,'partner')?.id === state.id)) return say('This request is no longer active.');
+    const match = /^(1[0-2]|[1-9])([0-5][0-9])$/.exec(String(q.time || ''));
+    if (!match || !['1','2'].includes(b.Digits)) return customPrompt(q);
+    const time = match[1]+':'+match[2]+(b.Digits === '1' ? ' AM' : ' PM');
+    save({...state,status:'complete',answer:'Your partner suggested '+time+'.',due:null});
+    return say('Your suggested time is '+time+'.');
   });
   route('status',(b,q) => {
     if (!matching(q) || state.due !== null) return null;
@@ -131,11 +166,11 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
       save(claim);
       const q = '?id='+claim.id+'&attempt='+claim.attempt;
       try {
-        const result = await send('https://'+space+'/api/laml/2010-04-01/Accounts/'+project+'/Calls', {
+        const result = await send(callUrl, {
           method:'POST',signal:AbortSignal.timeout(12000),
-          headers:{Authorization:'Basic '+Buffer.from(project+':'+token).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},
+          headers,
           body:new URLSearchParams({From:from,To:partner,Url:prefix+'answer'+q,StatusCallback:prefix+'status'+q,
-            StatusCallbackEvent:'completed',MachineDetection:'DetectMessageEnd',MachineDetectionTimeout:'45',MachineDetectionSilenceTimeout:'2500',
+            StatusCallbackEvent:'completed',AsyncAmd:'true',AsyncAmdStatusCallback:prefix+'amd'+q,MachineDetection:'DetectMessageEnd',MachineDetectionTimeout:'45',MachineDetectionSilenceTimeout:'2500',
             MachineDetectionSpeechEndThreshold:'800',Timeout:'45'})
         });
         if (!result.ok) throw Error('Provider rejected call');
