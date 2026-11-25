@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID, timingSafeEqual } = require('node:crypto');
+const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const waits = [120000, 300000, 300000];
 function mountChavruta(app, verify, env = process.env, now = Date.now, send = fetch) {
   if (env.CHAVRUTA_ENABLED !== 'true') return;
@@ -27,6 +27,24 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
     return;
   }
   const prefix = base + '/api/chavruta/';
+  let introAudio;
+  try {
+    introAudio = Buffer.from(fs.readFileSync(path.join(__dirname, 'chavruta-intro.mp3.b64'), 'utf8'), 'base64');
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('Chavruta intro could not be loaded');
+  }
+  const introToken = createHmac('sha256', key).update('chavruta-intro-v1').digest('hex');
+  if (introAudio?.length) {
+    app.get('/api/chavruta/intro.mp3', (req, res) => {
+      const presented = Buffer.from(String(req.query?.token || ''));
+      const expected = Buffer.from(introToken);
+      if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) {
+        return res.sendStatus(404);
+      }
+      res.type('audio/mpeg').set('Cache-Control', 'private, max-age=300').send(introAudio);
+    });
+  }
+
   let state;
   try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   function save(next) {
@@ -37,8 +55,8 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   }
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const say = s => '<Say voice="Polly.Joey" language="en-US">' + esc(s) + '</Say>';
-  const gather = (route, prompt, digits) => '<Gather action="' + esc(prefix + route) +
-    '" method="POST" ' + (digits ? 'numDigits="' + digits + '"' : 'finishOnKey="#"') + '>' + say(prompt) + '</Gather>';
+  const gather = (route, prompt, digits, audio = '') => '<Gather action="' + esc(prefix + route) +
+    '" method="POST" ' + (digits ? 'numDigits="' + digits + '"' : 'finishOnKey="#"') + '>' + audio + say(prompt) + '</Gather>';
   const callUrl = 'https://'+space+'/api/laml/2010-04-01/Accounts/'+project+'/Calls';
   const headers = {Authorization:'Basic '+Buffer.from(project+':'+token).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'};
   const timePrompt = 'Enter a time, then press pound. For eight thirty two, press eight three two, then pound. If you cannot learn today, press nine, then pound.';
@@ -97,7 +115,9 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const action = () => 'response?id='+state.id+'&attempt='+state.attempt;
   route('answer', (b,q) => {
     if (!matching(q)) return say('This request is no longer active.');
-    return gather(action(),'Hey Moey! This is Aharon Bakhshi. What time works for you? '+timePrompt);
+    if (!introAudio?.length) return gather(action(),'Hey Moey! This is Aharon Bakhshi. What time works for you? '+timePrompt);
+    const play = '<Play>'+esc(prefix+'intro.mp3?token='+introToken)+'</Play>';
+    return gather(action(),timePrompt,undefined,play);
   });
   route('voicemail', (_b,q) => matching(q) && state.machine
     ? say('Hey Moey! This is Aharon Bakhshi calling to find a time to learn. Please call '+from.slice(1).split('').join(' ')+' and enter your PIN.') : '');
