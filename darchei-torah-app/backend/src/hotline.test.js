@@ -49,6 +49,10 @@ function run() {
   assert.equal(isHotlineEnabled({ ...enabledEnv, SIGNALWIRE_VOICE_WEBHOOK_URL: 'http://example.com/api/hotline/voice' }), false);
   const originalIntro = 'https://example.com/original.mp3';
   const alternateIntro = 'https://example.com/alternate.mp3';
+  const thirdIntro = 'https://example.com/third.mp3';
+  const rotation = new Set(Array.from({ length: 100 }, (_, index) => introAudioUrlForCall(originalIntro, alternateIntro, `rotation-${index}`, [thirdIntro])));
+  assert.deepEqual(rotation, new Set([originalIntro, alternateIntro, thirdIntro]));
+  assert.equal(introAudioUrlForCall(originalIntro, alternateIntro, 'same-call', [thirdIntro]), introAudioUrlForCall(originalIntro, alternateIntro, 'same-call', [thirdIntro]));
   const originalAssignment = introAudioUrlForCall(originalIntro, alternateIntro, 'CA123');
   const alternateAssignment = introAudioUrlForCall(originalIntro, alternateIntro, 'CA-A');
   assert.equal(originalAssignment, originalIntro);

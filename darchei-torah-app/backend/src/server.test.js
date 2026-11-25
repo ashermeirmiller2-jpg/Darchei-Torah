@@ -10,7 +10,7 @@ const path = require('node:path');
 const { google } = require('googleapis');
 const { initializeRecordingCalendar } = require('./recording-date');
 const { initializeHomeCalendar } = require('./home-calendar');
-const { audioTokenFor, decodeToken, encodeToken } = require('./hotline');
+const { audioTokenFor, decodeToken, encodeToken, introAudioUrlForCall } = require('./hotline');
 
 const originalGoogleAuth = google.auth.GoogleAuth;
 const originalDrive = google.drive;
@@ -199,8 +199,14 @@ async function request(pathname, options) {
   });
   assert.equal(hotlineResponse.status, 200);
   const voiceBody = await hotlineResponse.text();
+  const thirdIntroUrl = 'https://darchei-torah.onrender.com/shivti-intro-third.mp3';
+  const expectedIntro = (callSid, alternate = process.env.HOTLINE_INTRO_AUDIO_URL_ALT) => introAudioUrlForCall(process.env.HOTLINE_INTRO_AUDIO_URL, alternate, callSid, [thirdIntroUrl]);
+  const thirdResponse = await fetch(`${serverUrl(appServer)}/shivti-intro-third.mp3`);
+  assert.equal(thirdResponse.status, 200);
+  assert.match(thirdResponse.headers.get('content-type'), /^audio\/mpeg/);
+  assert.ok((await thirdResponse.arrayBuffer()).byteLength > 0);
   const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
-  assert.equal(introToken.url, 'https://example.com/shivti-intro.mp3');
+  assert.equal(introToken.url, expectedIntro('CA123'));
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
   assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah!'));
   async function voiceIntroFor(callSid) {
@@ -221,12 +227,12 @@ async function request(pathname, options) {
     return { body, token };
   }
   const alternateIntro = await voiceIntroFor('CA-A');
-  assert.equal(alternateIntro.token.url, 'https://example.com/shivti-intro-alt.mp3');
+  assert.equal(alternateIntro.token.url, expectedIntro('CA-A'));
   const retryIntro = await voiceIntroFor('CA-A');
   assert.equal(retryIntro.token.url, alternateIntro.token.url, 'Webhook retries keep the same intro assignment');
   process.env.HOTLINE_INTRO_AUDIO_URL_ALT = 'http://example.com/invalid-alt.mp3';
   const fallbackIntro = await voiceIntroFor('CA-A');
-  assert.equal(fallbackIntro.token.url, 'https://example.com/shivti-intro.mp3');
+  assert.equal(fallbackIntro.token.url, expectedIntro('CA-A'));
   process.env.HOTLINE_INTRO_AUDIO_URL_ALT = 'https://example.com/shivti-intro-alt.mp3';
   async function phoneStep(xml, digit, signatureOverride) {
     const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
@@ -264,7 +270,7 @@ async function request(pathname, options) {
   const seek = await phoneStep(menu.xml, '3');
   const seekUrl = new URL(seek.xml.match(/<Play>([^<]+)<\/Play>/)[1]);
   const seekResponse = await fetch(`${serverUrl(appServer)}${seekUrl.pathname}`);
-  assert.match(seekResponse.headers.get('content-type'), /audio\/wav/);
+  assert.match(seekResponse.headers.get('content-type'), /audio\/(?:mpeg|wav)/);
   await seekResponse.arrayBuffer();
   const statusUrl = 'https://darchei-torah.onrender.com/api/hotline/status';
   const completion = { ...hotlineParams, CallStatus: 'completed', Timestamp: new Date(Date.now() - 59_000).toUTCString(), CallDuration: '60' };
@@ -282,7 +288,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 26);
+  assert.equal((await health.json()).version, 27);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -313,15 +319,14 @@ async function request(pathname, options) {
   const offsetToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 1);
   const offsetAudioResponse = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${encodeURIComponent(offsetToken)}`);
   assert.equal(offsetAudioResponse.status, 200);
-  assert.match(offsetAudioResponse.headers.get('content-type') || '', /^audio\/wav/);
+  assert.match(offsetAudioResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   const offsetAudio = Buffer.from(await offsetAudioResponse.arrayBuffer());
   assert.ok(offsetAudio.length > 0);
-  assert.equal(offsetAudio.length, Number(offsetAudioResponse.headers.get('content-length')));
   const originalAudio = await fs.readFile(path.join(__dirname, '../public/shivti-intro.mp3'));
   assert.ok(originalAudio.length > 0);
-  assert.equal(offsetAudio.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(offsetAudio.readUInt32LE(40), offsetAudio.length - 44);
-  assert.equal(offsetAudio.readUInt32LE(24), 8000);
+  const resumedFile = path.join(temporaryDirectory, 'resumed.mp3');
+  await fs.writeFile(resumedFile, offsetAudio);
+  assert.ok(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', resumedFile], { encoding: 'utf8' })) > 0, 'Resumed audio remains decodable');
 
   const concurrentToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 2);
   const concurrentAudio = await Promise.all(Array.from({ length: 3 }, async () => {
@@ -330,12 +335,12 @@ async function request(pathname, options) {
     assert.ok((await response.arrayBuffer()).byteLength > 10000);
     return response.headers.get('content-type');
   }));
-  assert.ok(concurrentAudio.every((type) => /audio\/wav/.test(type)), 'Concurrent seeks return phone-ready WAV audio');
+  assert.ok(concurrentAudio.every((type) => /audio\/(?:mpeg|wav)/.test(type)), 'Concurrent seeks return phone-ready audio');
 
   const beyondEndToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 999999);
   const beyondEnd = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${beyondEndToken}`);
   assert.equal(beyondEnd.status, 200);
-  assert.match(beyondEnd.headers.get('content-type'), /audio\/wav/);
+  assert.match(beyondEnd.headers.get('content-type'), /audio\/(?:mpeg|wav)/);
   await beyondEnd.arrayBuffer();
 
   const aacToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY);
@@ -350,17 +355,16 @@ async function request(pathname, options) {
   assert.ok(Math.abs(mp3Duration(mp3Path) - 70) < 1, 'AAC must be converted to its full length');
   const aacSeekToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY, 30);
   const aacSeek = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${aacSeekToken}`);
-  assert.match(aacSeek.headers.get('content-type'), /^audio\/wav/);
+  assert.match(aacSeek.headers.get('content-type'), /^audio\/mpeg/);
   const seekMp3 = Buffer.from(await aacSeek.arrayBuffer());
-  assert.equal(seekMp3.length, Number(aacSeek.headers.get('content-length')));
-  assert.equal(seekMp3.toString('ascii', 0, 4), 'RIFF');
+  assert.ok(seekMp3.length > 1000);
   await fs.writeFile(mp3Path, seekMp3);
   assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1, 'Seek should play the complete remaining AAC audio');
-  for (const [rate, expectedDuration] of [[1.5, 40 / 1.5], [0.75, 45]]) {
-    const speedToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY, 30, `speed-${rate}`, rate);
+  for (const [rate, expectedDuration] of [[1.5, 40 / 1.5], [0.75, 40 / 0.75], [1, 65]]) {
+    const speedToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY, rate === 1 ? 5 : 30, `speed-${rate}`, rate);
     const response = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${speedToken}`);
     assert.equal(response.status, 200);
-    assert.match(response.headers.get('content-type'), /^audio\/wav/);
+    assert.match(response.headers.get('content-type'), /^audio\/mpeg/);
     await fs.writeFile(mp3Path, Buffer.from(await response.arrayBuffer()));
     assert.ok(Math.abs(mp3Duration(mp3Path) - expectedDuration) < 1, `${rate} speed must change actual audio duration`);
   }
@@ -375,16 +379,16 @@ async function request(pathname, options) {
     slowSeek = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowSeekToken}`, {
       signal: AbortSignal.timeout(3500),
     });
-    assert.match(slowSeek.headers.get('content-type'), /^audio\/wav/,
+    assert.match(slowSeek.headers.get('content-type'), /^audio\/mpeg/,
       'A skip must send playable audio while the full source is still downloading');
   } finally {
     releaseAudio();
   }
   await slowPlay.arrayBuffer();
   const segment = Buffer.from(await slowSeek.arrayBuffer());
-  assert.equal(segment.length, Number(slowSeek.headers.get('content-length')));
+  assert.ok(segment.length > 1000);
   await fs.writeFile(mp3Path, segment);
-  assert.ok(Math.abs(mp3Duration(mp3Path) - 12) < 0.5);
+  assert.ok(Math.abs(mp3Duration(mp3Path) - 40) < 1);
   const continuationToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY, 42);
   const continuation = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${continuationToken}`);
   await fs.writeFile(mp3Path, Buffer.from(await continuation.arrayBuffer()));

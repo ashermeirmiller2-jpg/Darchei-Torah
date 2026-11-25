@@ -214,9 +214,15 @@ function validIntroAudioUrl(value) {
   }
 }
 
-function introAudioUrlForCall(originalUrl, alternateUrl, callSid) {
+function introAudioUrlForCall(originalUrl, alternateUrl, callSid, additionalUrls = []) {
   const original = validIntroAudioUrl(originalUrl);
   const alternate = validIntroAudioUrl(alternateUrl);
+  const extras = additionalUrls.map(validIntroAudioUrl).filter(Boolean);
+  if (extras.length) {
+    const choices = [...new Set([original, alternate, ...extras].filter(Boolean))];
+    const digest = crypto.createHash('sha256').update(String(callSid || '')).digest();
+    return choices[digest.readUInt32BE(0) % choices.length];
+  }
   if (!alternate || !original) return original;
   const digest = crypto.createHash('sha256').update(String(callSid || '')).digest();
   return digest[0] < 128 ? original : alternate;
