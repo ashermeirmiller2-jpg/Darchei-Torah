@@ -1330,6 +1330,13 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
 });
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {
   const started = performance.now();
+  if (chavruta && req.body?.Digits === '*') {
+    const token = String(req.query?.state || '');
+    const state = token.length < 4096 ? decodeToken(token, hotlineSecret(), Date.now()) : null;
+    if (state?.v === 2 && state.mode === 'main' && state.callId === String(req.body?.CallSid || '')) {
+      return hotlineResponse(res, chavruta.pinPrompt());
+    }
+  }
   hotlineResponse(res, await hotlineMenus.respond({
     digit: req.body?.Digits,
     speech: String(req.body?.SpeechResult || '').slice(0, 160),
@@ -2078,6 +2085,7 @@ app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) re
 app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!isValidImage(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove replaced Shivti recording cover'); const ext = extension(file.mimetype); await writeStoredFile(`covers/${req.params.id}.${ext}`, file.buffer, 'Update Shivti recording cover'); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); } catch (error) { console.error('cover save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Shiur cover' }); } });
 app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove Shivti recording cover'); } res.json({ cover: null, fallback: true }); } catch (error) { console.error('cover removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Shiur cover' }); } });
 app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
+const chavruta = require('./chavruta').mountChavruta(app, verifySignalWireSignature);
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
 function startDurationHydrationWorker() {
   const refresh = () => {
@@ -2091,6 +2099,7 @@ if (require.main === module) {
   app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
     startDurationHydrationWorker();
+    chavruta?.start();
     if (isHotlineEnabled()) {
       getHotlineCatalog().catch(() => {});
       hotlineMonitor.load().catch(() => {});
