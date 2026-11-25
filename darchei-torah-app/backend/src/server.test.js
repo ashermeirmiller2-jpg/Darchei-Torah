@@ -455,6 +455,20 @@ async function request(pathname, options) {
   assert.equal(resolved.streamUrl,imported.streamUrl);
   assert.equal(resolved.categoryPath.at(-1).name,'Mixed library');
   assert.ok((await request('/api/admin/recordings',{headers})).body.recordings.some(r=>r.id===filed.id));
+  const featuredPath='/api/admin/featured';
+  assert.equal((await request(featuredPath)).response.status,401);
+  const changeFeatured=(featuredMode)=>request('/api/admin/recordings/'+imported.id,{method:'PATCH',headers:{...jsonHeaders,...headers},body:JSON.stringify({featuredMode})});
+  assert.equal((await changeFeatured('invalid')).response.status,400);
+  assert.equal((await changeFeatured('pin')).response.status,200);
+  const adminLineup=(await request(featuredPath,{headers})).body;
+  const publicLineup=(await request('/api/home?summary=1')).body.featuredShiurim;
+  assert.equal(publicLineup[0].id,imported.id);
+  assert.deepEqual(adminLineup.live.map(r=>r.id),publicLineup.map(r=>r.id));
+  assert.equal(adminLineup.live[0].featuredMode,'pin');
+  assert.equal((await changeFeatured('exclude')).response.status,200);
+  const excluded=(await request(featuredPath,{headers})).body;
+  assert.ok(!excluded.live.some(r=>r.id===imported.id));
+  assert.equal(excluded.library.find(r=>r.id===imported.id).featuredMode,'exclude');
   console.log('Server endpoint and TorahAnytime fallback tests passed');
 })()
   .catch((error) => {

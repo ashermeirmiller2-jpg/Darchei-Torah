@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { invalidatePublicCache } from '@/lib/public-api-cache';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AdminLogin, AdminShell, adminApiUrl, adminFetch, useAdminSession } from '@/components/admin-shell';
 
 type Item = {
   id: string;
   title: string;
+  source?:string;
+  featuredMode?:'auto'|'pin'|'exclude';
   name?: string;
   recordedDateLabel?: string | null;
   description?: string;
@@ -38,12 +41,13 @@ function formatShiurStart(value: number | null | undefined) {
 
 export default function RecordingsAdmin() {
   const router = useRouter();
+  const {edit}=useLocalSearchParams<{edit?:string}>();
   const session = useAdminSession();
   const [items, setItems] = useState<Item[]>([]);
   const [rabbis, setRabbis] = useState<Option[]>([]);
   const [categories, setCategories] = useState<Option[]>([]);
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState({ rabbi: '', category: '', visibility: 'all', featured: 'all', new: 'all', title: 'all' });
+  const [filters, setFilters] = useState({ rabbi: '', category: '', visibility: 'all', featured: 'all', new: 'all', title: 'all', source: 'all' });
   const [editing, setEditing] = useState<Item | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,22 +63,31 @@ export default function RecordingsAdmin() {
     const recordings = await recordingsResponse.json() as { recordings?: Item[] };
     const rabbiPayload = await rabbisResponse.json() as { rabbis?: Option[] };
     const content = await contentResponse.json() as { content?: { rabbis?: Option[]; categories?: Option[] } };
+    if (!recordingsResponse.ok) throw Error('Unable to load recordings.');
     setItems(recordings.recordings || []);
     setRabbis(rabbiPayload.rabbis || []);
     setCategories(content.content?.categories || []);
   };
 
-  useEffect(() => { if (session.token) void load(); }, [session.token]);
+  useEffect(() => { if (session.token) void load().catch(e=>setMessage(e.message)); }, [session.token]);
+
+  useEffect(()=>{
+    if(!edit||!items.length)return;
+    const item=items.find(r=>r.id===edit);
+    if(item){setQuery(item.title);setEditing({...item});}
+    router.setParams({edit:undefined});
+  },[edit,items,router]);
 
   const [limit,setLimit]=useState(24);
   const filtered = useMemo(() => items.filter((item) => {
     const text = query.trim().toLowerCase();
     return (!text || item.title.toLowerCase().includes(text))
+      && (filters.source==='all'||(filters.source==='imported')===Boolean(item.source && item.source!=='drive'))
       && (!filters.rabbi || item.rabbiId === filters.rabbi)
       && (!filters.category || item.categoryId === filters.category)
       && (filters.title === 'all' || !item.title.trim())
       && (filters.visibility === 'all' || (filters.visibility === 'visible') === (item.visible !== false))
-      && (filters.featured === 'all' || (filters.featured === 'yes') === Boolean(item.featured))
+      && (filters.featured === 'all' || (filters.featured === 'yes') === (item.featuredMode==='pin'))
       && (filters.new === 'all' || (filters.new === 'yes') === Boolean(item.new));
   }), [items, query, filters]);
 
@@ -94,7 +107,7 @@ export default function RecordingsAdmin() {
       rabbiId: item.rabbiId || null,
       categoryId: item.categoryId || null,
       visible: item.visible !== false,
-      featured: Boolean(item.featured),
+      featuredMode: item.featuredMode || 'auto',
       trending: Boolean(item.trending),
       new: Boolean(item.new),
       sortOrder: Number(item.sortOrder || 0),
@@ -108,6 +121,7 @@ export default function RecordingsAdmin() {
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error || 'Unable to save recording');
       setMessage('Recording saved');
+      invalidatePublicCache();
       setEditing(null);
       void load();
     } catch (error) {
@@ -162,6 +176,7 @@ export default function RecordingsAdmin() {
         <Pressable disabled={recovering} onPress={() => void recoverTitles()}><Text style={styles.action}>{recovering ? 'Checking…' : 'Recover titles from audio tags'}</Text></Pressable>
         <TextInput onChangeText={setQuery} placeholder="Search by title" placeholderTextColor="#50686d" style={styles.input} value={query} />
         <View style={styles.filters}>
+          <Filter label="Source" value={filters.source} options={[{id:'all',name:'All'},{id:'drive',name:'Drive'},{id:'imported',name:'Imported'}]} onChange={source=>setFilters(current=>({...current,source}))}/>
           <Filter label="Rabbi" value={filters.rabbi} options={rabbis} onChange={(rabbi) => setFilters((current) => ({ ...current, rabbi }))} />
           <Filter label="Category" value={filters.category} options={categories} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
           <Filter label="Title" value={filters.title} options={[{ id: 'all', name: 'All' }, { id: 'missing', name: 'Needs title' }]} onChange={(value) => setFilters((current) => ({ ...current, title: value }))} />
@@ -176,8 +191,8 @@ export default function RecordingsAdmin() {
           <View style={styles.copy}>
             <Text style={styles.rowTitle}>{item.title.trim() || 'Needs title — click Edit to enter it'}</Text>
             {!item.title.trim() && <Text style={styles.meta}>File: {item.name || item.id}{item.recordedDateLabel ? ` · ${item.recordedDateLabel}` : ''}</Text>}
-            <Text style={styles.meta}>{item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
-            <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featured ? 'Featured' : 'Standard'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
+            <Text style={styles.meta}>{item.source==='torahanytime'?'TorahAnytime':item.source||'Drive'} · {item.rabbiName || 'Unassigned Rabbi'} · {item.durationSeconds ? `${Math.round(item.durationSeconds / 60)} min` : 'Duration unavailable'} · {item.coverUrl ? 'Cover set' : 'Fallback cover'}</Text>
+            <Text style={styles.meta}>{item.visible === false ? 'Hidden' : 'Visible'} · {item.featuredMode==='pin'?'Pinned':item.featuredMode==='exclude'?'Excluded from Featured':'Automatic Featured'} · {item.trending ? 'Trending' : 'Not trending'}</Text>
           </View>
           <Pressable onPress={() => setEditing({ ...item })}><Text style={styles.action}>Edit</Text></Pressable>
         </View>
@@ -210,12 +225,12 @@ export default function RecordingsAdmin() {
               <Pressable onPress={() => { const next = { ...editing, shiurStartSource: 'manual' as const, shiurSkipEnabled: true }; setEditing(next); void saveEditing(next); }} style={styles.primary}><Text style={styles.primaryText}>Accept</Text></Pressable>
               <Pressable onPress={() => { update('shiurStartSource', 'manual'); update('shiurSkipEnabled', true); }} style={styles.secondary}><Text style={styles.secondaryText}>Edit Timestamp</Text></Pressable>
               <Pressable onPress={() => { const next = { ...editing, shiurSkipEnabled: false }; setEditing(next); void saveEditing(next); }} style={styles.secondary}><Text style={styles.secondaryText}>Disable Skip</Text></Pressable>
-              <Pressable onPress={() => void reAnalyze(editing.id)} style={styles.secondary}><Text style={styles.secondaryText}>{editing.shiurStartSeconds ? 'Re-analyze' : 'Analyze'}</Text></Pressable>
+              {(!editing.source||editing.source==='drive') && <Pressable onPress={() => void reAnalyze(editing.id)} style={styles.secondary}><Text style={styles.secondaryText}>{editing.shiurStartSeconds ? 'Re-analyze' : 'Analyze'}</Text></Pressable>}
             </View>
           </View>
 
           <Toggle label="Visible" value={editing.visible !== false} onChange={(value) => update('visible', value)} />
-          <Toggle label="Featured" value={Boolean(editing.featured)} onChange={(value) => update('featured', value)} />
+          <Filter label="Homepage Featured" value={editing.featuredMode || 'auto'} options={[{id:'auto',name:'Automatic'},{id:'pin',name:'Pinned'},{id:'exclude',name:'Excluded'}]} onChange={value=>update('featuredMode',value)}/>
           <Toggle label="Trending" value={Boolean(editing.trending)} onChange={(value) => update('trending', value)} />
           <Toggle label="New" value={Boolean(editing.new)} onChange={(value) => update('new', value)} />
 

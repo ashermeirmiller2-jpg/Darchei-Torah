@@ -81,6 +81,12 @@ async function run() {
     fiveDays, [], new Date('2026-11-15T16:00:00Z'), timeZone,
   ).map((recording) => recording.id), ['today', 'title-date']);
 
+  assert.deepEqual(getHomepageFeaturedRecordings([
+    ...fiveDays.map(r=>r.id==='today'?{...r,featuredMode:'exclude'}:r),
+    {id:'pinned',title:'Archived recording',featuredMode:'pin'},
+    {id:'hidden',title:'Hidden recording',featuredMode:'pin',visible:false},
+  ],[],new Date('2026-11-15T16:00:00Z'),timeZone).map(r=>r.id),['pinned','title-date']);
+
   const { matchesHolidayRecording } = require('./holiday-matching');
   const holidaySpellings = {
     Chanukah: ['Chanukah', 'Chanuka', 'Chanaka', 'Chanakah', 'Chanakka', 'Hanaka', 'Chanukkah', 'Chanookah', 'Hanukkah', 'Hanukah', 'Hanuka', 'Hannukah', 'Hanouka', 'Khanukah', 'חנוכה', 'חֲנוּכָּה', 'חנכה', 'הלכות לחנוכה', 'בחנוכה', 'והחנוכה'],

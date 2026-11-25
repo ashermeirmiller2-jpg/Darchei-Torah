@@ -291,13 +291,15 @@ function getDateAwareFeaturedRecordings(recordings, adminFeaturedIds, now = new 
 function getHomepageFeaturedRecordings(recordings, _adminFeaturedIds, now = new Date(), timeZone = defaultTimeZone) {
   const today = dateOnlyToUtc(dateString(localDateParts(now, timeZone))).getTime();
   const dated = new Map();
+  const pinned = new Map();
   for (const recording of recordings) {
-    if (!hasDisplayableRecordingTitle(recording.title)) continue;
+    if (recording.visible === false || recording.featuredMode === 'exclude' || !hasDisplayableRecordingTitle(recording.title)) continue;
+    if (recording.featuredMode === 'pin') { pinned.set(recording.id, recording); continue; }
     const time = titleDateParts(recording, now, timeZone)?.time
       ?? dateOnlyToUtc(recordingEnglishDate(recording, timeZone))?.getTime();
     if (time <= today && time >= today - 4 * 86_400_000) dated.set(recording.id, { recording, time });
   }
-  return [...dated.values()].sort((a, b) => b.time - a.time).map(({ recording }) => recording);
+  return [...pinned.values(), ...[...dated.values()].sort((a, b) => b.time - a.time).map(({ recording }) => recording)];
 }
 
 // Match complete words or phrases so, for example, Purim does not match Yom Kippurim.

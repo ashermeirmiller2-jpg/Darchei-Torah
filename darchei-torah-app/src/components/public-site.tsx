@@ -1,8 +1,8 @@
 import { StackBrowser } from '@/components/stack-browser';
 import { Image } from 'expo-image';
-import { Link as RouterLink, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { Link as RouterLink, useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
@@ -197,7 +197,7 @@ export function LibraryLoadingState() {
   );
 }
 
-export function RecordingCard({ recording, compact = false }: { recording: Recording; compact?: boolean }) {
+export function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
   const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
   const active = activeRecording?.id === recording.id;
   const title = normalizeRecordingTitle(recording.title);
@@ -214,7 +214,7 @@ export function RecordingCard({ recording, compact = false }: { recording: Recor
   };
 
   return (
-    <View testID={compact ? "compact-recording" : "recording-card"} style={[styles.recordingCard, compact && styles.recordingCardCompact]}>
+    <View testID={compact ? "compact-recording" : "recording-card"} style={[styles.recordingCard, compact && styles.recordingCardCompact, collection && {width:'100%',borderWidth:0}]}>
       {!compact && <Link href={`/recordings/${recording.id}` as never} asChild>
         <Pressable>
           <Cover recording={recording} />
@@ -224,7 +224,7 @@ export function RecordingCard({ recording, compact = false }: { recording: Recor
       <View style={[styles.cardBody, compact && styles.cardBodyCompact]}>
         <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Link href={`/recordings/${recording.id}` as never} asChild>
-          <Pressable accessibilityRole="link">
+          <Pressable accessibilityRole="link" onPress={onOpen}>
             <Text style={styles.cardTitle}>{title}</Text>
           </Pressable>
         </Link>
@@ -355,7 +355,7 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
       </View>
       <Cover recording={{...first, coverUrl:first.rabbiPhotoUrl || first.coverUrl}} />
-      {!expanded && <RecordingCard recording={first} compact />}
+      <RecordingCard recording={first} compact />
 
       <Pressable
         accessibilityRole="button"
@@ -363,10 +363,10 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((value) => !value)}
         style={({ pressed }) => [styles.stackToggle, pressed && styles.cardActionPressed]}>
-        <Text style={styles.stackToggleText}>{expanded ? 'Show less' : `View all ${recordings.length} shiurim`}</Text>
+        <Text style={styles.stackToggleText}>{`Browse ${recordings.length} shiurim`}</Text>
         <PublicIcon name={expanded ? 'minus' : 'plus'} size={16} />
       </Pressable>
-      {expanded && <StackBrowser items={recordings} render={recording=><RecordingCard recording={recording} compact />} />}
+      {expanded && <StackBrowser title={rabbiName} cover={first.rabbiPhotoUrl || first.coverUrl} onClose={()=>setExpanded(false)} items={recordings} render={recording=><RecordingCard recording={recording} compact collection onOpen={()=>setExpanded(false)} />} />}
     </View>
   </View>;
 }
@@ -601,7 +601,7 @@ export function PublicHome() {
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (folderId) return;
     let active = true;
     fetchPublicJson<HomePayload>('/api/home?summary=1')
@@ -615,7 +615,7 @@ export function PublicHome() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [folderId, retryToken]);
+  }, [folderId, retryToken]));
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recent, recordings]);

@@ -1847,6 +1847,14 @@ app.post('/api/admin/recordings/recover-titles', requireAdmin, async (_req, res)
     res.status(500).json({ error: 'Unable to recover titles' });
   }
 });
+app.get('/api/admin/featured', requireAdmin, async (_req, res) => {
+  try {
+    const { recordings, featuredShiurim } = await buildHomeSummary();
+    const compact = ({id, title, rabbiName, source, category, coverUrl, rabbiPhotoUrl, recordedDateLabel, featuredMode}) =>
+      ({id, title, rabbiName, source, category, coverUrl:coverUrl || rabbiPhotoUrl, recordedDateLabel, featuredMode});
+    res.json({ live: featuredShiurim.map(compact), library: recordings.filter(r => hasDisplayableRecordingTitle(r.title)).map(compact) });
+  } catch { res.status(500).json({error:'Unable to load Featured Shiurim'}); }
+});
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery, imports] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders, imports, true).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
   try {
@@ -2067,7 +2075,7 @@ app.post('/api/admin/recording-categories', requireAdmin, async (req,res)=>{
     res.json({updated:new Set(ids).size});
   } catch(e){res.status(e.message==='missing'?400:500).json({error:'Assignments could not be saved.'});}
 });
-app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, recordingTimeZone, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
+app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); if (req.body.featuredMode !== undefined && !['auto','pin','exclude'].includes(req.body.featuredMode)) return res.status(400).json({error:'Invalid featured setting'}); try { const recording = await mutateContent((content) => { const current = content.recordings[req.params.id] || {}; const allowed = ['description', 'rabbiId', 'categoryId', 'category', 'rabbiName', 'visible', 'featured', 'featuredMode', 'trending', 'new', 'sortOrder', 'shiurStartSeconds', 'shiurStartSource', 'shiurStartConfidence', 'shiurSkipEnabled', 'englishDate', 'hebrewDate', 'parshaName', 'parsha']; const patch = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body, key)).map((key) => [key, req.body[key]])); content.recordings[req.params.id] = { ...current, ...patch, title: req.body.title === undefined ? current.title : displayRecordingTitle(req.body.title, recordingTimeZone, hebcalIsrael), updatedAt: new Date().toISOString() }; return content.recordings[req.params.id]; }); res.json({ recording }); } catch (error) { console.error('recording metadata save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save recording metadata' }); } });
 async function getRecordingMetadata(drive, recordingId, options = {}) {
   const response = await drive.files.get({
     fileId: recordingId,
