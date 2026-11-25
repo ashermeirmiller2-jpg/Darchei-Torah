@@ -97,10 +97,10 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   const action = () => 'response?id='+state.id+'&attempt='+state.attempt;
   route('answer', (b,q) => {
     if (!matching(q)) return say('This request is no longer active.');
-    return gather(action(),'Hi, this is Aharon Bakhshi. What time works for you? '+timePrompt);
+    return gather(action(),'Hey Moey! This is Aharon Bakhshi. What time works for you? '+timePrompt);
   });
   route('voicemail', (_b,q) => matching(q) && state.machine
-    ? say('Hi, this is Aharon Bakhshi calling to find a time to learn. Please call '+from.slice(1).split('').join(' ')+' and enter your PIN.') : '');
+    ? say('Hey Moey! This is Aharon Bakhshi calling to find a time to learn. Please call '+from.slice(1).split('').join(' ')+' and enter your PIN.') : '');
   route('amd', (b,q) => {
     if (!matching(q) || state.due !== null || state.machine ||
         !String(b.AnsweredBy || '').startsWith('machine_end_') ||
