@@ -72,7 +72,7 @@ async function run() {
   assert.equal(state(await step(voice, '1')).value.mode, 'smart-search');
   let playing = await step(await step(browse, '5'), records[0].shiurNumber);
   assert.equal(state(playing).value.recordingId, 'a');
-  const speed = await step(await step(playing, '8'), '4');
+  const speed = await step(playing,'8');
   playing = await step(speed, '4');
   assert.equal(state(playing).value.rate, 1.5);
   const audioToken = decodeToken(decodeURIComponent(playing.match(/<Play>[^<]+\/audio\/([^<]+)<\/Play>/)[1]), secret);
@@ -81,9 +81,9 @@ async function run() {
   const active = state(playing).value;
   status.set(active.playbackId, { startedAt: active.playedAt, duration: 600 });
   clock = active.playedAt + 10_000;
-  const paused = await step(playing, '8');
+  const paused = await step(playing,'2');
   assert.equal(state(paused).value.offsetSeconds, 15, 'Bookmarks use source seconds at the selected rate');
-  let tools = await step(paused, '6');
+  let tools = await step(paused,'8');
   assert.match(await step(tools, '4'), /shee-oor number/);
   assert.match(await step(tools, '2'), /Series followed/);
   const assigning = await step(await step(tools, '3'), '2');
@@ -96,7 +96,7 @@ async function run() {
   playing = await step(followed, '1');
   assert.equal(state(playing).value.list.kind, 'series');
   assert.equal(state(playing).value.offsetSeconds, 15);
-  tools = await step(await step(playing, '8'), '6');
+  tools = await step(await step(playing,'2'),'8');
   tools = await step(tools, '1');
   playing = await step(tools, '*');
   const automatic = state(playing).value;
@@ -118,6 +118,28 @@ async function run() {
   assert.equal(state(sessionPlayback).value.list.kind, 'session');
   assert.deepEqual((await library.get(library.callerId('+12025550124'))).shortcuts, {});
 
+  const removed = await step(await step(shortcuts,'#'),'2');
+  assert.match(removed,/Shortcut deleted/);
+  assert.deepEqual((await library.get(callerId)).shortcuts,{});
+  assert.match(await step(await step(followed,'#'),'1'),/Series removed/);
+  assert.deepEqual((await library.get(callerId)).series,[]);
+  const anonymous = (xml,digit) => menu.respond({token:state(xml).token,callId:'call',digit,callerId:null});
+  const privateMenu = await anonymous(await anonymous(home,'7'),'8');
+  const created = await anonymous(privateMenu,'2');
+  const privateId = state(created).value.personal;
+  assert.ok(privateId && privateId !== callerId);
+  const code = created.match(/(?:[0-9] ){11}[0-9]/)[0].replace(/ /g,'');
+  const unlocked = await anonymous(await anonymous(privateMenu,'1'),code);
+  assert.equal(state(unlocked).value.personal, privateId);
+  const invalid = await anonymous(await anonymous(privateMenu,'1'),'000000000000');
+  assert.ok(!state(invalid).value.personal);
+  const privatePlay = await anonymous(await anonymous(unlocked,'1'),'1');
+  const personalPause = await anonymous(privatePlay,'2');
+  const save = await anonymous(await anonymous(personalPause,'8'),'6');
+  await anonymous(save,'1');
+  assert.deepEqual((await library.get(privateId)).recordings,['a']);
+  assert.deepEqual((await library.get(callerId)).recordings,[]);
+  assert.ok(smartSearch([{title:'חֲנוּכָּה',id:'he'}],'46353',true).recordings.length);
   const monitor = createHotlineMonitor({ read, write, now: () => clock });
   monitor.note('audio', 'a'); monitor.note('audio', 'a');
   await monitor.flush();

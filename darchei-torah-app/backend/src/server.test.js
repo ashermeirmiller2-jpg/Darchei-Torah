@@ -61,7 +61,7 @@ async function request(pathname, options) {
     '-t', '70', '-c:a', 'aac', aacPath]);
   const wrappedPath = path.join(temporaryDirectory, 'wrapped.aac');
   execFileSync('ffmpeg', ['-v', 'error', '-i', aacPath, '-c:a', 'copy', '-f', 'mp4', wrappedPath]);
-  const wrappedFile = { ...driveFile, id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
+  const wrappedFile = { ...driveFile, size:String(fsSync.statSync(wrappedPath).size), id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
   const aacFile = { ...driveFile, id: 'aac-recording-1', name: 'Nov 5 2026.aac', mimeType: 'audio/aac' };
 
   const slowFile = { ...aacFile, id: 'slow-aac-recording' };
@@ -74,7 +74,11 @@ async function request(pathname, options) {
   google.drive = () => ({
     files: {
       list: async () => ({ data: { files: [driveFile] } }),
-      get: async (request) => {
+      get: async (request, options={}) => {
+        if (request.fileId === wrappedFile.id && options.headers?.Range) {
+          const [start,end]=options.headers.Range.slice(6).split("-").map(Number);
+          return { status:206,headers:{"content-range":`bytes ${start}-${end}/${wrappedFile.size}`},data:fsSync.createReadStream(wrappedPath,{start,end}) };
+        }
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
         if (request.fileId === slowFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: Readable.from((async function* () {
@@ -288,7 +292,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 27);
+  assert.equal((await health.json()).version, 28);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -374,17 +378,21 @@ async function request(pathname, options) {
   const slowToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY);
   const slowPlay = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowToken}`);
   const slowSeekToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY, 30);
-  let slowSeek;
+  let slowSeek, slowFast;
   try {
     slowSeek = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowSeekToken}`, {
       signal: AbortSignal.timeout(3500),
     });
+    slowFast = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${audioTokenFor(slowFile,process.env.SIGNALWIRE_SIGNING_KEY,0,'uncached-fast',1.5)}`,{signal:AbortSignal.timeout(3500)});
+    assert.match(slowFast.headers.get('content-type'),/^audio\/mpeg/, 'Speed should start before the source finishes');
     assert.match(slowSeek.headers.get('content-type'), /^audio\/mpeg/,
       'A skip must send playable audio while the full source is still downloading');
   } finally {
     releaseAudio();
   }
   await slowPlay.arrayBuffer();
+  await fs.writeFile(mp3Path,Buffer.from(await slowFast.arrayBuffer()));
+  assert.ok(Math.abs(mp3Duration(mp3Path)-70/1.5)<1);
   const segment = Buffer.from(await slowSeek.arrayBuffer());
   assert.ok(segment.length > 1000);
   await fs.writeFile(mp3Path, segment);

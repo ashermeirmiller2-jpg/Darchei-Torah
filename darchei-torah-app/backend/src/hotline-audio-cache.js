@@ -6,7 +6,7 @@ const { PassThrough } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { withDeadline } = require('./hotline-reliability');
 
-function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
+function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxDownloads = 3, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
   const entries = new Map();
   const pending = new Map();
   let totalBytes = 0;
@@ -24,16 +24,20 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     return crypto.createHash('sha256').update(JSON.stringify([token.kind, token.id || token.url])).digest('hex');
   }
 
-  async function open(token, openSource, response = null, onStart = () => {}) {
+  async function open(token, openSource, response = null, onStart = () => {}, onFailure = () => {}, admittedAt = Date.now()) {
     await evict();
     const key = keyFor(token);
-    if (entries.has(key)) return entries.get(key);
+    if (entries.has(key)) return touch(key);
     if (pending.has(key)) {
       const entry = await withDeadline(pending.get(key), loadTimeoutMs, 'Audio is still loading');
       if (!entry?.path) throw new Error('Audio could not be cached');
       return entry;
     }
-    if (pending.size >= 3) throw new Error('Audio is busy. Please retry.');
+    if (pending.size >= maxDownloads) {
+      if (Date.now() - admittedAt > 1500) throw new Error("Audio is busy. Please retry.");
+      await withDeadline(Promise.race([...pending.values()].map(p => p.catch(() => null))), 1500, 'Audio is busy. Please retry.');
+      return open(token, openSource, response, onStart, onFailure, admittedAt);
+    }
     const download = (async () => {
       await fsp.mkdir(directory, { recursive: true });
       const filePath = path.join(directory, `${key}-${generation++}.audio`);
@@ -62,7 +66,7 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
           if (!response) { source.stream.destroy(); throw new Error('Audio is too large to cache'); }
           if (response.destroyed || response.writableEnded) { source.stream.destroy(); return { streamed: true }; }
           response.type(source.contentType);
-          source.stream.on('error', () => { if (!response.writableEnded) response.end(); });
+          source.stream.on('error', () => { onFailure(); if (!response.writableEnded) response.end(); });
           onStart();
           source.stream.pipe(response);
           return { streamed: true };
@@ -82,7 +86,7 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
         });
         const branch = new PassThrough();
         source.stream.once('error', (error) => {
-          sourceFailed = true; branch.destroy(error);
+          sourceFailed = true; if (live) onFailure(); branch.destroy(error);
           if (live && !response.writableEnded) response.end();
         });
         source.stream.pipe(branch);
@@ -105,10 +109,15 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     return response ? download : withDeadline(download, loadTimeoutMs, 'Audio source took too long');
   }
 
+  function touch(key) {
+    const entry = entries.get(key);
+    if (entry) { entries.delete(key); entries.set(key, entry); }
+    return entry;
+  }
   async function get(token) {
     await evict();
     const key = keyFor(token);
-    return entries.get(key) || (pending.has(key)
+    return touch(key) || (pending.has(key)
       ? withDeadline(pending.get(key), 150).catch(() => null)
       : null);
   }

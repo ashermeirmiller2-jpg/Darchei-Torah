@@ -39,7 +39,7 @@ async function run() {
   const voice = () => menu.voice('holiday-call');
   const outside = voice();
   assert.doesNotMatch(labels(outside), /holiday shiurim/);
-  assert.match(labels(outside), /Press 4 for Categories.*Press 5 for Shmuz Hub.*Press 6 for a random.*Press 7 for My Account/);
+  assert.match(labels(await step(outside,"#")), /Press 4 for Categories.*Press 5 for Shmuz Hub.*Press 6 for a random.*Press 7 for My Account/);
   assert.equal(sourceRequests, 0, 'The first greeting must not wait for the recording catalog');
   assert.equal(state(await step(outside, '4')).value.mode, 'categories');
   assert.equal(state(await step(outside, '5')).value.mode, 'shmuz-time');
@@ -51,7 +51,7 @@ async function run() {
   clock = Date.parse('2026-11-19T17:00:00Z');
   const duringWindow = voice();
   assert.deepEqual(state(duringWindow).value.holidayNames, ['Chanukah']);
-  assert.match(labels(duringWindow), /Press 4 for holiday shee-oo-rim.*Press 5 for Categories.*Press 6 for Shmuz Hub.*Press 7 for a random.*Press 8 for My Account/);
+  assert.match(labels(await step(duringWindow,"#")), /Press 4 for holiday shee-oo-rim.*Press 5 for Categories.*Press 6 for Shmuz Hub.*Press 7 for a random.*Press 8 for My Account/);
   const holidayList = await step(duringWindow, '4');
   assert.equal(state(holidayList).value.mode, 'recordings');
   assert.equal(state(holidayList).value.list.kind, 'holiday');
@@ -62,7 +62,7 @@ async function run() {
   const heard = [];
   while (heard.length < recordings.length) {
     heard.push(...state(page).value.choices);
-    if (heard.length < recordings.length) page = await step(page);
+    if (heard.length < recordings.length) page = await step(page,'8');
   }
   assert.deepEqual(heard, recordings.map((recording) => recording.id), 'Every matching shiur must be announced');
   const playing = await step(holidayList, '1');
@@ -98,7 +98,7 @@ async function run() {
   assert.equal(state(oldCategories).value.mode, 'categories', 'A key already announced must not silently change meaning');
   const after = voice();
   assert.doesNotMatch(labels(after), /holiday shee-oo-rim/);
-  assert.match(labels(after), /Press 4 for Categories/);
+  assert.match(labels(await step(after,"#")), /Press 4 for Categories/);
   assert.equal(state(await step(after, '4')).value.mode, 'categories', 'A stale catalog must not keep the holiday menu visible');
 
   // Older holiday-name menus are upgraded to the direct recording list.
