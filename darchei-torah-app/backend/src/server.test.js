@@ -487,6 +487,15 @@ async function request(pathname, options) {
   assert.equal((await carouselPost('carousel-order',move)).response.status,409);
   const order=(await request('/api/admin/carousel',{headers})).body.carousel.map(item=>item.id);
   assert.ok(order.indexOf(second.id)<order.indexOf(first.id));
+  for (const id of [aacFile.id, wrappedFile.id]) {
+    const playable=await fetch(serverUrl(appServer)+'/api/recordings/'+id,{headers:{Range:'bytes=0-4095'}});
+    assert.equal(playable.status,206);
+    assert.match(playable.headers.get('content-type'),/^audio\/mpeg/);
+    assert.equal((await playable.arrayBuffer()).byteLength,4096);
+    const seekable=await fetch(serverUrl(appServer)+'/api/recordings/'+id,{headers:{Range:'bytes=4096-8191'}});
+    assert.equal(seekable.status,206);
+    assert.equal((await seekable.arrayBuffer()).byteLength,4096);
+  }
   console.log('Server endpoint and TorahAnytime fallback tests passed');
 })()
   .catch((error) => {

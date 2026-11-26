@@ -2132,12 +2132,25 @@ async function getRecordingMetadata(drive, recordingId, options = {}) {
   }, options);
   return response.data;
 }
+const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs:120000 });
 app.get('/api/recordings/:id', async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
   try {
     const drive = await getDrive();
     const range = req.get('range');
     const metadata = await getRecordingMetadata(drive, req.params.id);
+    if (['aac','m4a','m4b'].includes(fileExtension(metadata.name))) {
+      const token = {kind:'drive',id:req.params.id};
+      const cached = await websiteAudioCache.open(token, async () => {
+        await fsp.mkdir(dataDirectory, {recursive:true});
+        const source = await openHotlineAudioSource(token, AbortSignal.timeout(120000));
+        return hotlineCompatibleAudio(source);
+      });
+      if (!cached?.path) throw new Error('Audio conversion unavailable');
+      return res.type('audio/mpeg').sendFile(cached.path, {acceptRanges:true,cacheControl:false}, error=>{
+        if(error && !res.headersSent)res.status(503).json({error:'Audio could not load. Please retry.'});
+      });
+    }
     const contentType = audioContentType(metadata);
     if (!contentType) return res.status(404).json({ error: 'Unable to stream recording' });
 

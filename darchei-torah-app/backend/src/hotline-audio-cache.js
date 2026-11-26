@@ -6,7 +6,7 @@ const { PassThrough } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { withDeadline } = require('./hotline-reliability');
 
-function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
+function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
   const entries = new Map();
   const pending = new Map();
   let totalBytes = 0;
@@ -29,7 +29,7 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     const key = keyFor(token);
     if (entries.has(key)) return entries.get(key);
     if (pending.has(key)) {
-      const entry = await withDeadline(pending.get(key), 6000, 'Audio is still loading');
+      const entry = await withDeadline(pending.get(key), loadTimeoutMs, 'Audio is still loading');
       if (!entry?.path) throw new Error('Audio could not be cached');
       return entry;
     }
@@ -102,7 +102,7 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     })();
     pending.set(key, download);
     download.finally(() => { if (pending.get(key) === download) pending.delete(key); }).catch(() => {});
-    return response ? download : withDeadline(download, 6000, 'Audio source took too long');
+    return response ? download : withDeadline(download, loadTimeoutMs, 'Audio source took too long');
   }
 
   async function get(token) {
