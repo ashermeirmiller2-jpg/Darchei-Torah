@@ -80,6 +80,7 @@ async function configureHotlineFailover(env = process.env, send = fetch) {
     // Preserve the known live route explicitly. Older versions of the Fabric API
     // validate the primary request fields even when only the fallback changes.
     body: JSON.stringify({
+      name: config.name && config.name.length <= 50 ? config.name : 'Shivti Torah Hotline',
       primary_request_url: config.primary_request_url,
       primary_request_method: config.primary_request_method,
       script_type: config.script_type || config.used_for || 'calling',

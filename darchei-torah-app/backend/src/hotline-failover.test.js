@@ -12,7 +12,7 @@ const xml = readFileSync(join(__dirname, '../../public/shivti-hotline-fallback.x
 
 function mockCarrier({ xmlBody = xml, existingFallback = null, primaryUrl = primary } = {}) {
   const updates = [];
-  let config = { primary_request_url: primaryUrl, primary_request_method: 'POST', fallback_request_url: existingFallback };
+  let config = { name: primary, primary_request_url: primaryUrl, primary_request_method: 'POST', fallback_request_url: existingFallback };
   const send = async (url, options = {}) => {
     if (url === fallback) return new Response(xmlBody, { headers: { 'Content-Type': 'application/xml' } });
     if (url.endsWith('/api/relay/rest/phone_numbers')) {
@@ -34,7 +34,7 @@ function mockCarrier({ xmlBody = xml, existingFallback = null, primaryUrl = prim
   assert.equal(await configureHotlineFailover({}, () => assert.fail('Unrelated deployments must never touch the carrier')), 'skipped');
   const live = mockCarrier();
   assert.equal(await configureHotlineFailover(env, live.send), 'configured and verified');
-  assert.deepEqual(live.updates, [{ primary_request_url: primary, primary_request_method: 'POST', script_type: 'calling', fallback_request_url: fallback, fallback_request_method: 'GET' }]);
+  assert.deepEqual(live.updates, [{ name: 'Shivti Torah Hotline', primary_request_url: primary, primary_request_method: 'POST', script_type: 'calling', fallback_request_url: fallback, fallback_request_method: 'GET' }]);
   assert.equal(await configureHotlineFailover(env, live.send), 'verified');
   assert.equal(live.updates.length, 1);
   const building = mockCarrier({ xmlBody: '<html>Building</html>' });
