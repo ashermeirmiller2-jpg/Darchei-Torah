@@ -654,33 +654,34 @@ function invalidateRecordingDiscovery() {
 }
 
 async function assertFolderUnderRoot(requestedFolderId) {
-  if (requestedFolderId === folderId) return { id: folderId, name: 'Recordings', parentId: null };
+  if (requestedFolderId === folderId) return { id: folderId, name: 'Recordings', parentId: null, folderPath: [] };
   if (discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs) {
     const rootFolder = discoveryCache.rootContents.folders.find((folder) => folder.id === requestedFolderId);
-    if (rootFolder) return { id: rootFolder.id, name: rootFolder.name, parentId: folderId };
+    if (rootFolder) return { id: rootFolder.id, name: rootFolder.name, parentId: folderId, folderPath: [rootFolder] };
     for (const entry of discoveryCache.entries) {
       const index = (entry.folderPath || []).findIndex((folder) => folder.id === requestedFolderId);
-      if (index >= 0) return { ...entry.folderPath[index], parentId: index ? entry.folderPath[index - 1].id : folderId };
+      if (index >= 0) return { ...entry.folderPath[index], parentId: index ? entry.folderPath[index - 1].id : folderId, folderPath: entry.folderPath.slice(0, index + 1) };
     }
   }
   const drive = await getDrive();
   const initial = await drive.files.get({ fileId: requestedFolderId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
   if (initial.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
   const requested = { id: initial.data.id, name: initial.data.name, parentId: initial.data.parents?.[0] || null };
+  const folderPath = [{ id: requested.id, name: requested.name }];
   const visited = new Set([requestedFolderId]);
   let parents = initial.data.parents;
   let currentId = parents?.[0];
-  // Walk up the ancestor chain only to confirm this folder actually lives under the recordings root;
-  // the folder's own id/name/parentId (captured above) is always what gets returned to the caller.
+  // Collect the folder path while verifying that the folder is under the recordings root.
   while (currentId && !visited.has(currentId)) {
-    if (parents?.includes(folderId)) return requested;
+    if (parents?.includes(folderId)) return { ...requested, folderPath };
     visited.add(currentId);
     const response = await drive.files.get({ fileId: currentId, fields: 'id,name,mimeType,parents', supportsAllDrives: false });
     if (response.data.mimeType !== driveFolderMimeType) throw new Error('not a recordings folder');
+    folderPath.unshift({ id: response.data.id, name: response.data.name });
     parents = response.data.parents;
     currentId = parents?.[0];
   }
-  if (parents?.includes(folderId)) return requested;
+  if (parents?.includes(folderId)) return { ...requested, folderPath };
   const error = new Error('folder is outside recordings root');
   error.code = 404;
   throw error;
@@ -1699,7 +1700,7 @@ app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(r
     const recordings = externalRecordings.filter((recording) => recording.folderPath?.some((item) => item.id === requestedFolderId));
     return res.json({ folder, recordings, folders: [] });
   }
-  const folder = await assertFolderUnderRoot(req.params.folderId); const isFeiferRoot = folder.id === torahAnytimeRootId; const needsExternalRecordings = isFeiferRoot || folder.parentId === torahAnytimeRootId; const [content, contents, covers, externalCatalog] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping(), needsExternalRecordings ? getTorahAnytimeRecordings() : Promise.resolve([])]); const externalRecordings = externalCatalog.filter((recording) => recording.rabbiId === torahAnytimeRootId); const existingYearFolders = isFeiferRoot ? contents.folders : (folder.parentId === torahAnytimeRootId && hebrewYearFromFolderName(folder.name) ? [folder] : []); const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, existingYearFolders); const recordings = buildHome(content, contents.recordings, covers, [folder], mappedExternalRecordings).recordings.filter((recording) => recording.rabbiId === folder.id || contents.recordings.some((file) => file.id === recording.id) || (folder.parentId === torahAnytimeRootId && recording.folderPath?.[1]?.id === folder.id)); const childFolders = contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)); if (isFeiferRoot) { const existingYearNames = new Set(contents.folders.map((childFolder) => hebrewYearFromFolderName(childFolder.name)).filter(Boolean)); const virtualYears = new Map(); for (const recording of externalRecordings) { const yearFolder = recording.folderPath?.[1]; if (yearFolder?.id && yearFolder.name && !existingYearNames.has(hebrewYearFromFolderName(yearFolder.name))) virtualYears.set(yearFolder.id, yearFolder); } childFolders.push(...[...virtualYears.values()].map((childFolder) => publicFolder(childFolder, torahAnytimeRootId))); } const discovered = discoveryCache?.entries || [];
+  const { folderPath, ...folder } = await assertFolderUnderRoot(req.params.folderId); const isFeiferRoot = folder.id === torahAnytimeRootId; const needsExternalRecordings = isFeiferRoot || folder.parentId === torahAnytimeRootId; const [content, contents, covers, externalCatalog] = await Promise.all([readContent(), listDriveContents(req.params.folderId), readMapping(), needsExternalRecordings ? getTorahAnytimeRecordings() : Promise.resolve([])]); const externalRecordings = externalCatalog.filter((recording) => recording.rabbiId === torahAnytimeRootId); const existingYearFolders = isFeiferRoot ? contents.folders : (folder.parentId === torahAnytimeRootId && hebrewYearFromFolderName(folder.name) ? [folder] : []); const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, existingYearFolders); const recordings = buildHome(content, contents.recordings.map((file) => ({ ...file, _folderPath: folderPath })), covers, [folder], mappedExternalRecordings).recordings.filter((recording) => recording.rabbiId === folder.id || contents.recordings.some((file) => file.id === recording.id) || (folder.parentId === torahAnytimeRootId && recording.folderPath?.[1]?.id === folder.id)); const childFolders = contents.folders.map((childFolder) => publicFolder(childFolder, req.params.folderId)); if (isFeiferRoot) { const existingYearNames = new Set(contents.folders.map((childFolder) => hebrewYearFromFolderName(childFolder.name)).filter(Boolean)); const virtualYears = new Map(); for (const recording of externalRecordings) { const yearFolder = recording.folderPath?.[1]; if (yearFolder?.id && yearFolder.name && !existingYearNames.has(hebrewYearFromFolderName(yearFolder.name))) virtualYears.set(yearFolder.id, yearFolder); } childFolders.push(...[...virtualYears.values()].map((childFolder) => publicFolder(childFolder, torahAnytimeRootId))); } const discovered = discoveryCache?.entries || [];
   const allPaths = discovered.filter((entry) => entry.folderPath?.some((item) => item.id === folder.id));
   const countedFolders = childFolders.map((child) => ({
     ...child,

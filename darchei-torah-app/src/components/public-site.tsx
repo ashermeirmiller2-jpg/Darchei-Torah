@@ -10,7 +10,7 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
-import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { apiUrl, recordingFolderLabel, toListenerRecording } from '@/lib/public-recordings';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
 import { publicDesign as design } from '@/constants/public-design';
@@ -52,7 +52,7 @@ function triggerDownload(recordingUrl: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-export type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
+export type Recording = { id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; folderPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; imageUrl?: string | null; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
@@ -223,12 +223,12 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
       </Link>}
 
       <View style={[styles.cardBody, compact && styles.cardBodyCompact]}>
-        <Text style={styles.cardCategory}>{recording.category || 'Torah'}</Text>
         <Link href={`/recordings/${recording.id}` as never} asChild>
           <Pressable accessibilityRole="link" onPress={onOpen}>
             <Text style={styles.cardTitle}>{title}</Text>
           </Pressable>
         </Link>
+        <Text style={styles.cardCategory}>{recordingFolderLabel(recording)}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{compact ? (recording.durationSeconds ? formatDuration(recording.durationSeconds) : '') : `${recording.rabbiName || 'Shivti'}${recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}`}</Text>
         <View style={styles.cardActions}>
           <Pressable

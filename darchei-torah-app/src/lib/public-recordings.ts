@@ -4,13 +4,27 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 export { apiUrl } from '@/lib/api';
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
 
-type ApiRecording = {
+export type RecordingFolderMetadata = {
+  category?: string | null;
+  categoryPath?: readonly { name: string }[];
+  folderPath?: readonly { name: string }[];
+};
+
+export function recordingFolderLabel(recording: RecordingFolderMetadata): string {
+  // The first Drive level is the rabbi's library. It already appears in the byline.
+  const folders = recording.folderPath?.slice(1) ?? [];
+  const path = folders.length > 1 ? folders : recording.categoryPath ?? [];
+  const names = path.slice(-2).reverse().map(({ name }) => name.trim()).filter(Boolean);
+  if (names.length) return [...new Set(names)].join(' ');
+  return recording.category || folders[0]?.name || 'Torah';
+}
+
+type ApiRecording = RecordingFolderMetadata & {
   id: string;
   name: string;
   title?: string;
   rabbiName?: string | null;
   rabbiPhotoUrl?: string | null;
-  category?: string;
   description?: string;
   streamUrl: string;
   coverUrl?: string | null;
@@ -21,5 +35,5 @@ type ApiRecording = {
   shiurStartConfidence?: number | null;
   shiurSkipEnabled?: boolean;
 };
-export function toListenerRecording(recording: ApiRecording): ListenerRecording { return { id: recording.id, title: normalizeRecordingTitle(recording.title), speaker: recording.rabbiName || 'Shivti', category: recording.category || 'Torah', description: recording.description, recordedDateLabel: recording.recordedDateLabel ?? null, durationSeconds: recording.durationSeconds, source: apiUrl(recording.streamUrl), coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null, coverAsset: fallbackCover, shiurStartSeconds: recording.shiurStartSeconds ?? null, shiurStartSource: recording.shiurStartSource ?? null, shiurStartConfidence: recording.shiurStartConfidence ?? null, shiurSkipEnabled: recording.shiurSkipEnabled ?? (typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0), }; }
+export function toListenerRecording(recording: ApiRecording): ListenerRecording { return { id: recording.id, title: normalizeRecordingTitle(recording.title), speaker: recording.rabbiName || 'Shivti', category: recordingFolderLabel(recording), description: recording.description, recordedDateLabel: recording.recordedDateLabel ?? null, durationSeconds: recording.durationSeconds, source: apiUrl(recording.streamUrl), coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null, coverAsset: fallbackCover, shiurStartSeconds: recording.shiurStartSeconds ?? null, shiurStartSource: recording.shiurStartSource ?? null, shiurStartConfidence: recording.shiurStartConfidence ?? null, shiurSkipEnabled: recording.shiurSkipEnabled ?? (typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0), }; }
 export async function loadListenerRecordings() { const response = await fetch(apiUrl('/api/home')); const payload = await response.json() as { recordings?: ApiRecording[]; error?: string }; if (!response.ok) throw new Error(payload.error || 'Unable to load recordings'); return (payload.recordings || []).map(toListenerRecording); }
