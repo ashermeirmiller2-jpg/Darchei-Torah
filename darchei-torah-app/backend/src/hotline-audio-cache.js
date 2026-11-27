@@ -3,12 +3,16 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { PassThrough } = require('node:stream');
+const { setTimeout: delay } = require('node:timers/promises');
 const { pipeline } = require('node:stream/promises');
+const { createMp3Index } = require('./hotline-mp3');
 const { withDeadline } = require('./hotline-reliability');
 
-function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
+function createHotlineAudioCache(directory, { indexedPlayback = false, maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
   const entries = new Map();
   const pending = new Map();
+  const writing = new Map();
+  let initialized;
   let totalBytes = 0;
   let generation = 0;
 
@@ -35,7 +39,16 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
     }
     if (pending.size >= 3) throw new Error('Audio is busy. Please retry.');
     const download = (async () => {
-      await fsp.mkdir(directory, { recursive: true });
+      // Entries are process-local. On a persistent disk an old generation would
+      // otherwise survive every deploy, outside both the byte and entry limits.
+      initialized ||= (async () => {
+        await fsp.mkdir(directory, { recursive: true });
+        if (!indexedPlayback) return;
+        const files = await fsp.readdir(directory);
+        await Promise.all(files.filter(name => /^[a-f0-9]{64}-\d+\.audio$/.test(name))
+          .map(name => fsp.unlink(path.join(directory, name)).catch(() => {})));
+      })().catch(error => { initialized = null; throw error; });
+      await initialized;
       const filePath = path.join(directory, `${key}-${generation++}.audio`);
       let source;
       let live = false;
@@ -75,9 +88,11 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
           live = true;
         }
         let size = 0;
+        const index = indexedPlayback && /^audio\/(mpeg|mp3)(?:;|$)/i.test(source.contentType) ? createMp3Index() : null;
         const meter = new PassThrough();
         meter.on('data', (chunk) => {
           size += chunk.length;
+          index?.append(chunk);
           if (size > maxFileBytes) meter.destroy(new Error('Temporary audio cache limit reached'));
         });
         const branch = new PassThrough();
@@ -86,9 +101,13 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
           if (live && !response.writableEnded) response.end();
         });
         source.stream.pipe(branch);
-        await pipeline(branch, meter, fs.createWriteStream(filePath));
+        const writer = fs.createWriteStream(filePath);
+        const progress = { path: filePath, index, writer, complete: false, size: source.size };
+        writing.set(key, progress);
+        await pipeline(branch, meter, writer);
+        progress.complete = true;
         if (!size) throw new Error('Audio source is empty');
-        const entry = { path: filePath, contentType: source.contentType, size, createdAt: Date.now() };
+        const entry = { index, path: filePath, contentType: source.contentType, size, createdAt: Date.now() };
         entries.set(key, entry); totalBytes += size;
         await evict();
         return entries.get(key) || null;
@@ -98,6 +117,8 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
         // A full cache or disk error must not cut off a healthy live stream.
         if (live && !sourceFailed) return { streamed: true };
         throw error;
+      } finally {
+        writing.delete(key);
       }
     })();
     pending.set(key, download);
@@ -113,7 +134,26 @@ function createHotlineAudioCache(directory, { maxBytes = 256 * 1024 * 1024, maxE
       : null);
   }
 
-  return { open, get, keyFor };
+  async function atOffset(token, seconds, waitMs, openSource) {
+    let starting = Boolean(openSource);
+    if (openSource) open(token, openSource).catch(() => {}).finally(() => { starting = false; });
+    const key = keyFor(token);
+    const deadline = performance.now() + waitMs;
+    do {
+      const entry = entries.get(key);
+      if (entry) return entry.index?.position(seconds, true) ? { entry } : null;
+      const progress = writing.get(key);
+      if (progress) {
+        if (!progress.index?.valid) return null;
+        const frame = progress.index.position(seconds);
+        if (frame && progress.writer.bytesWritten > frame.start) return { progress, frame };
+      }
+      if ((!starting && !pending.has(key)) || performance.now() >= deadline) return null;
+      await delay(30);
+    } while (true);
+  }
+
+  return { open, get, keyFor, atOffset };
 }
 
 module.exports = { createHotlineAudioCache };

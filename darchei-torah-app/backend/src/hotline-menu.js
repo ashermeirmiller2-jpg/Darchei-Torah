@@ -22,7 +22,7 @@ function surname(rabbi) {
 
 function createHotlineMenu({
   getCatalog, secret, actionUrl, audioBaseUrl, library, getHolidayNames = () => [],
-  audioStatus = () => null, offerStream = () => null, takeStream = () => null, now = Date.now, log = () => {},
+  audioStatus = () => null, warmAudio = () => {}, offerStream = () => null, takeStream = () => null, now = Date.now, log = () => {},
 }) {
   function listen(callId, state, audio, options) {
     const action = new URL(actionUrl());
@@ -246,6 +246,7 @@ function createHotlineMenu({
       return listen(callId, next, say(message + 'Paused. Press 2 to resume.') + '<Pause length="60"/>');
     }
     const token = audioTokenFor(recording, secret(), next.offsetSeconds, next.playbackId, next.rate);
+    if (announce && recording.source === 'torahanytime') warmAudio(token);
     const stream = state.legacy ? null : offerStream(token, callId, next);
     if (stream) {
       const action = new URL(actionUrl());

@@ -99,7 +99,25 @@ async function request(pathname, options) {
     },
   });
 
+  const lecturePath = path.join(temporaryDirectory, 'slow-lecture.mp3');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=600:sample_rate=16000',
+    '-t', '370', '-c:a', 'libmp3lame', '-q:a', '5', lecturePath]);
+  const lecture = await fs.readFile(lecturePath);
+  let releaseLecture;
+  const lectureTail = new Promise(resolve => { releaseLecture = resolve; });
+  let lectureRequests = 0;
+
   torahAnytimeServer = http.createServer((_request, response) => {
+    if (_request.url === '/hotline-lecture.mp3') {
+      lectureRequests++;
+      setTimeout(async () => {
+        response.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': lecture.length });
+        response.write(lecture.subarray(0, Math.floor(lecture.length * 0.92)));
+        await lectureTail;
+        response.end(lecture.subarray(Math.floor(lecture.length * 0.92)));
+      }, 3050);
+      return;
+    }
     if (!torahAnytimeAvailable) {
       response.statusCode = 503;
       return response.end('unavailable');
@@ -279,7 +297,7 @@ async function request(pathname, options) {
   const seek = await phoneStep(menu.xml, '3');
   const seekUrl = new URL(seek.xml.match(/<Play>([^<]+)<\/Play>/)[1]);
   const seekResponse = await fetch(`${serverUrl(appServer)}${seekUrl.pathname}`);
-  assert.match(seekResponse.headers.get('content-type'), /audio\/(?:mpeg|wav)/);
+  assert.match(seekResponse.headers.get('content-type'), /^audio\/mpeg/);
   await seekResponse.arrayBuffer();
   const statusUrl = 'https://darchei-torah.onrender.com/api/hotline/status';
   const completion = { ...hotlineParams, CallStatus: 'completed', Timestamp: new Date(Date.now() - 59_000).toUTCString(), CallDuration: '60' };
@@ -297,7 +315,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 33);
+  assert.equal((await health.json()).version, 34);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -344,12 +362,12 @@ async function request(pathname, options) {
     assert.ok((await response.arrayBuffer()).byteLength > 10000);
     return response.headers.get('content-type');
   }));
-  assert.ok(concurrentAudio.every((type) => /audio\/(?:mpeg|wav)/.test(type)), 'Concurrent seeks return phone-ready audio');
+  assert.ok(concurrentAudio.every((type) => /^audio\/mpeg/.test(type)), 'Concurrent seeks return phone-ready audio');
 
   const beyondEndToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 999999);
   const beyondEnd = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${beyondEndToken}`);
   assert.equal(beyondEnd.status, 200);
-  assert.match(beyondEnd.headers.get('content-type'), /audio\/(?:mpeg|wav)/);
+  assert.match(beyondEnd.headers.get('content-type'), /^audio\/mpeg/);
   await beyondEnd.arrayBuffer();
 
   const aacToken = audioTokenFor(aacFile, process.env.SIGNALWIRE_SIGNING_KEY);
@@ -376,6 +394,36 @@ async function request(pathname, options) {
     assert.match(response.headers.get('content-type'), /^audio\/mpeg/);
     await fs.writeFile(mp3Path, Buffer.from(await response.arrayBuffer()));
     assert.ok(Math.abs(mp3Duration(mp3Path) - expectedDuration) < 1, `${rate} speed must change actual audio duration`);
+  }
+  // The origin takes longer than the old connection cutoff, then holds the
+  // last part of the lecture. Every jump must work before that tail arrives.
+  const lectureSource = { id: 'torahanytime-test', source: 'torahanytime',
+    streamUrl: serverUrl(torahAnytimeServer) + '/hotline-lecture.mp3' };
+  const pendingJumps = [];
+  const oldDecoder = process.env.FFMPEG_PATH;
+  process.env.FFMPEG_PATH = '/missing-decoder-for-native-mp3-test';
+  try {
+    for (const second of [4, 64, 304, 244, 4]) {
+      const token = audioTokenFor(lectureSource, process.env.SIGNALWIRE_SIGNING_KEY, second);
+      const response = await fetch(serverUrl(appServer) + '/api/hotline/audio/' + token, { signal: AbortSignal.timeout(9000) });
+      assert.match(response.headers.get('content-type'), /^audio\/mpeg/);
+      pendingJumps.push({ second, body: response.arrayBuffer() });
+    }
+    assert.equal(lectureRequests, 1, 'An initial play and repeated skips share the same download');
+  } finally {
+    releaseLecture();
+    if (oldDecoder === undefined) delete process.env.FFMPEG_PATH;
+    else process.env.FFMPEG_PATH = oldDecoder;
+  }
+  for (const { second, body } of pendingJumps) {
+    const bytes = Buffer.from(await body);
+    assert.deepEqual(bytes, lecture.subarray(lecture.length - bytes.length), 'A jump returns original MP3 frames');
+    await fs.writeFile(mp3Path, bytes);
+    // Decode the remaining samples. A VBR suffix no longer contains the
+    // file-level duration tag, so ffprobe bitrate estimates are unsuitable.
+    const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', mp3Path, '-f', 's16le', '-ac', '1', '-ar', '8000', '-'],
+      { maxBuffer: 8 * 1024 * 1024 });
+    assert.ok(Math.abs(pcm.length / 16000 - (370 - second)) < 0.3, 'Playback starts at the requested second');
   }
   const invalidRate = encodeToken({ kind: 'drive', id: aacFile.id, rate: 100 }, process.env.SIGNALWIRE_SIGNING_KEY);
   assert.equal((await fetch(`${serverUrl(appServer)}/api/hotline/audio/${invalidRate}`)).status, 404);
