@@ -42,6 +42,7 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
     coverUrl: importedProfile ? importedProfile.photoUrl : `/api/rabbis/${encodeURIComponent(speakerFolderId)}/photo`,
     mimeType: 'audio/mpeg',
     source: 'torahanytime',
+    autoStartSeconds: 4,
     ...(String(speakerId) === '657' ? { seriesTitle: selectedPath[1].name, seriesNumber: Number(String(lecture.title).match(/#\s*(\d+)/)?.[1]) || null } : {}),
     visible: lecture.display_active !== false,
   };

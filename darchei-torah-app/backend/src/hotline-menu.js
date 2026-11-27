@@ -212,11 +212,13 @@ function createHotlineMenu({
   function position(state, recording, at) {
     const status = audioStatus(state.playbackId);
     const started = status?.startedAt;
-    const elapsed = state.paused || !started || status?.preparing || status?.streaming
+    const elapsed = state.paused || !started || status?.preparing
       ? 0 : Math.max(0, Math.min(at, status.failedAt || at) - started) / 1000 * (state.rate || 1);
     const duration = Number(status?.duration || recording?.durationSeconds);
     const offset = Math.floor((status?.offsetSeconds ?? state.offsetSeconds ?? 0) + elapsed);
-    return Math.max(0, Math.min(duration > 0 ? duration - 1 : 86400, offset));
+    const end = duration > 0 ? Math.max(0, duration - 1) : 86400;
+    const start = Number(recording?.autoStartSeconds) || 0;
+    return Math.min(end, Math.max(start, offset));
   }
 
   function bookmarkState(state, recording, at) {

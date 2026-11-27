@@ -1268,24 +1268,27 @@ const hotlineFallbackAudio = unavailableAudio();
 const hotlineShiurNumbers = createShiurNumbers({ read: readStoredFile, write: writeStoredFile });
 const hotlineMonitor = createHotlineMonitor({ read: readStoredFile, write: writeStoredFile });
 async function getHotlineCatalog() {
-  if (hotlineCatalogCache && hotlineCatalogCache.expiresAt > Date.now()) return hotlineCatalogCache.value;
+  if (hotlineCatalogCache && hotlineCatalogCache.expiresAt > Date.now()
+    && hotlineCatalogCache.externalRecordings === torahAnytimeCache?.recordings) return hotlineCatalogCache.value;
   if (hotlineCatalogPromise) return hotlineCatalogPromise;
-  const source = Promise.all([readContent(), getRecordingDiscovery(),
-    withDeadline(getTorahAnytimeRecordings(), 1500).catch(() => torahAnytimeCache?.recordings || []),
+  const externalCatalog = withDeadline(getTorahAnytimeRecordings(), 1500)
+    .catch(() => torahAnytimeCache?.recordings);
+  const source = Promise.all([readContent(), getRecordingDiscovery(), externalCatalog,
     listDriveContents(process.env.TORAHANYTIME_RABBI_FOLDER_ID || '1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh').catch(() => ({ folders: [] })),
   ]).then(async ([content, discovery, externalRecordings, feiferContents]) => {
     const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
     // Telephone menus need no artwork or cover downloads.
-    const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings, feiferContents.folders);
+    const mappedExternalRecordings = mapTorahAnytimeYearFolders(externalRecordings || [], feiferContents.folders);
     const home = buildHome(content, files, {}, discovery.rootContents.folders, mappedExternalRecordings);
     const tree = topicTree(content.categories);
     const shmuz = new Set(content.categories.filter(c=>c.enabled!==false && /^shmuzin$/i.test(c.name.trim())).flatMap(c=>[...getDescendantCategoryIds(tree.all,c.id)]));
     for (const r of home.recordings) r.topicIds = [...tree.rules].filter(([,rule])=>topicMembership(r,rule,shmuz)).map(([id])=>id);
     const numbered = await withDeadline(hotlineShiurNumbers.assign(home.recordings), 1800).catch(() => home.recordings.map((recording) => ({ ...recording, shiurNumber: hotlineShiurNumbers.numberFor(recording.id) })));
-    return normalizeCatalog({ recordings: numbered, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories, holidays: home.holidayShelves });
+    const value = normalizeCatalog({ recordings: numbered, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories, holidays: home.holidayShelves });
+    return { value, externalRecordings };
   });
-  hotlineCatalogPromise = withDeadline(source, 30000).then((value) => {
-    hotlineCatalogCache = { value, loadedAt: Date.now(), expiresAt: Date.now() + 5 * 60 * 1000 };
+  hotlineCatalogPromise = withDeadline(source, 30000).then(({ value, externalRecordings }) => {
+    hotlineCatalogCache = { value, externalRecordings, loadedAt: Date.now(), expiresAt: Date.now() + (externalRecordings ? 5 * 60 * 1000 : 15 * 1000) };
     return value;
   }).finally(() => { hotlineCatalogPromise = null; });
   return hotlineCatalogPromise;

@@ -30,10 +30,11 @@ type ApiRecording = RecordingFolderMetadata & {
   coverUrl?: string | null;
   recordedDateLabel?: string | null;
   durationSeconds?: number | null;
+  autoStartSeconds?: number;
   shiurStartSeconds?: number | null;
   shiurStartSource?: 'automatic' | 'manual' | null;
   shiurStartConfidence?: number | null;
   shiurSkipEnabled?: boolean;
 };
-export function toListenerRecording(recording: ApiRecording): ListenerRecording { return { id: recording.id, title: normalizeRecordingTitle(recording.title), speaker: recording.rabbiName || 'Shivti', category: recordingFolderLabel(recording), description: recording.description, recordedDateLabel: recording.recordedDateLabel ?? null, durationSeconds: recording.durationSeconds, source: apiUrl(recording.streamUrl), coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null, coverAsset: fallbackCover, shiurStartSeconds: recording.shiurStartSeconds ?? null, shiurStartSource: recording.shiurStartSource ?? null, shiurStartConfidence: recording.shiurStartConfidence ?? null, shiurSkipEnabled: recording.shiurSkipEnabled ?? (typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0), }; }
+export function toListenerRecording(recording: ApiRecording): ListenerRecording { return { id: recording.id, title: normalizeRecordingTitle(recording.title), speaker: recording.rabbiName || 'Shivti', category: recordingFolderLabel(recording), description: recording.description, recordedDateLabel: recording.recordedDateLabel ?? null, durationSeconds: recording.durationSeconds, source: apiUrl(recording.streamUrl), coverUrl: recording.coverUrl ? apiUrl(recording.coverUrl) : recording.rabbiPhotoUrl ? apiUrl(recording.rabbiPhotoUrl) : null, coverAsset: fallbackCover, autoStartSeconds: recording.autoStartSeconds, shiurStartSeconds: recording.shiurStartSeconds ?? null, shiurStartSource: recording.shiurStartSource ?? null, shiurStartConfidence: recording.shiurStartConfidence ?? null, shiurSkipEnabled: recording.shiurSkipEnabled ?? (typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0), }; }
 export async function loadListenerRecordings() { const response = await fetch(apiUrl('/api/home')); const payload = await response.json() as { recordings?: ApiRecording[]; error?: string }; if (!response.ok) throw new Error(payload.error || 'Unable to load recordings'); return (payload.recordings || []).map(toListenerRecording); }

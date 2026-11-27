@@ -14,6 +14,9 @@ const { normalizeCatalog, decodeToken } = require('./hotline');
   }));
   recordings[14].title = 'מָעוֹז צוּר – Chanukah';
   recordings[32].title = 'Kiddushin Daf 42a';
+  Object.assign(recordings[33], {
+    streamUrl: 'https://media.example.com/shiur.mp3', source: 'torahanytime', autoStartSeconds: 4,
+  });
   const catalog = normalizeCatalog({ recordings, featured: [...recordings], parsha: [recordings[0]], categories: [
     { id:'kiddushin', name:'Kiddushin' }, {id:'bekiyus', name:'Bekiyus', parentId:'kiddushin'},
   ] });
@@ -82,6 +85,14 @@ const { normalizeCatalog, decodeToken } = require('./hotline');
   assert.match(featured,/numDigits="2"/);
   assert.doesNotMatch(featured,/press 32/);
   assert.match(await step(featured,''),/press 13/);
+  const importedList = await step(featuredRabbis, '2');
+  const importedPlay = await step(importedList, '1');
+  assert.equal(state(importedPlay).offsetSeconds, 4);
+  const audioUrl = new URL(importedPlay.match(/<Play>([^<]+)/)[1]);
+  const importedAudio = decodeToken(audioUrl.pathname.split('/').pop(), secret, clock);
+  assert.equal(importedAudio.kind, 'external');
+  assert.equal(importedAudio.offsetSeconds, 4);
+  assert.equal(state(await step(importedPlay, '1')).offsetSeconds, 4);
   const play = await step(featured,'32');
   assert.equal(state(play).recordingId,'shiur-32');
   assert.equal(state(await step(play,'#')).recordingId,'shiur-33');

@@ -34,6 +34,7 @@ type Shiur = {
   coverAsset: number;
   durationSeconds?: number | null;
   recordedDateLabel?: string | null;
+  autoStartSeconds?: number;
   shiurStartSeconds?: number | null;
   shiurSkipEnabled?: boolean;
 };
@@ -56,6 +57,7 @@ type DriveShiur = {
   new?: boolean;
   playCount?: number;
   durationSeconds?: number | null;
+  autoStartSeconds?: number;
   shiurStartSeconds?: number | null;
   shiurSkipEnabled?: boolean;
 };
@@ -93,6 +95,7 @@ function toShiur(recording: DriveShiur): Shiur {
     coverAsset: fallbackCover,
     durationSeconds: recording.durationSeconds ?? null,
     recordedDateLabel: recording.recordedDateLabel ?? null,
+    autoStartSeconds: recording.autoStartSeconds,
     shiurStartSeconds: recording.shiurStartSeconds ?? null,
     shiurSkipEnabled: recording.shiurSkipEnabled ?? false,
   };

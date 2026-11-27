@@ -16,6 +16,7 @@ export type ListenerRecording = {
   recordedDateLabel?: string | null;
   description?: string;
   durationSeconds?: number | null;
+  autoStartSeconds?: number;
   shiurStartSeconds?: number | null;
   shiurStartSource?: 'automatic' | 'manual' | null;
   shiurStartConfidence?: number | null;
@@ -158,6 +159,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const hydrated = useRef(false);
   const restorePending = useRef<string | null>(null);
   const startPending = useRef<{ id: string; seconds: number } | null>(null);
+  const playbackRequest = useRef(0);
   const lastRecentId = useRef<string | null>(null);
   const wasPlaying = useRef(false);
   const lastSavedRecordingId = useRef<string | null>(null);
@@ -214,15 +216,15 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (status.didJustFinish) {
-      if (repeatMode === 'one' && activeRecording) {
-        player.seekTo(0);
-        player.play();
+      if (activeRecording && (repeatMode === 'one' || (repeatMode === 'all' && queue.length === 1))) {
+        const start = Math.min(activeRecording.autoStartSeconds ?? 0, Math.max(0, status.duration - 1));
+        const request = playbackRequest.current;
+        const restart = () => { if (playbackRequest.current === request) player.play(); };
+        void player.seekTo(start).then(restart, restart);
         return;
       }
       if (activeRecording) setPositions((current) => { const nextPositions = { ...current }; delete nextPositions[activeRecording.id]; return nextPositions; });
-      if (repeatMode === 'all' && activeRecording && queue.length === 1) {
-        play(activeRecording, queue);
-      } else next();
+      next();
     }
   }, [status.didJustFinish]);
 
@@ -287,11 +289,12 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const pending = startPending.current;
-    if (!pending || activeRecording?.id !== pending.id || status.duration <= 0) return;
-    player.seekTo(Math.min(pending.seconds, Math.max(0, status.duration - 1)));
+    if (!pending || activeRecording?.id !== pending.id || !status.isLoaded || status.duration <= 0) return;
+    const request = playbackRequest.current;
+    const resume = () => { if (playbackRequest.current === request) player.play(); };
     startPending.current = null;
-    player.play();
-  }, [activeRecording, player, status.duration]);
+    void player.seekTo(Math.min(pending.seconds, Math.max(0, status.duration - 1))).then(resume, resume);
+  }, [activeRecording, player, status.duration, status.isLoaded]);
 
   const orderedQueue = useMemo(() => queue, [queue]);
   const play = (recording: ListenerRecording, nextQueue = queue, startAtSeconds?: number) => {
@@ -302,8 +305,13 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     savePosition();
     setActiveRecording(recording);
     setQueue(nextQueue.length ? nextQueue : [recording]);
-    restorePending.current = startAtSeconds === undefined ? recording.id : null;
-    startPending.current = typeof startAtSeconds === 'number' && startAtSeconds > 0 ? { id: recording.id, seconds: startAtSeconds } : null;
+    playbackRequest.current += 1;
+    const automaticStart = recording.autoStartSeconds ?? 0;
+    const saved = positions[recording.id];
+    const canResume = saved > 5 && (!recording.durationSeconds || saved < recording.durationSeconds - 5);
+    const initialPosition = startAtSeconds ?? (automaticStart > 0 && canResume ? saved : automaticStart);
+    restorePending.current = startAtSeconds === undefined && automaticStart === 0 ? recording.id : null;
+    startPending.current = initialPosition > 0 ? { id: recording.id, seconds: initialPosition } : null;
     player.replace(recording.source);
     applyPlaybackRate(playbackRate);
     if (!startPending.current) player.play();
@@ -328,7 +336,10 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   };
   const previous = () => {
     if (!activeRecording || !orderedQueue.length) return;
-    if (status.currentTime > 5) { player.seekTo(0); return; }
+    if (status.currentTime > (activeRecording.autoStartSeconds ?? 0) + 5) {
+      player.seekTo(activeRecording.autoStartSeconds ?? 0);
+      return;
+    }
     const index = orderedQueue.findIndex((item) => item.id === activeRecording.id);
     const previousRecording = orderedQueue[index - 1];
     if (previousRecording) play(previousRecording, orderedQueue);
