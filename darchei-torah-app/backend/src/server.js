@@ -2327,7 +2327,7 @@ if (require.main === module) {
     }
   });
 
-  if (isHotlineEnabled() && process.env.HOTLINE_REALTIME_PLAYBACK !== 'false') {
+  if (isHotlineEnabled() && process.env.HOTLINE_REALTIME_PLAYBACK === 'true') {
     hotlineStream.attach(server);
     hotlineStreamEnabled = true;
   }
