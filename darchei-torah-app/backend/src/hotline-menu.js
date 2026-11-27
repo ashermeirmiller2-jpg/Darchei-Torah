@@ -1,7 +1,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 const {
   audioTokenFor, categoryMenuItems, decodeToken, encodeToken, gather, sayHotline: say,
-  spokenRecordingLabel, spokenRecordingTitle, twiml, xmlEscape,
+  spokenRecordingLabel, spokenRecordingTitle, redirect, twiml, xmlEscape,
 } = require('./hotline');
 const { titleKeys } = require('./hotline-library');
 const { withDeadline } = require('./hotline-reliability');
@@ -22,7 +22,7 @@ function surname(rabbi) {
 
 function createHotlineMenu({
   getCatalog, secret, actionUrl, audioBaseUrl, library, getHolidayNames = () => [],
-  audioStatus = () => null, now = Date.now, log = () => {},
+  audioStatus = () => null, offerStream = () => null, takeStream = () => null, now = Date.now, log = () => {},
 }) {
   function listen(callId, state, audio, options) {
     const action = new URL(actionUrl());
@@ -212,7 +212,7 @@ function createHotlineMenu({
   function position(state, recording, at) {
     const status = audioStatus(state.playbackId);
     const started = status?.startedAt;
-    const elapsed = state.paused || !started || status?.preparing
+    const elapsed = state.paused || !started || status?.preparing || status?.streaming
       ? 0 : Math.max(0, Math.min(at, status.failedAt || at) - started) / 1000 * (state.rate || 1);
     const duration = Number(status?.duration || recording?.durationSeconds);
     const offset = Math.floor((status?.offsetSeconds ?? state.offsetSeconds ?? 0) + elapsed);
@@ -236,7 +236,7 @@ function createHotlineMenu({
       rate: rates.includes(state.rate) ? state.rate : 1,
       paused: state.paused || undefined, retry: state.retry || undefined,
       playbackId: state.paused ? undefined : randomUUID(), playedAt: now(),
-      spot: state.spot, recoveryOffset: state.recoveryOffset,
+      spot: state.spot, recoveryOffset: state.recoveryOffset, legacy: state.legacy,
     };
     library?.track(callerId, callId, next, recording);
     const message = prefix + (announce ? `Now playing ${listLabel(list, recording)}. ` : '');
@@ -244,6 +244,16 @@ function createHotlineMenu({
       return listen(callId, next, say(message + 'Paused. Press 2 to resume.') + '<Pause length="60"/>');
     }
     const token = audioTokenFor(recording, secret(), next.offsetSeconds, next.playbackId, next.rate);
+    const stream = state.legacy ? null : offerStream(token, callId, next);
+    if (stream) {
+      const action = new URL(actionUrl());
+      action.searchParams.set('state', encodeToken({ ...next, streamId: stream.id, callId, v: 2, layout: 29 }, secret(), now(), 21600));
+      const url = new URL('/api/hotline/stream', audioBaseUrl());
+      url.protocol = 'wss:';
+      return twiml([(message ? say(message) : ''),
+        `<Connect><Stream url="${xmlEscape(url.toString())}" authBearerToken="${xmlEscape(stream.bearer)}" realtime="true"/></Connect>`,
+        redirect(action.toString())]);
+    }
     const play = `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(token)}`)}</Play>`;
     return listen(callId, next, (message ? say(message) : '') + play, { timeout: 1 });
   }
@@ -397,6 +407,19 @@ function createHotlineMenu({
       if (state.mode === 'rabbi-directory') return announceList(catalog, callId, { kind: 'rabbis', group: digit });
       if (state.mode === 'time') return announceList(catalog, callId, { kind: 'shmuz', minutes: Number(digit) });
       if (state.mode === 'daf') return announceList(catalog, callId, { kind: 'daf', number: Number(digit) });
+      if (state.mode === 'playing' && state.streamId) {
+        const outcome = takeStream(state.streamId, callId);
+        const recording = catalog.recordingsById.get(state.recordingId);
+        if (!recording) return main(callId);
+        const resumed = { ...state, streamId: undefined, offsetSeconds: outcome?.offset ?? state.offsetSeconds };
+        if (outcome?.digit) return await control(catalog, callId, callerId, resumed, outcome.digit, at);
+        if (outcome?.completed) {
+          library?.complete(callerId, state.recordingId, state.list).catch(() => {});
+          library?.stop(callerId, callId, null);
+          return ended(callId, resumed, false);
+        }
+        return playback(catalog, callId, callerId, { ...resumed, legacy: true }, '');
+      }
       if (['playing', 'speed', 'ended'].includes(state.mode)) return await control(catalog, callId, callerId, state, digit, at);
       if (state.mode !== 'list') return main(callId);
 

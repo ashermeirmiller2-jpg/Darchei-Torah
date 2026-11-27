@@ -26,6 +26,7 @@ const { probeEmbeddedTitle } = require('./embedded-title');
 const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
 const { audioTokenFor, decodeToken, exactWebhookUrl, introAudioUrlForCall, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
+const { createHotlineStream } = require('./hotline-stream');
 const { createHotlineMenu } = require('./hotline-menu');
 const { startHotlineFailoverSetup } = require('./hotline-failover');
 const { createCallerLibrary } = require('./hotline-library');
@@ -1330,7 +1331,22 @@ app.post('/api/admin/hotline-contacts', requireAdmin, express.text({ type: ['tex
     res.status(invalid ? 400 : 503).json({ error: invalid ? error.message : 'Unable to save contacts. Please retry.' });
   }
 });
+const hotlineStream = createHotlineStream({
+  directory: path.join(dataDirectory, 'hotline-stream'),
+  secret: hotlineSecret,
+  decode: decodeToken,
+  encode: require('./hotline').encodeToken,
+  onPosition: (id, offsetSeconds, duration) => updateHotlinePlayback(id, {
+    streaming: true, startedAt: Date.now(), offsetSeconds, duration,
+  }),
+});
+let hotlineStreamEnabled = false;
 const hotlineMenus = createHotlineMenu({
+  offerStream: (token, callId, state) => {
+    if (!hotlineStreamEnabled) return null;
+    return hotlineStream.offer(hotlineAudioCache.keyFor(decodeToken(token, hotlineSecret())) + ':' + state.rate, callId, state);
+  },
+  takeStream: (id, callId) => hotlineStream.take(id, callId),
   getHolidayNames: (at) => getHolidayShelves([], new Date(at), recordingTimeZone, hebcalIsrael).map((holiday) => holiday.name),
   audioStatus: (id) => hotlinePlaybackStatus.get(id),
   library: hotlineCallerLibrary,
@@ -1409,7 +1425,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 31 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 32 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1607,13 +1623,21 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
     catch (error) { controller.abort(); throw error; }
     return hotlineCompatibleAudio(upstream);
   };
+  const prepareStream = entry => {
+    if (hotlineStreamEnabled && token.playbackId && req.method !== 'HEAD') {
+      hotlineStream.prepare(hotlineAudioCache.keyFor(token) + ':' + rate, entry, rate);
+    }
+  };
   try {
     if (offset || rate !== 1) {
       const cached = await hotlineAudioCache.get(token);
-      if (cached?.path) return await streamAudioFromOffset(cached, offset, res, onStart, rate);
+      if (cached?.path) {
+        prepareStream(cached);
+        return await streamAudioFromOffset(cached, offset, res, onStart, rate);
+      }
       try {
         await streamHotlineLiveSeek(token, offset, res, onStart, rate, deadline);
-        if (req.method !== 'HEAD') hotlineAudioCache.open(token, openSource).catch(() => {});
+        if (req.method !== 'HEAD') hotlineAudioCache.open(token, openSource).then(prepareStream).catch(() => {});
         return;
       } catch (error) {
         if (res.destroyed || res.headersSent) throw error;
@@ -1621,6 +1645,7 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
       }
     }
     const download = hotlineAudioCache.open(token, openSource, (offset || rate !== 1) ? null : res, onStart);
+    download.then(prepareStream).catch(() => {});
     const entry = await withDeadline(download, Math.max(1, deadline - performance.now()), preparing);
     if (res.destroyed || res.headersSent || res.writableEnded || entry?.streamed) return;
     if (!entry) return unavailable();
@@ -2287,7 +2312,7 @@ function startMediaMaintenance() {
 }
 
 if (require.main === module) {
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
     startMediaMaintenance();
     chavruta?.start();
@@ -2298,6 +2323,11 @@ if (require.main === module) {
       setInterval(() => { getHotlineCatalog().catch(() => {}); hotlineMonitor.flush().catch(() => {}); }, 60_000).unref();
     }
   });
+
+  if (isHotlineEnabled() && process.env.HOTLINE_REALTIME_PLAYBACK !== 'false') {
+    hotlineStream.attach(server);
+    hotlineStreamEnabled = true;
+  }
 
   Promise.all([initializeRecordingCalendar(), initializeHomeCalendar()]).catch((error) => {
     console.error('Unable to initialize recording calendar', error?.message || error);

@@ -122,7 +122,7 @@ function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus 
     const { state, duration } = active;
     const status = audioStatus(state.playbackId);
     const startedAt = state.playbackId ? status?.startedAt : state.playedAt;
-    const elapsed = state.paused || status?.preparing || !startedAt ? 0 : Math.max(0, Math.min(completedAt, status?.failedAt || completedAt) - startedAt) / 1000 * (state.rate || 1);
+    const elapsed = state.paused || status?.preparing || status?.streaming || !startedAt ? 0 : Math.max(0, Math.min(completedAt, status?.failedAt || completedAt) - startedAt) / 1000 * (state.rate || 1);
     const offsetSeconds = Math.floor((status?.offsetSeconds ?? state.offsetSeconds) + elapsed);
     const actualDuration = status?.duration || duration;
     return (actualDuration && offsetSeconds >= actualDuration ? complete(id, state.recordingId, state.list) : Promise.resolve()).then(() => bookmark(id, actualDuration && offsetSeconds >= actualDuration ? null : { recordingId: state.recordingId, offsetSeconds, list: state.list, rate: state.rate, autoNext: state.autoNext }, completedAt)).then((saved) => {
