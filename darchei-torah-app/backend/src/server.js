@@ -124,7 +124,7 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart, rate = 
     const offset = duration > 0 && offsetSeconds >= duration - 1 ? Math.max(0, duration - 5) : offsetSeconds;
     if (res.destroyed) return;
     transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-ss', String(offset), '-i', entry.path,
+      '-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-ss', String(offset), '-i', entry.path,
       ...(rate !== 1 ? ['-af', `atempo=${rate}`] : []),
       '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
     ]);
@@ -211,6 +211,8 @@ let githubBranchPromise = null;
 const persistentCache = new Map();
 const persistentCacheTtlMs = 30 * 1000;
 const maxPersistentCacheEntries = 64;
+const maxPersistentCacheBytes = 20 * 1024 * 1024;
+const maintenanceMemoryReserve = 128 * 1024 * 1024;
 let contentMutationTail = Promise.resolve();
 let analyticsMutationTail = Promise.resolve();
 let torahAnytimeCache = null;
@@ -224,6 +226,22 @@ function setBoundedCache(cache, key, value, maxEntries) {
     if (oldestKey === undefined) break;
     cache.delete(oldestKey);
   }
+}
+
+function cacheStoredFile(relativePath, value) {
+  persistentCache.delete(relativePath);
+  if (value.length > maxPersistentCacheBytes) return;
+  setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
+  let retainedBytes = 0;
+  for (const [key, entry] of [...persistentCache].reverse()) {
+    retainedBytes += entry.value.length;
+    if (retainedBytes > maxPersistentCacheBytes) persistentCache.delete(key);
+  }
+}
+
+function hasMaintenanceHeadroom() {
+  // availableMemory reflects the container limit and includes other processes.
+  return typeof process.availableMemory !== 'function' || process.availableMemory() >= maintenanceMemoryReserve;
 }
 
 app.use((req, res, next) => {
@@ -318,7 +336,7 @@ async function readStoredFile(relativePath, { strict = false, fresh = false } = 
   if (!githubContentsEnabled) {
     try {
       const value = await fsp.readFile(path.join(dataDirectory, relativePath));
-      setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
+      cacheStoredFile(relativePath, value);
       return value;
     } catch (error) {
       if (error.code === 'ENOENT') return null;
@@ -338,7 +356,7 @@ async function readStoredFile(relativePath, { strict = false, fresh = false } = 
   }
   if (!content?.content) throw storageError('GitHub content storage returned an unreadable file', 502);
   const value = Buffer.from(content.content.replace(/\n/g, ''), 'base64');
-  setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
+  cacheStoredFile(relativePath, value);
   return value;
 }
 
@@ -374,7 +392,7 @@ async function writeStoredFile(relativePath, bytes, message, options = {}) {
     });
     if (!response.ok) throw storageError(`Unable to write GitHub content storage (${response.status})`, response.status);
   }
-  setBoundedCache(persistentCache, relativePath, { createdAt: Date.now(), value }, maxPersistentCacheEntries);
+  cacheStoredFile(relativePath, value);
 }
 
 async function deleteStoredFile(relativePath, message) {
@@ -585,7 +603,7 @@ async function listRecordingEntries(parentId, ownerFolder = null, visited = new 
 
 let durationHydrationInFlight = false;
 async function scheduleDurationHydration(discovery) {
-  if (durationHydrationInFlight) return;
+  if (durationHydrationInFlight || !hasMaintenanceHeadroom()) return;
   const missing = discovery.entries.filter(({ file }) => !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis)));
   if (!missing.length) return;
   durationHydrationInFlight = true;
@@ -597,8 +615,9 @@ async function scheduleDurationHydration(discovery) {
       const hasDuration = Number.isFinite(Number(saved.durationSeconds)) && Number(saved.durationSeconds) > 0;
       const recentlyProbed = saved.durationProbedAt && Date.now() - Date.parse(saved.durationProbedAt) < durationProbeCooldownMs;
       return !hasDuration && !recentlyProbed;
-    }).slice(0, 6);
+    }).slice(0, 2);
     for (const { file } of candidates) {
+      if (!hasMaintenanceHeadroom()) break;
       await hydrateRecordingAnalysis(content, file);
     }
   } catch (error) {
@@ -610,7 +629,6 @@ async function scheduleDurationHydration(discovery) {
 
 async function getRecordingDiscovery() {
   if (discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs) {
-    scheduleDurationHydration(discoveryCache).catch(() => {});
     return discoveryCache;
   }
   if (discoveryPromise) return discoveryPromise;
@@ -623,9 +641,7 @@ async function getRecordingDiscovery() {
     return value;
   })();
   try {
-    const value = await discoveryPromise;
-    scheduleDurationHydration(value).catch(() => {});
-    return value;
+    return await discoveryPromise;
   } finally {
     discoveryPromise = null;
   }
@@ -831,7 +847,7 @@ const defaultContent = {
   carousel: [],
 };
 async function readContent() { const bytes = await readStoredFile('content.json'); return bytes ? { ...defaultContent, ...JSON.parse(bytes.toString('utf8')) } : { ...defaultContent }; }
-async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); categorySnapshot=null; hotlineCatalogCache=null; }
+async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); categorySnapshot=null; if (hotlineCatalogCache) hotlineCatalogCache.expiresAt = 0; }
 function enqueueContentMutation(operation) {
   const result = contentMutationTail.then(operation, operation);
   contentMutationTail = result.catch(() => {});
@@ -931,12 +947,12 @@ async function detectSpeechStartFromAudioFile(filePath) {
   const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
   const ffprobe = process.env.FFPROBE_PATH || 'ffprobe';
   try {
-    const probeResult = await runCommand(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath]);
+    const probeResult = await runCommand(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath], { timeout: 15000 });
     const durationSeconds = Number.parseFloat((probeResult.stdout || '').trim());
     const analysisWindow = Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.min(durationSeconds, 120) : 120;
     let stderr;
     try {
-      ({ stderr } = await runCommand(ffmpeg, ['-hide_banner', '-t', String(analysisWindow), '-i', filePath, '-af', 'silencedetect=noise=-30dB:d=0.5', '-f', 'null', '-'], { maxBuffer: 64 * 1024 * 1024 }));
+      ({ stderr } = await runCommand(ffmpeg, ['-hide_banner', '-nostats', '-threads', '1', '-filter_threads', '1', '-i', filePath, '-t', String(analysisWindow), '-map', '0:a:0', '-vn', '-af', 'silencedetect=noise=-30dB:d=0.5', '-f', 'null', '-'], { maxBuffer: 1024 * 1024, timeout: 20000 }));
     } catch (error) {
       stderr = error.stderr || '';
       if (!/silence_(?:start|end)|time=/.test(stderr)) return null;
@@ -1390,7 +1406,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 29 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 30 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1434,7 +1450,7 @@ async function hotlineCompatibleAudio(source, offset = 0) {
     }
   }
   const transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-i', inputPath,
+    '-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-i', inputPath,
     ...(offset ? ['-ss', String(offset)] : []),
     '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
   ]);
@@ -1931,7 +1947,7 @@ async function rabbiJpeg(id, bytes) {
       const input = path.join(directory, 'input');
       const output = path.join(directory, 'cover.jpg');
       await fsp.writeFile(input, bytes);
-      await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner','-loglevel','error','-i',input,'-frames:v','1','-q:v','2',output], { timeout:15000 });
+      await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-max_pixels', '16777216', '-i', input, '-frames:v', '1', '-threads', '1', '-q:v', '2', output], { timeout:15000 });
       return await fsp.readFile(output);
     } finally { await fsp.rm(directory, {recursive:true,force:true}); }
   })();
@@ -1941,6 +1957,7 @@ async function rabbiJpeg(id, bytes) {
 async function convertExistingRabbiCovers() {
   const content = await readContent();
   for (const rabbi of content.rabbis) {
+    if (!hasMaintenanceHeadroom()) return false;
     if (!rabbi.photoUrl?.startsWith('/api/rabbis/')) continue;
     if (await readStoredFile(`rabbis/${rabbi.id}.jpg`)) continue;
     for (const type of ['png','webp']) {
@@ -1953,6 +1970,7 @@ async function convertExistingRabbiCovers() {
       break;
     }
   }
+  return true;
 }
 
 app.post('/api/admin/rabbis/:id/photo', requireAdmin, upload.single('image'), async (req, res) => {
@@ -2205,19 +2223,30 @@ app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(r
 app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 const chavruta = require('./chavruta').mountChavruta(app, verifySignalWireSignature);
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
-function startDurationHydrationWorker() {
-  const refresh = () => {
-    getRecordingDiscovery().catch((error) => console.error('duration hydration refresh failed', safeErrorCode(error)));
+function startMediaMaintenance() {
+  let coversMigrated = false;
+  let running = false;
+  const refresh = async () => {
+    if (running || !hasMaintenanceHeadroom()) return;
+    running = true;
+    try {
+      await scheduleDurationHydration(await getRecordingDiscovery());
+      if (!coversMigrated && hasMaintenanceHeadroom()) coversMigrated = await convertExistingRabbiCovers();
+    } catch (error) {
+      console.error('media maintenance failed', safeErrorCode(error));
+    } finally {
+      running = false;
+    }
   };
-  setTimeout(refresh, 5_000).unref();
+  // Let the listening catalog warm before starting optional media work.
+  setTimeout(refresh, 60_000).unref();
   setInterval(refresh, durationHydrationRefreshMs).unref();
 }
 
 if (require.main === module) {
   app.listen(port, () => {
     console.log(`Shivti backend listening on ${port}`);
-    startDurationHydrationWorker();
-    convertExistingRabbiCovers().catch(error=>console.error('Rabbi cover migration failed',error.message));
+    startMediaMaintenance();
     chavruta?.start();
     if (isHotlineEnabled()) {
       getHotlineCatalog().catch(() => {});
