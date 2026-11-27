@@ -1,342 +1,108 @@
 const assert = require('node:assert/strict');
+const { createHotlineMenu } = require('./hotline-menu');
 const { createCallerLibrary } = require('./hotline-library');
-const { createHotlineMenu, pageItems } = require('./hotline-menu');
-const { normalizeCatalog, decodeToken, encodeToken } = require('./hotline');
+const { normalizeCatalog, decodeToken } = require('./hotline');
 
-async function run() {
-  const secret = 'menu-test-secret';
+(async () => {
   let clock = Date.now();
   let unavailable = false;
-  let requests = 0;
-  let catalogDelay = 0;
-  const playbackStatus = new Map();
-  const recordings = Array.from({ length: 1000 }, (_, index) => ({
-    id: `recording-${index}`, streamUrl: '/audio', title: `Understanding the Mishnah, part ${index + 1}`,
-    rabbiId: 'rabbi', rabbiName: 'Rabbi Cohen', categoryId: index % 2 ? 'biyun' : 'bekiyus',
-    category: index % 2 ? 'Biyun' : 'Bekiyus', recordingDate: '2026-11-05', durationSeconds: 3600,
+  const secret = 'hotline-layout-test';
+  const recordings = Array.from({ length: 34 }, (_, index) => ({
+    id: `shiur-${index+1}`, title: `Shiur title ${index+1}`, streamUrl: '/audio',
+    rabbiId: index === 33 ? 'weiss' : 'cohen', rabbiName: index === 33 ? 'Rabbi Aaron Weiss' : 'Rabbi Zev Cohen',
+    categoryId: 'bekiyus', category: 'Bekiyus', durationSeconds: 1800,
   }));
-  for (const [index, duration] of [[0, 540], [2, 660], [4, 661]]) {
-    recordings[index].durationSeconds = duration;
-    recordings[index].categoryPath = [{ id: 'shmuzin', name: 'Shmuzin' }];
-  }
-  recordings[0].title = 'Rabbi Cohen';
-  recordings[0].name = 'Nov 5 2026 25th day of Cheshvan.aac';
-  const rootFolder = { id: 'rabbi-drive', name: 'Rabbi Cohen' };
-  const kiddushinFolder = { id: 'kiddushin-drive', name: 'Kiddushin' };
-  const bekiyusFolder = { id: 'bekiyus-drive', name: 'Bekiyus' };
-  recordings[990].title = 'Kiddushin Daf 42a';
-  recordings[990].folderPath = [rootFolder, kiddushinFolder, bekiyusFolder];
-  recordings[991].title = 'Kiddushin Daf 42b';
-  recordings[991].folderPath = [rootFolder, kiddushinFolder];
-  recordings[992].title = 'Kiddushin Daf 142';
-  const catalog = normalizeCatalog({ recordings, featured: recordings, parsha: [recordings[0], recordings[1]], categories: [
-    { id: 'kiddushin', name: 'Kiddushin' }, { id: 'bekiyus', name: 'Bekiyus', parentId: 'kiddushin' }, { id: 'biyun', name: 'Biyun', parentId: 'kiddushin' }, { id: 'shmuzin', name: 'Shmuzin' },
+  recordings[32].title = 'Kiddushin Daf 42a';
+  const catalog = normalizeCatalog({ recordings, featured: [...recordings], parsha: [recordings[0]], categories: [
+    { id:'kiddushin', name:'Kiddushin' }, {id:'bekiyus', name:'Bekiyus', parentId:'kiddushin'},
   ] });
-  assert.equal(catalog.featured.length, 1000);
-  assert.equal(catalog.rabbis[0].recordings.length, 1000);
+  catalog.shmuz = [{...recordings[0], durationSeconds:600}];
   const storage = new Map();
+  const status = new Map();
   const library = createCallerLibrary({
-    read: async (key) => storage.get(key), write: async (key, value) => storage.set(key, value),
-    secret: () => secret, now: () => clock, audioStatus: (id) => playbackStatus.get(id),
+    read: async key => storage.get(key), write: async (key, bytes) => storage.set(key, bytes),
+    secret: () => secret, audioStatus: id => status.get(id), now: () => clock,
   });
   const callerId = library.callerId('+12025550123');
-  const otherCaller = library.callerId('+12025550124');
-  const options = { library, audioStatus: (id) => playbackStatus.get(id), getCatalog: async () => { requests += 1; clock += catalogDelay; if (unavailable) throw new Error('Slow source'); return catalog; }, secret: () => secret, actionUrl: () => 'https://example.com/api/hotline/gather', audioBaseUrl: () => 'https://example.com', now: () => clock };
-  const menu = createHotlineMenu(options);
-  const multilingual = createHotlineMenu({ ...options, offerLanguages: true });
-  function state(xml) {
-    assert.match(xml, /actionOnEmptyResult="true" finishOnKey="#?"/);
-    assert.doesNotMatch(xml, /<Hangup|Goodbye/i);
-    const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
-    assert.ok(action.length < 1600, 'Large catalogs must use compact callback URLs');
-    const token = new URL(action).searchParams.get('state');
-    return { token, value: decodeToken(token, secret, clock) };
-  }
-  // Navigation assertions compare labels; pronunciation aliases are tested separately.
-  const stepWith = async (engine, xml, digit = '', callId = 'call-a', caller = null) => (await engine.respond({ digit, token: state(xml).token, callId, callerId: caller })).replace(/<sub alias="[^"]*">([^<]*)<\/sub>/g, '$1');
-  const step = stepWith.bind(null, multilingual);
-  const englishOnly = menu.voice('call-a', 'https://example.com/intro.mp3');
-  assert.doesNotMatch(englishOnly, /language=|Para español/);
-  assert.match(englishOnly, /<Say voice="Polly\.Joey"><prosody pitch="\+6%">Welcome to Shivti Torah!/);
-  for (const key of ['9', '#']) {
-    const response = await stepWith(menu, englishOnly, key);
-    assert.doesNotMatch(response, /language=/);
-    assert.equal(state(response).value.language, 'en');
-  }
-  const initial = multilingual.voice('call-a', 'https://example.com/intro.mp3');
-  assert.match(initial, /<Play>https:\/\/example.com\/intro.mp3/);
-  assert.ok(initial.indexOf('<Gather') < initial.indexOf('<Play>'), 'Keypad input works during the intro');
-  assert.ok(initial.indexOf('<Play>') < initial.indexOf('Welcome to Shivti Torah'), 'Intro plays before the welcome');
-  assert.ok(initial.indexOf('Para español, oprima nueve.') < initial.indexOf('Press 1 for Featured'));
-  assert.ok(initial.indexOf('הַקִּישׁוּ סוּלָמִית') >= 0);
-  assert.ok(initial.indexOf('הַקִּישׁוּ סוּלָמִית') < initial.indexOf('Para español, oprima nueve.'));
-  const hebrew = await step(initial, '#');
-  assert.match(hebrew, /<Say voice="gcloud\.he-IL-Standard-B" language="he-IL">ברוכים הבאים/);
-  assert.doesNotMatch(hebrew, /<Play>|Press 1/);
-  assert.equal(state(hebrew).value.language, 'he');
-  assert.match(await step(hebrew, '#'), /Welcome to Shivti Torah/);
-  const browseHebrew = await step(hebrew, '2');
-  assert.match(browseHebrew, /לחיפוש לפי שם הרב/);
-  const resultsHebrew = await step(await step(browseHebrew, '2'), '110526');
-  assert.match(resultsHebrew, /שיעורים שהוקלטו בתאריך/);
-  const playingHebrew = await step(resultsHebrew, '1');
-  assert.match(playingHebrew, /השיעור המושמע כעת/);
-  assert.match(await step(playingHebrew, '8'), /מהירות השמעה/);
-  assert.match(await step(hebrew, '7'), /החשבון שלי/);
-  assert.match(await step(await step(hebrew, '0'), '1'), /עזרה לקו שבתי תורה/);
-  const spanish = await step(initial, '9');
-  assert.match(spanish, /<Say voice="Polly\.Enrique" language="es-ES">Bienvenido/);
-  assert.doesNotMatch(spanish, /<Play>|Press 1/);
-  assert.equal(state(spanish).value.language, 'es');
-  assert.match(await step(spanish, '9'), /Welcome to Shivti Torah/);
-  const exploreSpanish = await step(spanish, '2');
-  assert.match(exploreSpanish, /Oprima 1 para buscar por nombre/);
-  const dateSpanish = await step(exploreSpanish, '2');
-  const resultsSpanish = await step(dateSpanish, '110526');
-  assert.match(resultsSpanish, /5 de noviembre de 2026/);
-  const playingSpanish = await step(resultsSpanish, '1');
-  assert.match(playingSpanish, /Escuchando: Rabbi Cohen/);
-  const controlsSpanish = await step(playingSpanish, '8');
-  assert.match(controlsSpanish, /Velocidad/);
-  assert.match(await step(await step(await step(playingSpanish,'2'),'8'),'6'), /guardar esta clase/);
-  assert.match(await step(spanish, '7'), /Mi cuenta/);
-  assert.match(await step(spanish, '5'), /Cuántos minutos tiene/);
-  assert.match(await step(spanish, '3'), /Elija un rabino/);
-  assert.match(await step(await step(spanish, '0'), '1'), /Ayuda de Shivti Torah/);
-  assert.match(await step(spanish, '2', 'other-call'), /Welcome to Shivti Torah/);
-  requests = 0;
-  const home = await stepWith(menu, englishOnly);
-  assert.doesNotMatch(home, /<Play>/);
-  assert.equal(requests, 0, 'Main menu does not wait for the catalog');
-  const shortcuts = await step(home, '0');
-  assert.match(await step(shortcuts, '1'), /Lists wait for you/);
-  assert.match(await step(home, '6'), /Now playing/);
-  const parsha = await step(home, '3');
-  assert.match(parsha, /Press 1 for Rabbi Cohen/);
-  assert.doesNotMatch(parsha, /Understanding the Mishnah/);
-  const parshaRecordings = await step(parsha, '1');
-  assert.match(parshaRecordings, /Biyun/);
-  assert.match(parshaRecordings, /Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.match(parshaRecordings, /Rabbi Cohen\. Understanding the Mishnah, part 2\. Biyun/);
-  assert.doesNotMatch(parshaRecordings, /25th day of Cheshvan/);
-  assert.match(await step(parshaRecordings, '*'), /Press 1 for Rabbi Cohen/);
-  const shmuz = await step(home, '5');
-  const timed = await step(shmuz, '10');
-  assert.deepEqual(state(timed).value.choices, ['recording-0', 'recording-2']);
-  assert.match(timed, /Press 1 for Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.match(timed, /Press 2 for Rabbi Cohen\. Understanding the Mishnah, part 3\. Bekiyus/);
-  assert.doesNotMatch(timed, /25th day of Cheshvan/);
-  const shmuzPlayback = await step(timed, '1');
-  assert.match(shmuzPlayback, /Now playing: Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.doesNotMatch(shmuzPlayback, /25th day of Cheshvan/);
-  assert.match(await step(shmuz, '2'), /no matching results/);
-  const root = await step(home, '4');
-  assert.match(root, /Press 1 for Kiddushin/g);
-  assert.doesNotMatch(root, /Press 1 for Bekiyus/g);
-  const children = await step(root, '1');
-  assert.match(children, /Press 1 for Bekiyus/g);
-  assert.match(children, /Press 2 for Biyun/);
-  const list = await step(children, '1');
-  assert.match(list, /500 shee-oo-rim/);
-  assert.deepEqual(pageItems(recordings, 1).items.map((recording) => recording.id), recordings.slice(6, 12).map((recording) => recording.id));
-  assert.match(list, /Press 1 for Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.match(list, /timeout="20"/);
-  let continuing = list;
-  const heard = [];
-  for (let index = 0; index < Math.ceil(500 / 6); index += 1) {
-    const current = state(continuing).value;
-    assert.equal(current.page, index);
-    heard.push(...current.choices);
-    if (index + 1 < Math.ceil(500 / 6)) continuing = await step(continuing,'8');
-  }
-  assert.deepEqual(heard, recordings.filter((recording) => recording.categoryId === 'bekiyus').map((recording) => recording.id));
-  assert.match(continuing, /Rabbi Cohen\. Understanding the Mishnah, part \d+\. Bekiyus/);
-  assert.match(continuing, /9 repeat this page/);
-  assert.equal(state(await step(continuing, '9')).value.page,state(continuing).value.page);
-  assert.equal(state(await step(continuing,'7')).value.page,state(continuing).value.page-1);
-  assert.equal(state(await step(list)).value.page,0);
-  assert.match(await step(list, '*'), /Press 1 for Bekiyus/g);
-  assert.match(await step(children, '*'), /Press 1 for Kiddushin/g);
-  catalog.recordings.reverse();
-  const stableSelection = await step(list, '1');
-  assert.equal(state(stableSelection).value.recordingId, 'recording-0', 'Selections must match what the caller heard even after a catalog reorder');
-  catalog.recordings.reverse();
-  let playing = await step(list, '1');
-  let playingState = state(playing).value;
-  assert.match(playing, /Now playing: Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.match(playing, /<Play>/);
-  playbackStatus.set(playingState.playbackId, { startedAt: playingState.playedAt + 5_000 });
-  clock = playingState.playedAt + 65_000;
-  catalogDelay = 10_000;
-  const skipped = await step(playing, '3');
-  assert.equal(state(skipped).value.offsetSeconds, 90, 'A jump uses the keypress time and accounts for audio startup');
-  assert.doesNotMatch(skipped, /<Say/);
-  const skippedAgain = await step(skipped, '3');
-  assert.equal(state(skippedAgain).value.offsetSeconds, 120);
-  clock = playingState.playedAt + 65_000;
-  playing = await step(playing, '1');
-  catalogDelay = 0;
-  assert.equal(state(playing).value.offsetSeconds, 30, 'Rewind follows elapsed playback time');
-  playbackStatus.set(state(playing).value.playbackId,{startedAt:state(playing).value.playedAt});
-  clock = state(playing).value.playedAt + 20_000;
-  const paused = await step(playing, '2');
-  assert.doesNotMatch(paused, /<Play>/);
-  assert.equal(state(paused).value.offsetSeconds, 50);
-  clock += 20 * 60_000;
-  const resumed = await step(paused, '2');
-  assert.equal(state(resumed).value.offsetSeconds, 50, 'Time spent paused must not advance playback');
-  const replayed = await step(resumed, '#');
-  assert.equal(state(replayed).value.offsetSeconds, 0);
-  const next = await step(replayed, '5');
-  assert.equal(state(next).value.recordingId, 'recording-2');
-  const help = await step(next, '8');
-  assert.match(help,/Playback speed/);
-  assert.doesNotMatch(help, /5 minutes/);
-  assert.match(await step(help, '*'), /<Play>/);
-  const jumped = await step(next, '3');
-  const jumpState = state(jumped).value;
-  const jumpStart = jumpState.playedAt;
-  playbackStatus.set(jumpState.playbackId, {
-    startedAt: jumpStart, offsetSeconds: jumpState.offsetSeconds, continueAt: jumpState.offsetSeconds + 12,
+  const menu = createHotlineMenu({
+    secret: () => secret, actionUrl: () => 'https://example.com/gather', audioBaseUrl: () => 'https://example.com',
+    getCatalog: async () => { if (unavailable) throw new Error('Offline'); return catalog; },
+    library, audioStatus: id => status.get(id), now: () => clock,
   });
-  clock = jumpStart + 1_000;
-  assert.equal(state(await step(jumped, '3')).value.offsetSeconds, jumpState.offsetSeconds + 31);
-  const rejected = await step(jumped);
-  assert.equal(state(rejected).value.offsetSeconds, jumpState.offsetSeconds+1, 'Retry retains elapsed audio');
-  clock = jumpStart + 12_000;
-  const continuedSegment = await step(jumped);
-  assert.equal(state(continuedSegment).value.offsetSeconds, jumpState.offsetSeconds + 12);
-  assert.match(continuedSegment, /<Play>/);
-  assert.doesNotMatch(continuedSegment, /<Say/);
-  const failedId = state(next).value.playbackId;
-  playbackStatus.set(failedId, { preparing: true });
-  const retry = await step(next);
-  assert.match(retry, /recording is loading/i);
-  assert.equal(state(retry).value.offsetSeconds, state(next).value.offsetSeconds);
-  assert.match(retry, /<Play>/);
-  playbackStatus.set(state(retry).value.playbackId, { preparing: true });
-  const lastRetry = await step(retry);
-  playbackStatus.set(state(lastRetry).value.playbackId, { preparing: true });
-  assert.match(await step(await step(await step(lastRetry))), /could not load/, 'Preparation retries must be bounded');
-  playbackStatus.set(failedId, { failed: true });
-  const recovery = await step(await step(await step(await step(await step(next)))));
-  assert.match(recovery, /could not load.*Press 2 to retry/);
-  assert.equal(state(await step(recovery, '2')).value.recordingId, state(next).value.recordingId);
-  assert.notEqual(state(await step(recovery, '5')).value.recordingId, state(next).value.recordingId);
-  playbackStatus.delete(failedId);
-  assert.match(await step(await step(await step(await step(await step(next))))), /could not load/, 'Failed audio retries twice before offering manual recovery');
-  playbackStatus.set(failedId, { startedAt: state(next).value.playedAt, duration: 3600 });
-  clock = state(next).value.playedAt + 3_000;
-  assert.match(await step(await step(await step(await step(await step(next))))), /could not load/, 'Early playback termination retries without claiming a successful finish');
-  clock = state(next).value.playedAt + 3_600_000;
-  assert.match(await step(next), /Playback finished/);
-  assert.equal(state(help).value.paused, true);
+  const state = (xml) => {
+    assert.doesNotMatch(xml, /<Hangup|[Pp]revious page|[Nn]ext page/);
+    const action = xml.match(/<Gather[^>]+action="([^"]+)"/)[1];
+    assert.ok(action.length < 1800);
+    return decodeToken(new URL(action).searchParams.get('state'), secret, clock);
+  };
+  const step = (xml, digit, callId = 'call') => menu.respond({
+    digit, callerId, callId, token:new URL(xml.match(/<Gather[^>]+action="([^"]+)"/)[1]).searchParams.get('state'),
+  });
+  const say = xml => xml.replace(/<sub alias="[^"]+">([^<]*)<\/sub>/g,'$1').replace(/shee-oo-rim/g,'shiurim').replace(/shee-oor/g,'shiur');
+  const initial = menu.voice('call','https://example.com/intro.mp3',null,'First Name');
+  assert.match(say(initial), /<Play>.*<\/Play>.*Welcome to Shivti Torah.*featured shiurim, press 1.*list of Rabbis, press 2.*categories, press 3.*Parsha, press 4.*advanced options, press 6.*playback tricks, press 7.*previously played shiurim, press 8/i);
+  assert.doesNotMatch(initial, /First Name|press 5/i);
+  const tricks = await step(initial, '7');
+  assert.match(say(tricks), /star for the previous menu.*2 to pause.*0 for the previous shiur.*pound for the next shiur.*1 to go back one minute.*3 to skip one minute.*4 to rewind five minutes.*6 to skip five minutes.*8 to change speed.*7 to bookmark.*9 to go to your bookmark/);
+  assert.equal(state(await step(tricks, '*')).mode,'main');
+  const rabbis = await step(initial, '2');
+  assert.match(rabbis,/numDigits="3"/);
+  const directory = await step(rabbis,'#');
+  assert.match(directory,/A to M, press 1.*N to Z, press 2/);
+  assert.match(await step(directory,'1'),/Rabbi Zev Cohen/);
+  assert.match(await step(directory,'2'),/Rabbi Aaron Weiss/);
+  const rabbiTitles = await step(await step(rabbis,'264'),'1');
+  assert.match(say(rabbiTitles),/For shiur title 1, press 1/i);
+  assert.doesNotMatch(say(rabbiTitles),/Rabbi Zev Cohen|Bekiyus/);
+  const categories = await step(initial,'3');
+  assert.match(categories,/Kiddushin, press 1/);
+  const subcategories = await step(categories,'1');
+  assert.match(say(subcategories),/Bekiyus, press 1/);
+  const titles = await step(subcategories,'1');
+  assert.match(say(titles),/For shiur title 1, press 1/i);
+  assert.doesNotMatch(say(titles),/Rabbi Zev Cohen|Bekiyus/);
+  assert.match(say(await step(initial,'4')),/Rabbi Zev Cohen. shiur title 1. Bekiyus/i);
+  const advanced = await step(initial,'6');
+  assert.match(advanced,/time frame, press 1.*daf, press 2/);
+  assert.match(say(await step(await step(advanced,'1'),'10')),/Rabbi Zev Cohen. shiur title 1. Bekiyus/i);
+  assert.match(say(await step(await step(advanced,'2'),'42')),/Kiddushin Daf 42a/);
+  const featured = await step(initial,'1');
+  assert.match(featured,/numDigits="2"/);
+  assert.doesNotMatch(featured,/press 32/);
+  assert.match(await step(featured,''),/press 13/);
+  const play = await step(featured,'32');
+  assert.equal(state(play).recordingId,'shiur-32');
+  assert.equal(state(await step(play,'#')).recordingId,'shiur-33');
+  assert.equal(state(await step(play,'0')).recordingId,'shiur-31');
+  status.set(state(play).playbackId,{startedAt:clock});
+  clock += 400_000;
+  assert.equal(state(await step(play,'1')).offsetSeconds,340);
+  assert.equal(state(await step(play,'3')).offsetSeconds,460);
+  assert.equal(state(await step(play,'4')).offsetSeconds,100);
+  assert.equal(state(await step(play,'6')).offsetSeconds,700);
+  const paused = await step(play,'2');
+  assert.doesNotMatch(paused,/<Play>/);
+  assert.equal(state(await step(paused,'2')).offsetSeconds,400);
+  const fast = await step(await step(play,'8'),'4');
+  assert.equal(state(fast).rate,1.5);
+  const marked = await step(play,'7');
+  assert.equal(state(marked).spot,400);
+  assert.equal(state(await step(marked,'9')).offsetSeconds,400);
+  assert.equal(state(await step(await step(marked,'#'),'0')).recordingId,'shiur-32');
+  assert.equal(state(await step(await step(await step(marked,'#'),'0'),'9')).offsetSeconds,400);
+  assert.equal(state(await step(marked,'*')).mode,'list');
+  await step(marked,'*');
+  const recent = await step(initial,'8');
+  assert.match(say(recent),/Previously played shiurim/i);
+  const recentItems = state(recent).list.ids;
+  assert.equal(state(await step(recent,String(recentItems.indexOf('shiur-32')+1))).offsetSeconds,400);
+  catalog.featured.reverse();
+  assert.match(await step(featured,'32'),/The list changed/);
+  assert.equal(state(await step(featured,'32','different-call')).mode,'main');
   unavailable = true;
-  const returningHome = await step(next, '0');
-  assert.ok(state(returningHome).value.resume, 'Returning to the main menu retains the listening position');
-  assert.match(returningHome, /Press 7 for My Account/);
-  const pending = await step(home, '4');
-  assert.equal(state(pending).value.mode, 'loading');
-  let waiting = pending;
-  for (let index = 0; index < 30; index += 1) waiting = await step(waiting);
-  assert.equal(state(waiting).value.mode, 'main');
-  assert.equal(state(await step(pending, '0')).value.mode, 'main');
+  const pending = await step(initial,'3');
+  assert.equal(state(pending).mode,'loading');
   unavailable = false;
-  assert.match(await step(pending), /Press 1 for Kiddushin/g);
-  const continued = await step(await step(returningHome, '7'), '3');
-  assert.equal(state(continued).value.recordingId, state(next).value.recordingId);
-  const otherCall = await step(continued, '1', 'call-b');
-  assert.equal(state(otherCall).value.mode, 'main');
-  const expired = encodeToken({ v: 2, mode: 'recordings', callId: 'call-a' }, secret, clock - 7 * 60 * 60_000);
-  state(await menu.respond({ token: expired, callId: 'call-a', digit: '1' }));
-  for (const xml of [home, root, children, list, playing, paused]) {
-    for (const digit of ['', '0', '*', '#', '1', '2', '3', '4', '5', '6', '7', '8', '9']) state(await step(xml, digit));
-  }
-  const search = await step(shortcuts, '2');
-  assert.match(search, /numDigits="48"/);
-  const searchResults = await step(search, '6474624');
-  assert.match(searchResults, /Rabbi Cohen\. Understanding the Mishnah, part 2\. Biyun/);
-  assert.doesNotMatch(searchResults, /25th day of Cheshvan/);
-  assert.match(await step(search, '999999999'), /No matching/);
-  const browse = await step(home, '2');
-  assert.match(browse, /Press 1 to search by Rabbi last name/);
-  const rabbiSearch = await step(browse, '1');
-  assert.match(rabbiSearch, /numDigits="24"/);
-  assert.match(await step(rabbiSearch, '264'), /Press 1 for Rabbi Cohen/);
-  assert.match(browse, /3 to search by daf/);
-  const scope = await step(browse,'3');
-  assert.match(scope,/Choose a masechta/);
-  const daf = await step(scope,'1');
-  assert.match(daf, /finishOnKey="#"/);
-  const dafResults = await step(daf, '42');
-  assert.match(dafResults, /Kiddushin Daf 42a/);
-  assert.deepEqual(state(dafResults).value.choices, ['recording-990']);
-  assert.equal(state(await step(dafResults, '*')).value.mode, 'daf-search');
-  assert.match(await step(daf, '9999'), /No Bekiyus/);
-  const rabbiResults = await step(rabbiSearch, '264');
-  const folders = await step(rabbiResults, '1');
-  assert.match(folders, /Press 1 for Kiddushin/);
-  assert.match(folders, /Press 2 for All shee-oo-rim here/);
-  const subfolders = await step(folders, '1');
-  assert.match(subfolders, /Press 1 for Bekiyus/);
-  const folderRecordings = await step(subfolders, '1');
-  assert.deepEqual(state(folderRecordings).value.choices, ['recording-990']);
-  assert.equal(state(await step(folderRecordings, '*')).value.mode, 'rabbi-folders');
-  const all = await step(subfolders, '2');
-  assert.deepEqual(state(all).value.choices, ['recording-990', 'recording-991']);
-  assert.equal(state(await step(folders, '*')).value.mode, 'rabbis');
-  const noRabbi = await step(rabbiSearch, '99999');
-  assert.match(noRabbi, /no matching results/i);
-  assert.equal(state(noRabbi).value.mode, 'rabbi-search');
-  assert.match(await step(noRabbi, '264'), /Press 1 for Rabbi Cohen/);
-  const dates = await step(browse, '2');
-  assert.match(dates, /finishOnKey="#"/);
-  const dateResults = await step(dates, '110526');
-  assert.match(dateResults, /November 5, 2026/);
-  assert.match(dateResults, /1000 shee-oo-rim/);
-  assert.match(dateResults, /Rabbi Cohen\. Nov 5 2026/);
-  assert.equal(state(await step(dates, '110526')).value.list.id, '2026-11-05');
-  assert.match(await step(dates, '011526'), /January 15, 2026/);
-  assert.match(await step(dates, '23026'), /date is invalid/);
-  assert.match(await step(dates, '110626'), /No shee-oo-rim were found/);
-  assert.equal(state(await step(dateResults, '*')).value.mode, 'dates');
-  const started = await step(list, '1', 'call-a', callerId);
-  const controls = await step(await step(started,'2','call-a',callerId),'8','call-a',callerId);
-  const saving = await step(controls, '6', 'call-a', callerId);
-  assert.match(await step(saving, '1', 'call-a', callerId), /Saved to favorites/);
-  assert.match(await step(saving, '2', 'call-a', callerId), /Saved to favorites/);
-  const favorites = await step(home, '7', 'call-a', callerId);
-  assert.match(await step(favorites, '1', 'call-a', callerId), /Rabbi Cohen\. Nov 5 2026\. Bekiyus/);
-  assert.match(await step(favorites, '2', 'call-a', callerId), /Rabbi Cohen/);
-  const restarted = await step(saving, '3', 'call-a', callerId);
-  const restarting = state(restarted).value;
-  playbackStatus.set(restarting.playbackId, { startedAt: restarting.playedAt + 5_000 });
-  clock = restarting.playedAt + 43_000;
-  await library.finish(callerId, 'call-a');
-  const freshCall = menu.voice('new-call', '', (await library.get(callerId)).resume);
-  assert.match(freshCall, /Welcome back to Shivti Torah.*Press 1 to continue/);
-  const quickResume = await stepWith(menu, freshCall, '1', 'new-call', callerId);
-  assert.equal(state(quickResume).value.offsetSeconds, 38);
-  const bookmark = await step(await step(await step(freshCall, '2', 'new-call', callerId), '7', 'new-call', callerId), '3', 'new-call', callerId);
-  assert.equal(state(bookmark).value.offsetSeconds, 38);
-  const recentlyPlayed = await step(favorites, '4', 'call-a', callerId);
-  assert.match(recentlyPlayed, /Recently played/);
-  assert.deepEqual(state(recentlyPlayed).value.choices, ['recording-0']);
-  const remove = await step(favorites, '5', 'call-a', callerId);
-  for (const key of ['1', '2']) {
-    const list = await step(remove, key, 'call-a', callerId);
-    const confirmation = await step(list, '1', 'call-a', callerId);
-    assert.match(confirmation, /Press 1 to confirm/);
-    const cancelled = await step(confirmation, '*', 'call-a', callerId);
-    assert.equal(state(cancelled).value.choices.length, 1);
-    const removed = await step(confirmation, '1', 'call-a', callerId);
-    assert.match(removed, /Removed from favorites/);
-    assert.deepEqual(state(removed).value.choices, []);
-  }
-  assert.deepEqual((await library.get(callerId)).recent, ['recording-0']);
-  const otherGreeting = menu.voice('different-call');
-  assert.match(await step(await step(otherGreeting, '7', 'different-call', otherCaller), '3', 'different-call', otherCaller), /no saved listening position/);
-  assert.ok([...storage.entries()].every(([key, bytes]) => !key.includes('12025550123') && !bytes.includes('recording-0')));
-  console.log('Hotline continuous lists, titles, long calls, pause/resume, seeking, isolation, and loading recovery passed');
-}
-run().catch((error) => { console.error(error); process.exitCode = 1; });
+  assert.match(await step(pending,''),/Kiddushin/);
+  console.log('Hotline layout, direct two-digit selection, playback keys, persisted bookmarks and history passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

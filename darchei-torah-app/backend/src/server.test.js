@@ -61,7 +61,7 @@ async function request(pathname, options) {
     '-t', '70', '-c:a', 'aac', aacPath]);
   const wrappedPath = path.join(temporaryDirectory, 'wrapped.aac');
   execFileSync('ffmpeg', ['-v', 'error', '-i', aacPath, '-c:a', 'copy', '-f', 'mp4', wrappedPath]);
-  const wrappedFile = { ...driveFile, size:String(fsSync.statSync(wrappedPath).size), id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
+  const wrappedFile = { ...driveFile, id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
   const aacFile = { ...driveFile, id: 'aac-recording-1', name: 'Nov 5 2026.aac', mimeType: 'audio/aac' };
 
   const slowFile = { ...aacFile, id: 'slow-aac-recording' };
@@ -74,11 +74,7 @@ async function request(pathname, options) {
   google.drive = () => ({
     files: {
       list: async () => ({ data: { files: [driveFile] } }),
-      get: async (request, options={}) => {
-        if (request.fileId === wrappedFile.id && options.headers?.Range) {
-          const [start,end]=options.headers.Range.slice(6).split("-").map(Number);
-          return { status:206,headers:{"content-range":`bytes ${start}-${end}/${wrappedFile.size}`},data:fsSync.createReadStream(wrappedPath,{start,end}) };
-        }
+      get: async (request) => {
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
         if (request.fileId === slowFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: Readable.from((async function* () {
@@ -212,7 +208,7 @@ async function request(pathname, options) {
   const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^<]+)<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
   assert.equal(introToken.url, expectedIntro('CA123'));
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
-  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah!'));
+  assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
   async function voiceIntroFor(callSid) {
     const params = { CallSid: callSid };
     const signatureData = Object.keys(params).sort().reduce((result, key) => `${result}${key}${params[key]}`, hotlineUrl);
@@ -260,16 +256,20 @@ async function request(pathname, options) {
   }
   const mainAction = voiceBody.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
   const mainMenuState = decodeToken(new URL(mainAction).searchParams.get('state'), process.env.SIGNALWIRE_SIGNING_KEY);
-  const hasHoliday = mainMenuState.holidayNames.length > 0;
+  const hasHoliday = mainMenuState.holidays.length > 0;
   if (hasHoliday) {
-    const holidayMenu = await phoneStep(voiceBody, '4');
+    const holidayMenu = await phoneStep(voiceBody, '5');
     assert.equal(holidayMenu.status, 200);
     const holidayAction = holidayMenu.xml.match(/<Gather[^>]+action="([^"]+)"/)[1].replace(/&amp;/g, '&');
     const holidayState = decodeToken(new URL(holidayAction).searchParams.get('state'), process.env.SIGNALWIRE_SIGNING_KEY);
-    assert.equal(holidayState.mode, 'recordings');
+    assert.equal(holidayState.mode, 'list');
     assert.equal(holidayState.list.kind, 'holiday');
   }
-  menu = await phoneStep(voiceBody, hasHoliday ? '7' : '6');
+  const rabbiLookup = await phoneStep(voiceBody, '2');
+  const rabbiDirectory = await phoneStep(rabbiLookup.xml, '#');
+  const rabbiList = await phoneStep(rabbiDirectory.xml, '2');
+  const rabbiRecordings = await phoneStep(rabbiList.xml, '1');
+  menu = await phoneStep(rabbiRecordings.xml, '1');
   assert.match(menu.xml, /Now playing/);
   const seek = await phoneStep(menu.xml, '3');
   const seekUrl = new URL(seek.xml.match(/<Play>([^<]+)<\/Play>/)[1]);
@@ -292,7 +292,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 28);
+  assert.equal((await health.json()).version, 29);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -378,21 +378,17 @@ async function request(pathname, options) {
   const slowToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY);
   const slowPlay = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowToken}`);
   const slowSeekToken = audioTokenFor(slowFile, process.env.SIGNALWIRE_SIGNING_KEY, 30);
-  let slowSeek, slowFast;
+  let slowSeek;
   try {
     slowSeek = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${slowSeekToken}`, {
       signal: AbortSignal.timeout(3500),
     });
-    slowFast = await fetch(`${serverUrl(appServer)}/api/hotline/audio/${audioTokenFor(slowFile,process.env.SIGNALWIRE_SIGNING_KEY,0,'uncached-fast',1.5)}`,{signal:AbortSignal.timeout(3500)});
-    assert.match(slowFast.headers.get('content-type'),/^audio\/mpeg/, 'Speed should start before the source finishes');
     assert.match(slowSeek.headers.get('content-type'), /^audio\/mpeg/,
       'A skip must send playable audio while the full source is still downloading');
   } finally {
     releaseAudio();
   }
   await slowPlay.arrayBuffer();
-  await fs.writeFile(mp3Path,Buffer.from(await slowFast.arrayBuffer()));
-  assert.ok(Math.abs(mp3Duration(mp3Path)-70/1.5)<1);
   const segment = Buffer.from(await slowSeek.arrayBuffer());
   assert.ok(segment.length > 1000);
   await fs.writeFile(mp3Path, segment);

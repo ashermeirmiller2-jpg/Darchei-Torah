@@ -28,7 +28,6 @@ const { logDriveError } = require('./drive-error');
 const { audioTokenFor, decodeToken, exactWebhookUrl, introAudioUrlForCall, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
 const { createHotlineMenu } = require('./hotline-menu');
 const { createCallerLibrary } = require('./hotline-library');
-const { seekableSource } = require('./hotline-ranges');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
 const { withDeadline, unavailableAudio } = require('./hotline-reliability');
 
@@ -57,19 +56,6 @@ function writeStreamToFile(stream, filePath) {
 }
 
 let hotlineSeeksInFlight = 0;
-const audioWaiters = [];
-async function acquireAudioSlot() {
-  if (hotlineSeeksInFlight < 5) { hotlineSeeksInFlight++; return; }
-  if (audioWaiters.length >= 20) throw new Error('Audio is busy');
-  await new Promise((resolve, reject) => {
-    const enter = () => { clearTimeout(timer); resolve(); };
-    const timer = setTimeout(() => { audioWaiters.splice(audioWaiters.indexOf(enter), 1); reject(new Error('Audio is busy')); }, 1800);
-    audioWaiters.push(enter);
-  });
-}
-function releaseAudioSlot() {
-  if (audioWaiters.length) audioWaiters.shift()(); else hotlineSeeksInFlight--;
-}
 async function streamCachedAudio(entry, res, start = 0, onStart = () => {}) {
   if (res.destroyed) return;
   await new Promise((resolve, reject) => {
@@ -121,7 +107,8 @@ async function streamContinuousHotlineAudio(audio, res, onStart, timing = {}, ti
 }
 
 async function streamAudioFromOffset(entry, offsetSeconds, res, onStart, rate = 1) {
-  await acquireAudioSlot();
+  if (hotlineSeeksInFlight >= 3) throw new Error('Audio seeking is busy. Please retry.');
+  hotlineSeeksInFlight += 1;
   let transcoder;
   let output;
   const cancel = () => { transcoder?.kill(); output?.destroy(); };
@@ -152,7 +139,7 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart, rate = 
   } finally {
     res.removeListener('close', cancel);
     cancel();
-    releaseAudioSlot();
+    hotlineSeeksInFlight -= 1;
   }
 }
 
@@ -1256,7 +1243,7 @@ function recordHotlineTiming(stage, started, slowMs) {
     console.warn('slow hotline stage', { stage, elapsedMs: elapsed });
   }
 }
-const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotline-audio'), {maxBytes:512*1024*1024, maxEntries:48, maxDownloads:6});
+const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotline-audio'));
 const hotlineFallbackAudio = unavailableAudio();
 const hotlineShiurNumbers = createShiurNumbers({ read: readStoredFile, write: writeStoredFile });
 const hotlineMonitor = createHotlineMonitor({ read: readStoredFile, write: writeStoredFile });
@@ -1325,7 +1312,6 @@ app.post('/api/admin/hotline-contacts', requireAdmin, express.text({ type: ['tex
   }
 });
 const hotlineMenus = createHotlineMenu({
-  speechHints: () => (hotlineCatalogCache?.value?.rabbis || []).map((rabbi) => rabbi.name).join(','),
   getHolidayNames: (at) => getHolidayShelves([], new Date(at), recordingTimeZone, hebcalIsrael).map((holiday) => holiday.name),
   audioStatus: (id) => hotlinePlaybackStatus.get(id),
   library: hotlineCallerLibrary,
@@ -1361,12 +1347,7 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
     );
     if (intro) introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro }, hotlineSecret()))}`;
   } catch {}
-  const callerId = hotlineCallerLibrary.callerId(req.body?.From);
-  const [profile, firstName] = await Promise.all([
-    callerId ? withDeadline(hotlineCallerLibrary.get(callerId), 350).catch(() => null) : null,
-    callerId ? withDeadline(hotlineContacts.firstName(req.body?.From), 350).catch(() => null) : null,
-  ]);
-  hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl, profile?.resume, firstName, profile?.settings));
+  hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl));
   recordHotlineTiming('answerWebhook', started, 500);
 });
 app.post('/api/hotline/gather', requireHotline, async (req, res) => {
@@ -1380,8 +1361,6 @@ app.post('/api/hotline/gather', requireHotline, async (req, res) => {
   }
   hotlineResponse(res, await hotlineMenus.respond({
     digit: req.body?.Digits,
-    speech: String(req.body?.SpeechResult || '').slice(0, 160),
-    confidence: req.body?.Confidence,
     token: String(req.query?.state || ''),
     callId: String(req.body?.CallSid || ''),
     callerId: hotlineCallerLibrary.callerId(req.body?.From),
@@ -1411,12 +1390,12 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 28 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 29 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
-async function hotlineCompatibleAudio(source, offset = 0, rate = 1) {
-  if (!offset && rate === 1 && /^audio\/(?:mpeg|mp3|(?:x-)?wav|wave|(?:x-)?aiff|x-aifc|(?:x-)?gsm|ulaw)(?:;|$)/i.test(source.contentType)) return source;
+async function hotlineCompatibleAudio(source, offset = 0) {
+  if (!offset && /^audio\/(?:mpeg|mp3|(?:x-)?wav|wave|(?:x-)?aiff|x-aifc|(?:x-)?gsm|ulaw)(?:;|$)/i.test(source.contentType)) return source;
   // MP4/M4A can place the audio index at the end. FFmpeg needs seekable input for those files.
   let inputPath = 'pipe:0';
   let temporaryDirectory;
@@ -1427,7 +1406,6 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1) {
     if (first.done) throw new Error('AAC source is empty');
     const rawAac = first.value.length >= 2 && first.value[0] === 0xff && (first.value[1] & 0xf6) === 0xf0;
     seekableInput = !rawAac;
-    const originalStream = source.stream;
     source.stream = Readable.from((async function* () {
       try {
         yield first.value;
@@ -1435,36 +1413,6 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1) {
       } finally {
         await chunks.return();
       }
-    })(), { objectMode: false });
-    source.stream.once('close',()=>originalStream.destroy());
-  }
-  let rangeInput;
-  if ((seekableInput || offset >= 30) && source.readRange && source.size > 0) {
-    try {
-      const probe = await source.readRange(0,0,AbortSignal.timeout(1500));
-      probe.destroy();
-      rangeInput = await seekableSource(source.size,source.readRange);
-    } catch { /* Range requests are optional; sequential input remains available. */ }
-    if (rangeInput) { source.stream.destroy(); inputPath = rangeInput.url; seekableInput = false; }
-  }
-  if (seekableInput) {
-    const iter = source.stream[Symbol.asyncIterator]();
-    const chunks = []; let length = 0, offset = 0;
-    while (length < 128 * 1024) {
-      const chunk = await iter.next(); if (chunk.done) break;
-      chunks.push(chunk.value); length += chunk.value.length;
-      const prefix = Buffer.concat(chunks); let decided = false;
-      while (offset + 8 <= prefix.length) {
-        const size = prefix.readUInt32BE(offset), name = prefix.toString('ascii', offset + 4, offset + 8);
-        if (name === 'moov') { seekableInput = false; decided = true; break; }
-        if (name === 'mdat' || size < 8 || size > 128 * 1024) { decided = true; break; }
-        offset += size;
-      }
-      if (decided) break;
-    }
-    source.stream = Readable.from((async function* () {
-      try { yield* chunks; yield* { [Symbol.asyncIterator]: () => iter }; }
-      finally { await iter.return?.(); }
     })(), { objectMode: false });
   }
   if (seekableInput) {
@@ -1486,10 +1434,8 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1) {
     }
   }
   const transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', ...(rangeInput ? ['-protocol_whitelist','http,tcp','-rw_timeout','8000000'] : []),
-    ...(rangeInput && offset ? ['-ss',String(offset)] : []), '-i', inputPath,
-    ...(!rangeInput && offset ? ['-ss', String(offset)] : []),
-    ...(rate !== 1 ? ['-af', `atempo=${rate}`] : []),
+    '-hide_banner', '-loglevel', 'error', '-i', inputPath,
+    ...(offset ? ['-ss', String(offset)] : []),
     '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
   ]);
   const output = new PassThrough();
@@ -1501,10 +1447,7 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1) {
     if (code === 0) output.end();
     else output.destroy(new Error('Hotline audio conversion failed'));
   });
-  if (rangeInput) {
-    transcoder.stdin.end();
-    transcoder.once('close', () => rangeInput.close());
-  } else if (temporaryDirectory) {
+  if (temporaryDirectory) {
     transcoder.stdin.end();
     transcoder.once('close', () => {
       fsp.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
@@ -1534,13 +1477,6 @@ async function openHotlineAudioSource(token, signal) {
       throw new Error('Audio source unavailable');
     }
     return {
-      readRange: async (start,end,abort) => {
-        const r = await fetch(String(token.url),{headers:{Range:`bytes=${start}-${end}`}, signal:abort});
-        if (r.status !== 206 || !r.body || !String(r.headers.get('content-range')).startsWith(`bytes ${start}-${end}/`)) {
-          await r.body?.cancel(); throw new Error('Range unavailable');
-        }
-        return Readable.fromWeb(r.body);
-      },
       stream: Readable.fromWeb(response.body),
       contentType: response.headers.get('content-type') || 'application/octet-stream',
       size: Number(response.headers.get('content-length')) || null,
@@ -1555,16 +1491,11 @@ async function openHotlineAudioSource(token, signal) {
   const extension = fileExtension(metadata.name);
   const sourceType = ['aac', 'm4a', 'm4b'].includes(extension)
     ? audioMimeTypesByExtension.get(extension) || 'audio/mp4' : contentType;
-  const readRange = async (start,end,abort) => {
-    const r = await drive.files.get({fileId:token.id,alt:'media'}, {responseType:'stream', headers:{Range:`bytes=${start}-${end}`},signal:abort,timeout:10000});
-    const range = r.headers?.get?.('content-range') || r.headers?.['content-range'];
-    if (r.status !== 206 || !String(range).startsWith(`bytes ${start}-${end}/`)) { r.data?.destroy?.(); throw new Error('Range unavailable'); }
-    return r.data;
-  };
-  return { stream: response.data, readRange, contentType: sourceType, size: Number(metadata.size) || null };
+  return { stream: response.data, contentType: sourceType, size: Number(metadata.size) || null };
 }
-async function streamHotlineLiveSeek(token, offset, res, onStart, rate) {
-  await acquireAudioSlot();
+async function streamHotlineLiveSeek(token, offset, res, onStart) {
+  if (hotlineSeeksInFlight >= 2) throw new Error('Audio seeking is busy. Please retry.');
+  hotlineSeeksInFlight += 1;
   const controller = new AbortController();
   const cancel = () => controller.abort();
   res.once('close', cancel);
@@ -1572,7 +1503,7 @@ async function streamHotlineLiveSeek(token, offset, res, onStart, rate) {
   try {
     const prepare = async () => {
       const upstream = await openHotlineAudioSource(token, controller.signal);
-      ({ stream: audio } = await hotlineCompatibleAudio(upstream, offset, rate));
+      ({ stream: audio } = await hotlineCompatibleAudio(upstream, offset));
       if (controller.signal.aborted) { audio.destroy(); throw new Error('Live seek cancelled'); }
     };
     await withDeadline(prepare(), 4000);
@@ -1581,7 +1512,7 @@ async function streamHotlineLiveSeek(token, offset, res, onStart, rate) {
     res.removeListener('close', cancel);
     cancel();
     audio?.destroy();
-    releaseAudioSlot();
+    hotlineSeeksInFlight -= 1;
   }
 }
 
@@ -1621,7 +1552,8 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
       const cached = await hotlineAudioCache.get(token);
       if (cached?.path) return await streamAudioFromOffset(cached, offset, res, onStart, rate);
       try {
-        await streamHotlineLiveSeek(token, offset, res, onStart, rate);
+        if (rate !== 1) throw new Error('Speed playback requires cached audio');
+        await streamHotlineLiveSeek(token, offset, res, onStart);
         if (req.method !== 'HEAD') hotlineAudioCache.open(token, openSource).catch(() => {});
         return;
       } catch (error) {
@@ -1629,9 +1561,7 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
         // If the source cannot seek from a live stream, let the complete download finish.
       }
     }
-    const download = hotlineAudioCache.open(token, openSource, (offset || rate !== 1) ? null : res, onStart, () => {
-      updateHotlinePlayback(token.playbackId, {failed:true, failedAt:Date.now()});
-    });
+    const download = hotlineAudioCache.open(token, openSource, (offset || rate !== 1) ? null : res, onStart);
     const entry = await withDeadline(download, 4500, preparing);
     if (res.destroyed || res.headersSent || res.writableEnded || entry?.streamed) return;
     if (!entry) return unavailable();

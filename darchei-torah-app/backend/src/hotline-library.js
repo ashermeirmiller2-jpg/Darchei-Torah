@@ -4,11 +4,11 @@ const alphabet = '22233344455566677778889999';
 const dateFormatters = Object.fromEntries(['en-US', 'es-ES', 'he-IL'].map((locale) => [locale, new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })]));
 
 function keypadDate(digits) {
-  if (!/^\d{6}$/.test(digits)) return null;
+  if (!/^\d{4,6}$/.test(digits)) return null;
   const year = 2000 + Number(digits.slice(-2));
   const monthDay = digits.slice(0, -2);
-  // Fixed MMDDYY prevents November 5 and January 15 from sharing an input.
-  for (const monthLength of [2]) {
+  // Prefer a two-digit month so 11526 means November 5. January 15 can be entered as 011526.
+  for (const monthLength of [2, 1]) {
     const dayPart = monthDay.slice(monthLength);
     if (dayPart.length < 1 || dayPart.length > 2) continue;
     const month = Number(monthDay.slice(0, monthLength));
@@ -24,9 +24,9 @@ function keypadDate(digits) {
 const spokenDate = (date, locale = 'en-US') => dateFormatters[locale].format(new Date(date));
 
 function titleKeys(title) {
-  const groups = ['אבג','דהו','זחט','יכךל','מםנןס','עפףצץ','קרש','ת'];
-  const encode = letter => /[a-z]/.test(letter) ? alphabet[letter.charCodeAt(0)-97] : String(groups.findIndex(g => g.includes(letter)) + 2);
-  return (String(title || '').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[a-z]+|[א-ת]+/gu) || []).map(word => [...word].map(encode).join(''));
+  return String(title || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .split(/[^a-z]+/).filter(Boolean)
+    .map((word) => [...word].map((letter) => alphabet[letter.charCodeAt(0) - 97]).join(''));
 }
 
 function indexLibrary(recordings) {
@@ -96,6 +96,11 @@ function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus 
       if ((profile.updatedAt || 0) > updatedAt) return false;
       if (recentId) profile.recent = [recentId, ...(profile.recent || []).filter((id) => id !== recentId)].slice(0, 10);
       profile.resume = resume;
+      if (resume?.recordingId) {
+        profile.recent = [resume.recordingId, ...(profile.recent || []).filter(id => id !== resume.recordingId)].slice(0, 10);
+        const positions = { ...profile.positions, [resume.recordingId]: resume };
+        profile.positions = Object.fromEntries(profile.recent.filter(id => positions[id]).map(id => [id, positions[id]]));
+      }
       profile.updatedAt = updatedAt;
     });
   }
@@ -113,8 +118,7 @@ function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus 
   }
   function finish(id, callId, completedAt = now()) {
     const active = activeCalls.get(callId);
-    if (!active || (active.id !== id && !active.id.startsWith('personal-'))) return Promise.resolve(false);
-    id = active.id;
+    if (!active || active.id !== id) return Promise.resolve(false);
     const { state, duration } = active;
     const status = audioStatus(state.playbackId);
     const startedAt = state.playbackId ? status?.startedAt : state.playedAt;
@@ -165,25 +169,16 @@ function createCallerLibrary({ read, write, secret, log = () => {}, audioStatus 
   }
   function complete(id, recordingId, list) {
     return update(id, (profile) => {
+      if (profile.positions) delete profile.positions[recordingId];
       profile.completed = [recordingId, ...(profile.completed || []).filter((item) => item !== recordingId)].slice(0, 500);
       if (list?.kind === 'series') profile.series = (profile.series || []).map((item) => item.id === list.id && item.folderId === list.folderId ? { ...item, lastCompleted: recordingId } : item);
     });
   }
-  const accessId = code => 'personal-' + crypto.createHmac('sha256', key('personal hotline code')).update(code).digest('hex');
-  async function createPersonal() {
-    const code = String(crypto.randomInt(100000000000, 1000000000000));
-    const id = accessId(code);
-    if (await read(file(id))) throw new Error('Try again');
-    await update(id, p => { p.personal = true; });
-    return {code, id};
-  }
-  async function signIn(code) {
-    if (!/^\d{12}$/.test(code)) return null;
-    const id = accessId(code); return (await get(id)).personal ? id : null;
-  }
-  const unfollow = (id,target) => update(id,p => { p.series = p.series.filter(x => x.id !== target.id || x.folderId !== target.folderId); });
-  const deleteShortcut = (id,slot) => update(id,p => { delete p.shortcuts[slot]; });
-  return { createPersonal, signIn, unfollow, deleteShortcut, callerId, get, track, finish, stop, save, remove, settings, shortcut, follow, complete };
+  const saveSpot = (id, recordingId, offset) => update(id, profile => {
+    const previous = Object.entries(profile.spots || {}).filter(([key]) => key !== recordingId);
+    profile.spots = Object.fromEntries([[recordingId, offset], ...previous].slice(0, 100));
+  });
+  return { saveSpot, callerId, get, track, finish, stop, save, remove, settings, shortcut, follow, complete };
 }
 
 module.exports = { createCallerLibrary, indexLibrary, titleKeys, keypadDate, spokenDate };

@@ -388,6 +388,7 @@ module.exports = {
   playbackPrompt,
   recordingLabel,
   spokenRecordingLabel,
+  spokenRecordingTitle,
   redirect,
   selectionForDigit,
   selectionPrompt,
