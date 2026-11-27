@@ -100,14 +100,17 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   route('owner', b => {
     if (!session(b,'owner')) return say('Please call back and press star at the main menu, then enter your PIN followed by pound.');
     if (b.Digits === '1') {
-      if (active() || state?.status === 'uncertain') return say('Cancel the existing request before trying again.')+menu;
+      if (active()) return say('A request is still running.')+menu;
+      if (state?.status === 'uncertain' && state.claimedAt + 180000 > now()) {
+        return say('The last call may still be finishing. Please try again shortly.')+menu;
+      }
       save({id:randomUUID(),status:'pending',attempt:0,due:now()});
       return say('Request started.')+menu;
     }
     if (b.Digits === '3' && (active() || state?.status === 'uncertain')) { save({...state,status:'cancelled',due:null}); return say('Cancelled.')+menu; }
     if (b.Digits === '2') return say(!state ? 'No request yet.' : state.answer || ({
       pending:'No answer yet. Attempts made: '+state.attempt+'.',cancelled:'Request cancelled.',
-      exhausted:'No response after four attempts.',uncertain:'Call delivery could not be verified. Cancel before starting a new request.',
+      exhausted:'No response after four attempts.',uncertain:'Call delivery could not be verified. This request has closed.',
       answered:'Your partner picked up without selecting a time.'
     }[state.status]))+menu;
     return menu;

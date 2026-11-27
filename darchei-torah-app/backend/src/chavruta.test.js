@@ -61,6 +61,15 @@ const {mountChavruta} = require('./chavruta');
     assert.match(read(),/suggested 8:32\./);
     invoke('status',{CallStatus:'completed'},query());
     clock+=600000; await worker.tick(); assert.equal(calls.length,5);
+    login();
+    assert.match(start(),/Request started/);
+    await worker.tick();
+    invoke('status',{CallStatus:'failed'},query());
+    assert.match(read(),/request has closed/);
+    assert.match(start(),/still be finishing/);
+    clock+=180000;
+    login();
+    assert.match(start(),/Request started/);
     console.log('Chavruta tests passed');
   } finally {fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
