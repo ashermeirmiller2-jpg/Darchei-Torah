@@ -4,7 +4,8 @@ const path = require('node:path');
 const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const waits = [120000, 300000, 300000];
 function mountChavruta(app, verify, env = process.env, now = Date.now, send = fetch) {
-  if (env.CHAVRUTA_ENABLED !== 'true') return;
+  const fridayGreeting = require('./good-shabbos').mountGoodShabbos(app, env, now, send);
+  if (env.CHAVRUTA_ENABLED !== 'true') return fridayGreeting;
   const { CHAVRUTA_STATE_FILE: file, CHAVRUTA_BASE_URL: base, CHAVRUTA_FROM: from,
     CHAVRUTA_PARTNER: partner, CHAVRUTA_OWNER_PIN: ownerPin,
     CHAVRUTA_PARTNER_PIN: partnerPin, SIGNALWIRE_SPACE: space, SIGNALWIRE_PROJECT_ID: project,
@@ -24,7 +25,7 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
   if (!key?.trim()) invalid.push('SIGNALWIRE_SIGNING_KEY');
   if (invalid.length) {
     console.error('Chavruta disabled. Check settings: ' + invalid.join(', '));
-    return;
+    return fridayGreeting;
   }
   const prefix = base + '/api/chavruta/';
   let introAudio;
@@ -177,6 +178,6 @@ function mountChavruta(app, verify, env = process.env, now = Date.now, send = fe
       }
     } finally { running = false; }
   }
-  return {pinPrompt: () => '<Response>'+gather('pin','Enter your PIN, then press pound.')+'<Hangup/></Response>',tick,start() { setInterval(() => tick().catch(() => console.error('Chavruta worker failed')),1000).unref(); }};
+  return {pinPrompt: () => '<Response>'+gather('pin','Enter your PIN, then press pound.')+'<Hangup/></Response>',tick,start() { fridayGreeting?.start(); setInterval(() => tick().catch(() => console.error('Chavruta worker failed')),1000).unref(); }};
 }
 module.exports = { mountChavruta };
