@@ -47,30 +47,32 @@ async function run() {
   clock = Date.parse('2026-11-19T17:00:00Z');
   const duringWindow = voice();
   assert.deepEqual(state(duringWindow).value.holidays, ['Chanukah']);
-  assert.match(labels(duringWindow), /Chanukah, press 5.*advanced options, press 6/);
-  const holidayList = await step(duringWindow, '5');
-  assert.equal(state(holidayList).value.list.kind, 'holiday');
-  assert.match(labels(holidayList), /14 choices.*Rabbi Chaim/);
+  assert.match(labels(duringWindow), /חֲנֻכָּה.*press 5.*advanced options, press 6/);
+  const holidayRabbis = await step(duringWindow, '5');
+  const holidayList = await step(holidayRabbis, '1');
+  assert.equal(state(holidayList).value.list.kind, 'shelf-rabbi');
+  assert.match(labels(holidayList), /14 choices/);
+  assert.doesNotMatch(labels(holidayList), /Rabbi/);
   assert.equal(state(await step(holidayList, '14')).value.recordingId, 'holiday-13');
-  assert.equal(state(await step(holidayList, '*')).value.mode, 'main');
+  assert.equal(state(await step(holidayList, '*')).value.list.kind, 'shelf-rabbis');
 
   const staleSource = normalizeCatalog({ recordings: [...recordings, { ...recordings[0], id: 'pesach-only', title: 'Pesach 5775' }] });
   const staleMenu = createHotlineMenu({ ...options, getCatalog: async () => staleSource });
-  const freshHolidayList = await step(staleMenu.voice('holiday-call'), '5', staleMenu);
+  const freshHolidayList = await step(await step(staleMenu.voice('holiday-call'), '5', staleMenu), '1', staleMenu);
   assert.match(labels(freshHolidayList), /14 choices/, 'Match holiday titles even when the catalog predates the window');
-  assert.doesNotMatch(freshHolidayList, /Pesach/);
+  assert.doesNotMatch(freshHolidayList, /פֶּסַח/);
 
   unavailable = true;
   const pending = await step(duringWindow, '5');
   assert.equal(state(pending).value.mode, 'loading');
   unavailable = false;
-  assert.equal(state(await step(pending)).value.list.kind, 'holiday');
+  assert.equal(state(await step(pending)).value.list.shelf.kind, 'holiday');
 
   clock = Date.parse('2026-12-13T04:59:00Z');
   const lastDay = voice();
   assert.deepEqual(state(lastDay).value.holidays, ['Chanukah']);
   clock = Date.parse('2026-12-13T05:01:00Z');
-  assert.equal(state(await step(lastDay, '5')).value.list.kind, 'holiday', 'Honor the choice the caller just heard');
+  assert.equal(state(await step(lastDay, '5')).value.list.shelf.kind, 'holiday', 'Honor the choice the caller just heard');
   const after = voice();
   assert.doesNotMatch(labels(after), /Chanukah|press 5/i);
   assert.equal(state(await step(after, '6')).value.mode, 'advanced');
@@ -78,7 +80,7 @@ async function run() {
     holidays: [{ name: 'Sukkot', recordings: recordings.slice(0, 8) }, { name: 'Shemini Atzeret & Simchat Torah', recordings: recordings.slice(6) }],
   });
   const overlapMenu = createHotlineMenu({ ...options, getHolidayNames: () => ['Sukkot', 'Shemini Atzeret & Simchat Torah'], getCatalog: async () => overlapSource });
-  assert.match(await step(overlapMenu.voice('holiday-call'), '5', overlapMenu), /14 choices/, 'Overlap does not duplicate recordings');
+  assert.match(await step(await step(overlapMenu.voice('holiday-call'), '5', overlapMenu), '1', overlapMenu), /14 choices/, 'Overlap does not duplicate recordings');
   console.log('Holiday window, fixed menu keys, direct selections and cold-catalog recovery passed');
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });

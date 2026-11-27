@@ -100,7 +100,58 @@ function say(text, options = {}) {
     pronounced = xmlEscape(spokenText);
   }
   const language = options.language ? ` language="${xmlEscape(options.language)}"` : '';
-  return `<Say voice="${voice}"${language}>${options.energetic ? `<prosody pitch="+6%">${pronounced}</prosody>` : pronounced}</Say>`;
+  return `<Say voice="${voice}"${language}>${options.warm ? `<prosody rate="92%" pitch="+4%">${pronounced}</prosody>` : options.energetic ? `<prosody pitch="+6%">${pronounced}</prosody>` : pronounced}</Say>`;
+}
+
+// Send Hebrew spelling to a Hebrew voice so chet and khaf keep their sound.
+const hebrewSpeech = [
+  [/\b(?:chanukah|chanukkah|hanukah|hanukkah|chanookah|chanuka|chanaka|chanakah|hanuka|hanaka|khanukah|kanukah)\b/i, 'חֲנֻכָּה'],
+  [/\bma[’' -]?o[sz]\s+t[sz]ur\b/i, 'מָעוֹז צוּר'],
+  [/\b(?:chummus|chumus|hummus|khummus)\b/i, 'חוּמוּס'],
+  [/\bchaim\b/i, 'חַיִּים'],
+  [/\bchabad\b/i, 'חַבָּ״ד'],
+  [/\bchumash\b/i, 'חוּמָשׁ'],
+  [/\bchinuch\b/i, 'חִינּוּךְ'],
+  [/\bmordechai\b/i, 'מָרְדֳּכַי'],
+  [/\b(?:halacha|halachah)\b/i, 'הֲלָכָה'],
+  [/\b(?:chabura|chaburah|chavura|chavurah)\b/i, 'חֲבוּרָה'],
+  [/\b(?:challah|challa)\b/i, 'חַלָּה'],
+  [/\b(?:chesed|chessed)\b/i, 'חֶסֶד'],
+  [/\b(?:pesach|pessach)\b/i, 'פֶּסַח'],
+  [/\b(?:simchat|simchas)\s+torah\b/i, 'שִׂמְחַת תּוֹרָה'],
+  [/\b(?:lech\s+lecha|lech\s+lecho)\b/i, 'לֶךְ לְךָ'],
+  [/\b(?:vayishlach|vayishlakh)\b/i, 'וַיִּשְׁלַח'],
+  [/\b(?:miketz|mikeitz)\b/i, 'מִקֵּץ'],
+  [/\b(?:lechayim|l[’']chaim|lchaim)\b/i, 'לְחַיִּים'],
+  [/\b(?:kiddushin|kidushin)\b/i, 'קִדּוּשִׁין'],
+  [/\b(?:toldos|toldot)\b/i, 'תּוֹלְדוֹת'],
+];
+const mixedSpeech = new RegExp([
+  '[א-ת][\\u0591-\\u05F4]*(?:[ \\t־״׳—–,!?]+[א-ת][\\u0591-\\u05F4]*)*',
+  ...hebrewSpeech.map(([pattern]) => pattern.source),
+].join('|'), 'giu');
+
+function sayHotline(text) {
+  const message = String(text || '')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\s*\.{2,}\s*/g, ' ')
+    .replace(/(^|\s)[.·•]+(?=\s|$)/g, ' ')
+    .replace(/\s+([,.!?])/g, '$1')
+    .trim();
+  const parts = [];
+  const english = phrase => {
+    if (!/[\p{L}\p{N}]/u.test(phrase)) return;
+    parts.push(say(phrase.trim(), { warm: true }));
+  };
+  let cursor = 0;
+  for (const match of message.matchAll(mixedSpeech)) {
+    english(message.slice(cursor, match.index));
+    const hebrew = hebrewSpeech.find(([pattern]) => pattern.test(match[0]))?.[1] || match[0];
+    parts.push(say(hebrew, { voice: 'gcloud.he-IL-Standard-B', language: 'he-IL', warm: true }));
+    cursor = match.index + match[0].length;
+  }
+  english(message.slice(cursor));
+  return parts.join('');
 }
 
 function gather(action, prompt, options = {}) {
@@ -180,7 +231,7 @@ function spokenRecordingTitle(recording, locale) {
   if (dateLabel && title.endsWith(` — ${dateLabel}`)) title = title.slice(0, -dateLabel.length - 3).trim();
   const datePrefix = dateTitlePrefix.exec(title)?.[1];
   const titleDate = datePrefix && titleDateParts({ title: datePrefix }, new Date(), 'UTC')?.date;
-  if (title && !titleDate && !isRabbiOnly(title)) return title;
+  if (title && (!titleDate || /[א-ת]/u.test(title)) && !isRabbiOnly(title)) return title;
   for (const value of [titleDate, recording?.recordingDate, recording?.englishDate, recording?.date, recording?.recordedAt]) {
     const day = String(value || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
@@ -393,6 +444,7 @@ module.exports = {
   selectionForDigit,
   selectionPrompt,
   say,
+  sayHotline,
   twiml,
   verifySignalWireSignature,
   xmlEscape,

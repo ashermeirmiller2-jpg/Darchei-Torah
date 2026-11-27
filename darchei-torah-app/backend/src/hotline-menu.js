@@ -1,6 +1,6 @@
 const { createHash, randomUUID } = require('node:crypto');
 const {
-  audioTokenFor, categoryMenuItems, decodeToken, encodeToken, gather, say,
+  audioTokenFor, categoryMenuItems, decodeToken, encodeToken, gather, sayHotline: say,
   spokenRecordingLabel, spokenRecordingTitle, twiml, xmlEscape,
 } = require('./hotline');
 const { titleKeys } = require('./hotline-library');
@@ -11,6 +11,8 @@ const announcementsPerResponse = 12;
 const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const seekSeconds = { 1: -60, 3: 60, 4: -300, 6: 300 };
 const playbackHelp = 'While listening, press star for the previous menu, 2 to pause or resume, 0 for the previous shiur, pound for the next shiur, 1 to go back one minute, 3 to skip one minute, 4 to rewind five minutes, 6 to skip five minutes, 8 to change speed, 7 to bookmark your spot, or 9 to go to your bookmark.';
+const shelfKinds = new Set(['featured', 'parsha', 'holiday']);
+const rabbiKey = item => item.rabbiId || item.rabbiName || item.rabbi || 'unknown';
 const titleOnly = (recording) => spokenRecordingTitle(recording, 'en-US') || 'Untitled shiur';
 
 function surname(rabbi) {
@@ -102,6 +104,9 @@ function createHotlineMenu({
   }
 
   function recordsFor(catalog, list) {
+    if (list?.kind === 'shelf-rabbi') {
+      return recordsFor(catalog, list.shelf).filter(recording => rabbiKey(recording) === list.id);
+    }
     if (list?.kind === 'single') return [catalog.recordingsById.get(list.id)].filter(Boolean);
     if (list?.kind === 'daf') return dafMatches(catalog, list.number);
     if (list?.kind === 'recent') return (list.ids || []).map((id) => catalog.recordingsById.get(id)).filter(Boolean);
@@ -129,6 +134,14 @@ function createHotlineMenu({
 
 
   function listItems(catalog, list) {
+    if (list.kind === 'shelf-rabbis') {
+      const groups = new Map();
+      for (const recording of recordsFor(catalog, list.shelf)) {
+        const id = rabbiKey(recording);
+        if (!groups.has(id)) groups.set(id, { id, name: recording.rabbiName || recording.rabbi || 'Other speakers' });
+      }
+      return [...groups.values()];
+    }
     if (list.kind === 'rabbis') {
       return catalog.rabbis.filter(rabbi => {
         if (list.query) return titleKeys(surname(rabbi))[0]?.startsWith(list.query);
@@ -146,6 +159,7 @@ function createHotlineMenu({
 
   function goBack(catalog, callId, list) {
     switch (list.kind) {
+      case 'shelf-rabbi': return announceList(catalog, callId, { kind: 'shelf-rabbis', shelf: list.shelf });
       case 'rabbis': return list.query ? lookup(callId, 'rabbi-search') : rabbiDirectory(callId);
       case 'categories': {
         if (!list.id) return main(callId);
@@ -174,23 +188,25 @@ function createHotlineMenu({
   }
 
   function listLabel(list, item) {
-    if (['rabbis', 'categories', 'folders'].includes(list.kind)) return item.name;
-    if (['rabbi', 'category', 'recent'].includes(list.kind)) return titleOnly(item);
-    return spokenRecordingLabel(item) || titleOnly(item);
+    if (['rabbis', 'shelf-rabbis', 'categories', 'folders'].includes(list.kind)) return item.name;
+    if (['shelf-rabbi', 'rabbi', 'category', 'recent'].includes(list.kind)) return titleOnly(item);
+    return (spokenRecordingLabel(item) || titleOnly(item)).replace(/\.\s+/g, ', ');
   }
 
   function announceList(catalog, callId, list, start = 0, prefix = '') {
     const items = listItems(catalog, list);
     if (start >= items.length) start = 0;
-    const first = items.length ? `${items.length} ${items.length === 1 ? 'choice' : 'choices'}. Enter any option number. Press star to go back.` : 'No shiurim found. Press star to go back.';
+    const digits = String(Math.max(1, items.length)).length;
+    const instructions = digits > 1 ? ' Dial the full number, then press pound if you want to submit it early.' : '';
+    const first = items.length ? `${items.length} ${items.length === 1 ? 'choice' : 'choices'}. Enter any option number.${instructions} Press star to go back.` : 'No shiurim found. Press star to go back.';
     const opening = prefix + (start ? '' : first);
     // Audio continues automatically in small responses. The same numbers work in every response.
     const prompts = items.slice(start, start + announcementsPerResponse)
-      .map((item, index) => say(`For ${listLabel(list, item).slice(0, 220)}, press ${start + index + 1}.`));
+      .map((item, index) => say(`For ${listLabel(list, item).replace(/^[\s.•·]+|[\s.,•·]+$/g, '').slice(0, 220)}, press ${start + index + 1}.`));
     const more = start + announcementsPerResponse < items.length;
     return listen(callId, { mode: 'list', list, start, fingerprint: listFingerprint(items) },
       (opening ? say(opening) : '') + prompts.join(''),
-      { digits: String(Math.max(1, items.length)).length, finishOnKey: '#', timeout: more ? 3 : 10 });
+      { digits, finishOnKey: '#', timeout: more ? (digits > 1 ? 5 : 3) : 10 });
   }
 
   function position(state, recording, at) {
@@ -220,7 +236,7 @@ function createHotlineMenu({
       rate: rates.includes(state.rate) ? state.rate : 1,
       paused: state.paused || undefined, retry: state.retry || undefined,
       playbackId: state.paused ? undefined : randomUUID(), playedAt: now(),
-      spot: state.spot,
+      spot: state.spot, recoveryOffset: state.recoveryOffset,
     };
     library?.track(callerId, callId, next, recording);
     const message = prefix + (announce ? `Now playing ${listLabel(list, recording)}. ` : '');
@@ -236,10 +252,10 @@ function createHotlineMenu({
     return listen(callId, { ...state, mode: 'speed' }, say('Playback speed. Press 1 for three-quarter speed, 2 for normal, 3 for one and a quarter, 4 for one and a half, 5 for one and three quarters, or 6 for double speed. Press star to go back.'));
   }
 
-  function ended(callId, state, failed) {
+  function ended(callId, state, failed, prefix = '') {
     return listen(callId, { ...state, mode: 'ended', failed, paused: true },
-      say(failed ? 'This shiur could not load. Press 2 to retry, pound for the next shiur, or star to go back.'
-        : 'This shiur has finished. Press pound for the next shiur, 0 for the previous shiur, or star to go back.'));
+      say(prefix + (failed ? 'This shiur could not load. Press 2 to retry, pound for the next shiur, or star to go back.'
+        : 'This shiur has finished. Press pound for the next shiur, 0 for the previous shiur, or star to go back.')));
   }
 
   async function control(catalog, callId, callerId, state, digit, at) {
@@ -286,11 +302,15 @@ function createHotlineMenu({
       const profile = state.spot == null && callerId && library
         ? await withDeadline(library.get(callerId), 1000).catch(() => null) : null;
       const spot = state.spot ?? (Object.hasOwn(profile?.spots || {}, recording.id) ? profile.spots[recording.id] : undefined);
-      if (spot == null) return playback(catalog, callId, callerId, { ...state, ...saved }, 'No bookmark for this shiur. ');
+      if (spot == null) {
+        if (state.mode === 'ended') return ended(callId, state, state.failed, 'No bookmark for this shiur. ');
+        return playback(catalog, callId, callerId,
+          { ...state, ...saved, paused: false, retry: 0, recoveryOffset: undefined }, 'No bookmark for this shiur. Resuming. ');
+      }
       return playback(catalog, callId, callerId, { ...state, offsetSeconds: spot, paused: false, retry: 0 }, 'Returning to your bookmark. ');
     }
     if (Object.hasOwn(seekSeconds, digit)) return playback(catalog, callId, callerId, {
-      ...state, offsetSeconds: saved.offsetSeconds + seekSeconds[digit], paused: false, retry: 0,
+      ...state, offsetSeconds: saved.offsetSeconds + seekSeconds[digit], paused: false, retry: 0, recoveryOffset: audioStatus(state.playbackId)?.startedAt ? saved.offsetSeconds : state.recoveryOffset ?? saved.offsetSeconds,
     });
     if (state.mode === 'ended') return ended(callId, state, state.failed);
     if (digit || state.paused) return playback(catalog, callId, callerId, { ...state, ...saved });
@@ -299,6 +319,11 @@ function createHotlineMenu({
     const failed = status?.preparing || status?.failed || !status?.startedAt || (duration > 0 && saved.offsetSeconds + 5 < duration);
     if (failed && (state.retry || 0) < 2) return playback(catalog, callId, callerId,
       { ...state, ...saved, retry: (state.retry || 0) + 1 }, state.retry ? '' : 'The recording is loading. One moment. ');
+    if (failed && state.recoveryOffset != null) {
+      return playback(catalog, callId, callerId, {
+        ...state, offsetSeconds: state.recoveryOffset, recoveryOffset: undefined, retry: 0,
+      }, 'That jump did not load. Resuming from your previous spot. ');
+    }
     if (!failed) library?.complete(callerId, recording.id, state.list).catch(() => {});
     library?.stop(callerId, callId, failed ? saved : null);
     return ended(callId, { ...state, ...saved, playbackId: undefined }, failed);
@@ -361,7 +386,8 @@ function createHotlineMenu({
           return announceList(catalog, callId, { kind: 'recent', ids }, 0, 'Previously played shiurim. ');
         }
         const lists = { 1: { kind: 'featured' }, 3: { kind: 'categories' }, 4: { kind: 'parsha' }, 5: { kind: 'holiday', ids: state.holidays } };
-        return announceList(catalog, callId, lists[digit]);
+        const list = lists[digit];
+        return announceList(catalog, callId, shelfKinds.has(list.kind) ? { kind: 'shelf-rabbis', shelf: list } : list);
       }
       if (state.mode === 'rabbi-search') {
         const list = { kind: 'rabbis', query: digit };
@@ -387,6 +413,9 @@ function createHotlineMenu({
         const children = categoryMenuItems(catalog, selected.id);
         if (!selected.recordingsOnly && children.length) return announceList(catalog, callId, { kind: 'categories', id: selected.id });
         return announceList(catalog, callId, { kind: 'category', id: selected.id, parentId: list.id });
+      }
+      if (list.kind === 'shelf-rabbis') {
+        return announceList(catalog, callId, { kind: 'shelf-rabbi', shelf: list.shelf, id: selected.id });
       }
       if (list.kind === 'rabbis') {
         const selection = { kind: 'rabbi', id: selected.id, directory: list };
