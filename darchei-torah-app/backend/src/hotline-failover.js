@@ -26,8 +26,17 @@ async function configureHotlineFailover(env = process.env, send = fetch) {
       },
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      throw new Error(`SignalWire routing API returned HTTP ${response.status}`);
+      const operation = options.method || 'GET';
+      if (response.status !== 422) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(`SignalWire routing ${operation} returned HTTP ${response.status}`);
+      }
+      const body = await response.json().catch(() => null);
+      const errors = Array.isArray(body?.errors) ? body.errors : [];
+      const detail = errors.map(error => error.detail || error.message || error.title).filter(Boolean).join(' ')
+        || (typeof body?.message === 'string' ? body.message : '');
+      const safeDetail = detail.replaceAll(token, '[redacted]').replaceAll(project, '[redacted]').replace(/[\r\n]/g, ' ').slice(0, 220);
+      throw new Error(`SignalWire routing ${operation} returned HTTP 422${safeDetail ? ': ' + safeDetail : ''}`);
     }
     return response.status === 204 ? null : response.json();
   }
@@ -68,7 +77,15 @@ async function configureHotlineFailover(env = process.env, send = fetch) {
   }
   await request(route, {
     method: 'PATCH',
-    body: JSON.stringify({ fallback_request_url: fallback, fallback_request_method: 'GET' }),
+    // Preserve the known live route explicitly. Older versions of the Fabric API
+    // validate the primary request fields even when only the fallback changes.
+    body: JSON.stringify({
+      primary_request_url: config.primary_request_url,
+      primary_request_method: config.primary_request_method,
+      script_type: config.script_type || config.used_for || 'calling',
+      fallback_request_url: fallback,
+      fallback_request_method: 'GET',
+    }),
   });
   const verified = await readConfig();
   if (verified.fallback_request_url !== fallback || verified.fallback_request_method !== 'GET') {

@@ -34,7 +34,7 @@ function mockCarrier({ xmlBody = xml, existingFallback = null, primaryUrl = prim
   assert.equal(await configureHotlineFailover({}, () => assert.fail('Unrelated deployments must never touch the carrier')), 'skipped');
   const live = mockCarrier();
   assert.equal(await configureHotlineFailover(env, live.send), 'configured and verified');
-  assert.deepEqual(live.updates, [{ fallback_request_url: fallback, fallback_request_method: 'GET' }]);
+  assert.deepEqual(live.updates, [{ primary_request_url: primary, primary_request_method: 'POST', script_type: 'calling', fallback_request_url: fallback, fallback_request_method: 'GET' }]);
   assert.equal(await configureHotlineFailover(env, live.send), 'verified');
   assert.equal(live.updates.length, 1);
   const building = mockCarrier({ xmlBody: '<html>Building</html>' });
