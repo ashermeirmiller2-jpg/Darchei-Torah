@@ -27,6 +27,7 @@ const { fetchTorahAnytimeRecordings } = require('./torahanytime');
 const { logDriveError } = require('./drive-error');
 const { audioTokenFor, decodeToken, exactWebhookUrl, introAudioUrlForCall, isHotlineEnabled, normalizeCatalog, verifySignalWireSignature } = require('./hotline');
 const { createHotlineMenu } = require('./hotline-menu');
+const { startHotlineFailoverSetup } = require('./hotline-failover');
 const { createCallerLibrary } = require('./hotline-library');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
 const { withDeadline, unavailableAudio } = require('./hotline-reliability');
@@ -2249,6 +2250,7 @@ if (require.main === module) {
     startMediaMaintenance();
     chavruta?.start();
     if (isHotlineEnabled()) {
+      startHotlineFailoverSetup();
       getHotlineCatalog().catch(() => {});
       hotlineMonitor.load().catch(() => {});
       setInterval(() => { getHotlineCatalog().catch(() => {}); hotlineMonitor.flush().catch(() => {}); }, 60_000).unref();
