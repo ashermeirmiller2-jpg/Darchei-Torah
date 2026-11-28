@@ -1484,7 +1484,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 35 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 36 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, preparedAudio: hotlinePreparedAudio.status(), recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1549,7 +1549,7 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1, signal, prep
     ...(!rangeInput && offset ? ['-ss', String(offset)] : []),
     ...(rate !== 1 ? ['-af', `atempo=${rate}`] : []),
     '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-ac', '1', '-ar', '24000',
-    '-c:a', 'libmp3lame', '-b:a', prepared ? '32k' : '48k', '-f', 'mp3', 'pipe:1',
+    '-c:a', 'libmp3lame', ...(prepared ? ['-compression_level', '7'] : []), '-b:a', prepared ? '32k' : '48k', '-f', 'mp3', 'pipe:1',
   ]);
   if (prepared && transcoder.pid) {
     try { require('node:os').setPriority(transcoder.pid, 10); } catch {}
@@ -1582,7 +1582,7 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1, signal, prep
   return { stream: output, contentType: 'audio/mpeg', size: null };
 }
 
-async function openHotlineAudioSource(token, signal) {
+async function openHotlineAudioSource(token, signal, prepared = false) {
   if (token.kind === 'external') {
     const url = new URL(token.url);
     if (url.origin === hotlineBaseUrl() && ['/shivti-intro.mp3', '/shivti-intro-alt.mp3', '/shivti-intro-third.mp3'].includes(url.pathname)) {
@@ -1591,7 +1591,7 @@ async function openHotlineAudioSource(token, signal) {
       return { stream: fs.createReadStream(filePath), contentType: 'audio/mpeg', size: metadata.size };
     }
     const connection = new AbortController();
-    const timer = setTimeout(() => connection.abort(), 8000);
+    const timer = setTimeout(() => connection.abort(), prepared ? 15000 : 8000);
     let response;
     try {
       response = await fetch(String(token.url), { signal: AbortSignal.any([signal, connection.signal]) });
@@ -1621,7 +1621,7 @@ async function openHotlineAudioSource(token, signal) {
   const metadata = await getRecordingMetadata(drive, token.id, { signal, timeout: 10000 });
   const contentType = audioContentType(metadata);
   if (!contentType) throw new Error('Audio is unavailable');
-  const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', timeout: 15000, signal });
+  const response = await drive.files.get({ fileId: token.id, alt: 'media', supportsAllDrives: false }, { responseType: 'stream', timeout: prepared ? 120000 : 15000, signal });
   const extension = fileExtension(metadata.name);
   const sourceType = ['aac', 'm4a', 'm4b'].includes(extension)
     ? audioMimeTypesByExtension.get(extension) || 'audio/mp4' : contentType;
@@ -2439,10 +2439,10 @@ async function refreshHotlinePreparedAudio() {
     if (!recording) return [];
     const token = decodeToken(audioTokenFor(recording, hotlineSecret()), hotlineSecret());
     return [{ token, key: hotlineAudioCache.keyFor(token), duration: Number(recording.durationSeconds) || 0 }];
-  });
+  }).sort((a, b) => (a.duration || Infinity) - (b.duration || Infinity));
   try {
     const prepared = await hotlinePreparedAudio.prepareNext(candidates, async (token, signal) => {
-      const source = await openHotlineAudioSource(token, signal);
+      const source = await openHotlineAudioSource(token, signal, true);
       try {
         const audio = await hotlineCompatibleAudio(source, 0, 1, signal, true);
         return audio.stream;
@@ -2453,7 +2453,12 @@ async function refreshHotlinePreparedAudio() {
     });
     if (prepared) console.info('hotline audio prepared', { ...prepared, ...hotlinePreparedAudio.status() });
   } catch (error) {
-    console.warn('hotline audio preparation deferred', { reason: hotlineAudioError(error) });
+    const code = error.code;
+    const reason = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,35}$/.test(code)
+      ? code : error.name === 'TimeoutError' ? 'timeout' : hotlineAudioError(error);
+    console.warn('hotline audio preparation deferred', {
+      source: error.preparationSource, duration: error.preparationSeconds, reason,
+    });
   }
 }
 

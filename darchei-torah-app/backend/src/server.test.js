@@ -315,7 +315,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 35);
+  assert.equal((await health.json()).version, 36);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);

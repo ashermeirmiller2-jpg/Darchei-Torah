@@ -10,7 +10,7 @@ const fileNamePattern = /^[a-f0-9]{64}\.mp3$/;
 
 function createPreparedAudio(directory, {
   maxBytes = 300 * MiB, maxFileBytes = 24 * MiB, reserveBytes = 256 * MiB,
-  lifetimeMs = 7 * 24 * 60 * 60_000, timeoutMs = 90_000, now = Date.now,
+  lifetimeMs = 7 * 24 * 60 * 60_000, timeoutMs = 240_000, now = Date.now,
 } = {}) {
   const entries = new Map();
   const retryAfter = new Map();
@@ -81,14 +81,14 @@ function createPreparedAudio(directory, {
         const meter = new Transform({
           transform(chunk, _encoding, done) {
             size += chunk.length;
-            if (size > limit) return done(new Error('Prepared audio exceeds its disk budget'));
+            if (size > limit) return done(Object.assign(new Error('Prepared audio exceeds its disk budget'), { code: 'PREPARED_BUDGET' }));
             index.append(chunk);
             done(null, chunk);
           },
         });
         await pipeline(source, meter, fs.createWriteStream(temporary, { flags: 'wx' }), { signal });
         if (!index.valid || index.duration < 1 || item.duration && index.duration < item.duration * 0.9) {
-          throw new Error('Prepared audio is incomplete');
+          throw Object.assign(new Error('Prepared audio is incomplete'), { code: 'PREPARED_INCOMPLETE' });
         }
         const info = await fsp.stat(temporary);
         await fsp.rename(temporary, file);
@@ -99,6 +99,8 @@ function createPreparedAudio(directory, {
       } catch (error) {
         retryAfter.set(item.key, now() + 30 * 60_000);
         await fsp.unlink(temporary).catch(() => {});
+        error.preparationSource = item.token.kind;
+        error.preparationSeconds = item.duration;
         throw error;
       }
     } finally {
