@@ -71,8 +71,12 @@ async function run() {
     assert.ok(restarted.get(sourceA.key).index.position(8));
     await assert.rejects(restarted.prepareNext([sourceB], async () => Readable.from([fixture.subarray(0, 500)])), /incomplete/);
     assert.equal(restarted.get(sourceB.key), null, 'A partial file is never served');
-    assert.equal(restarted.get(sourceA.key), null, 'Files rotate out when they leave the shelves');
-    assert.deepEqual(await fs.readdir(preparedDirectory), []);
+    assert.equal(restarted.get(sourceA.key).path, storedPath, 'A partial catalog does not discard a saved copy');
+    assert.deepEqual(await fs.readdir(preparedDirectory), [sourceA.key + '.mp3']);
+    const rotation = createPreparedAudio(preparedDirectory, { reserveBytes: 0, maxBytes: 60000 });
+    await rotation.prepareNext([sourceB], makeMp3);
+    assert.equal(rotation.get(sourceA.key), null, 'The previous shelf rotates out when space is needed');
+    assert.ok(rotation.get(sourceB.key));
     const lowDisk = createPreparedAudio(preparedDirectory, { reserveBytes: Number.MAX_SAFE_INTEGER });
     assert.equal(await lowDisk.prepareNext([sourceA], () => assert.fail('A full disk must not start a download')), null);
 

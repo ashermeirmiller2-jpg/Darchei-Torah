@@ -56,20 +56,38 @@ function createPreparedAudio(directory, {
       if (!initialized || !candidates.length) return null;
       const wanted = new Set(candidates.map(item => item.key));
       for (const key of retryAfter.keys()) if (!wanted.has(key)) retryAfter.delete(key);
-      for (const [key, entry] of entries) {
-        if (wanted.has(key) && now() - entry.createdAt < lifetimeMs) continue;
+      const remove = async (key, entry) => {
         await fsp.unlink(entry.path).catch(error => { if (error.code !== 'ENOENT') throw error; });
         entries.delete(key);
         bytes -= entry.size;
+      };
+      for (const [key, entry] of entries) {
+        if (now() - entry.createdAt >= lifetimeMs) await remove(key, entry);
       }
-      const budget = Math.min(maxFileBytes, maxBytes - bytes);
+      const waiting = candidates.filter(item => !entries.has(item.key) && (retryAfter.get(item.key) || 0) <= now());
+      if (!waiting.length) return null;
       const disk = await fsp.statfs(directory);
       const available = disk.bavail * disk.bsize - reserveBytes;
-      const limit = Math.min(budget, available);
-      if (limit <= 0) return null;
-      const item = candidates.find(item => !entries.has(item.key) && (retryAfter.get(item.key) || 0) <= now()
-        // A 32 kbps MP3 uses about 4,000 bytes per second, plus a small header.
-        && (!item.duration || item.duration * 4000 + 4096 <= limit));
+      const fits = (item, limit) => limit > 0 && (!item.duration || item.duration * 4000 + 4096 <= limit);
+      let limit = Math.min(maxFileBytes, maxBytes - bytes, available);
+      let item = waiting.find(candidate => fits(candidate, limit));
+      if (!item) {
+        // A partially loaded catalog during startup should not discard saved
+        // recordings. Make room for the current shelves only when necessary.
+        const obsolete = [...entries].filter(([key]) => !wanted.has(key)).sort((a, b) => a[1].createdAt - b[1].createdAt);
+        const recoverable = obsolete.reduce((total, [, entry]) => total + entry.size, 0);
+        if (!waiting.some(candidate => fits(candidate, Math.min(maxFileBytes, maxBytes - bytes + recoverable, available + recoverable)))) {
+          return null;
+        }
+        let reclaimed = 0;
+        for (const [key, entry] of obsolete) {
+          await remove(key, entry);
+          reclaimed += entry.size;
+          limit = Math.min(maxFileBytes, maxBytes - bytes, available + reclaimed);
+          item = waiting.find(candidate => fits(candidate, limit));
+          if (item) break;
+        }
+      }
       if (!item) return null;
       const signal = AbortSignal.timeout(timeoutMs);
       const file = path.join(directory, item.key + '.mp3');
