@@ -8,6 +8,28 @@ const { createMp3Index } = require('./hotline-mp3');
 const MiB = 1024 * 1024;
 const fileNamePattern = /^[a-f0-9]{64}\.mp3$/;
 
+function hotlinePreparationQueue(catalog) {
+  const shortestFirst = (ids) => ids.map(id => catalog.recordingsById.get(id)).filter(Boolean)
+    .sort((a, b) => (Number(a.durationSeconds) || Infinity) - (Number(b.durationSeconds) || Infinity));
+  const seen = new Set();
+  const queue = [];
+  const add = (recording, shelf) => {
+    if (!recording || seen.has(recording.id)) return;
+    seen.add(recording.id);
+    queue.push({ recording, shelf });
+  };
+
+  for (const recording of shortestFirst(catalog.featured.map(item => item.id))) add(recording, 'featured');
+  const chanukah = shortestFirst(catalog.holidays.find(holiday => holiday.name === 'Chanukah')?.recordingIds || []);
+  const parsha = shortestFirst(catalog.parsha.map(item => item.id));
+  // Share the remaining capacity between Chanukah and the weekly Parsha.
+  for (let i = 0; i < Math.max(chanukah.length, parsha.length); i++) {
+    add(chanukah[i], 'chanukah');
+    add(parsha[i], 'parsha');
+  }
+  return queue;
+}
+
 function createPreparedAudio(directory, {
   maxBytes = 300 * MiB, maxFileBytes = 24 * MiB, reserveBytes = 256 * MiB,
   lifetimeMs = 7 * 24 * 60 * 60_000, timeoutMs = 240_000, now = Date.now,
@@ -54,7 +76,16 @@ function createPreparedAudio(directory, {
     try {
       if (!initialized) await initialize();
       if (!initialized || !candidates.length) return null;
-      const wanted = new Set(candidates.map(item => item.key));
+      // Scope protection against eviction to the recordings that can fit in the
+      // budget. The live Chanukah shelf alone can be larger than the entire cache.
+      const wanted = new Set();
+      let shelfBudget = maxBytes;
+      for (const item of candidates) {
+        const size = entries.get(item.key)?.size ?? (item.duration ? item.duration * 4000 + 4096 : maxFileBytes);
+        if (size > maxFileBytes || size > shelfBudget) continue;
+        wanted.add(item.key);
+        shelfBudget -= size;
+      }
       for (const key of retryAfter.keys()) if (!wanted.has(key)) retryAfter.delete(key);
       const remove = async (key, entry) => {
         await fsp.unlink(entry.path).catch(error => { if (error.code !== 'ENOENT') throw error; });
@@ -64,7 +95,7 @@ function createPreparedAudio(directory, {
       for (const [key, entry] of entries) {
         if (now() - entry.createdAt >= lifetimeMs) await remove(key, entry);
       }
-      const waiting = candidates.filter(item => !entries.has(item.key) && (retryAfter.get(item.key) || 0) <= now());
+      const waiting = candidates.filter(item => wanted.has(item.key) && !entries.has(item.key) && (retryAfter.get(item.key) || 0) <= now());
       if (!waiting.length) return null;
       const disk = await fsp.statfs(directory);
       const available = disk.bavail * disk.bsize - reserveBytes;
@@ -113,7 +144,7 @@ function createPreparedAudio(directory, {
         entries.set(item.key, { path: file, index, size, createdAt: info.mtimeMs, contentType: 'audio/mpeg' });
         bytes += size;
         retryAfter.delete(item.key);
-        return { source: item.token.kind, duration: Math.round(index.duration) };
+        return { shelf: item.shelf, source: item.token.kind, duration: Math.round(index.duration) };
       } catch (error) {
         retryAfter.set(item.key, now() + 30 * 60_000);
         await fsp.unlink(temporary).catch(() => {});
@@ -138,4 +169,4 @@ function createPreparedAudio(directory, {
   return { get, prepareNext, status };
 }
 
-module.exports = { createPreparedAudio };
+module.exports = { createPreparedAudio, hotlinePreparationQueue };

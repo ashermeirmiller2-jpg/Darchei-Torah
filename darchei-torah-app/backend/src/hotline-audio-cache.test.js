@@ -1,5 +1,5 @@
 const { execFileSync } = require('node:child_process');
-const { createPreparedAudio } = require('./hotline-prepared-audio');
+const { createPreparedAudio, hotlinePreparationQueue } = require('./hotline-prepared-audio');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -54,6 +54,16 @@ async function run() {
       })()),
     }), failedResponse), /Source disconnected/);
     await failedEnd;
+    const items = ['featured', 'weekly', 'hanukkah', 'חנוכה', 'purim'].map((id, index) => ({ id, durationSeconds: 200 - 20 * index }));
+    const shelfCatalog = {
+      recordingsById: new Map(items.map(item => [item.id, item])),
+      featured: [items[0]], parsha: [items[1], items[0]],
+      holidays: [{ name: 'Purim', recordingIds: ['purim'] }, { name: 'Chanukah', recordingIds: ['hanukkah', 'חנוכה'] }],
+    };
+    const queued = (catalog) => hotlinePreparationQueue(catalog).map(({ recording, shelf }) => [recording.id, shelf]);
+    assert.deepEqual(queued(shelfCatalog), [['featured', 'featured'], ['חנוכה', 'chanukah'], ['weekly', 'parsha'], ['hanukkah', 'chanukah']]);
+    assert.deepEqual(queued({ ...shelfCatalog, holidays: [] }), [['featured', 'featured'], ['weekly', 'parsha']]);
+
     const preparedDirectory = path.join(directory, 'prepared');
     const prepared = createPreparedAudio(preparedDirectory, { reserveBytes: 0 });
     const fixture = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
@@ -74,7 +84,7 @@ async function run() {
     assert.equal(restarted.get(sourceA.key).path, storedPath, 'A partial catalog does not discard a saved copy');
     assert.deepEqual(await fs.readdir(preparedDirectory), [sourceA.key + '.mp3']);
     const rotation = createPreparedAudio(preparedDirectory, { reserveBytes: 0, maxBytes: 60000 });
-    await rotation.prepareNext([sourceB], makeMp3);
+    await rotation.prepareNext([sourceB, sourceA], makeMp3);
     assert.equal(rotation.get(sourceA.key), null, 'The previous shelf rotates out when space is needed');
     assert.ok(rotation.get(sourceB.key));
     const lowDisk = createPreparedAudio(preparedDirectory, { reserveBytes: Number.MAX_SAFE_INTEGER });

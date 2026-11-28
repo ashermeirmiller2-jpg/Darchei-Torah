@@ -32,7 +32,7 @@ const { startHotlineFailoverSetup } = require('./hotline-failover');
 const { createCallerLibrary } = require('./hotline-library');
 const { createMp3Index } = require('./hotline-mp3');
 const { seekableSource } = require('./hotline-ranges');
-const { createPreparedAudio } = require('./hotline-prepared-audio');
+const { createPreparedAudio, hotlinePreparationQueue } = require('./hotline-prepared-audio');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
 const { withDeadline, unavailableAudio } = require('./hotline-reliability');
 
@@ -1484,7 +1484,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 36 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 37 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, preparedAudio: hotlinePreparedAudio.status(), recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -2434,12 +2434,10 @@ app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError &
 async function refreshHotlinePreparedAudio() {
   const catalog = hotlineCatalogCache?.value;
   if (!catalog || hotlineSeeksInFlight || durationHydrationInFlight || !hasMaintenanceHeadroom()) return;
-  const candidates = [...new Set([...catalog.featured, ...catalog.parsha].map(recording => recording.id))].flatMap(id => {
-    const recording = catalog.recordingsById.get(id);
-    if (!recording) return [];
+  const candidates = hotlinePreparationQueue(catalog).map(({ recording, shelf }) => {
     const token = decodeToken(audioTokenFor(recording, hotlineSecret()), hotlineSecret());
-    return [{ token, key: hotlineAudioCache.keyFor(token), duration: Number(recording.durationSeconds) || 0 }];
-  }).sort((a, b) => (a.duration || Infinity) - (b.duration || Infinity));
+    return { token, shelf, key: hotlineAudioCache.keyFor(token), duration: Number(recording.durationSeconds) || 0 };
+  });
   try {
     const prepared = await hotlinePreparedAudio.prepareNext(candidates, async (token, signal) => {
       const source = await openHotlineAudioSource(token, signal, true);
