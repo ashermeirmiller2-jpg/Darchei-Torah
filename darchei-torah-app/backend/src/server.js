@@ -32,6 +32,7 @@ const { startHotlineFailoverSetup } = require('./hotline-failover');
 const { createCallerLibrary } = require('./hotline-library');
 const { createMp3Index } = require('./hotline-mp3');
 const { seekableSource } = require('./hotline-ranges');
+const { createPreparedAudio } = require('./hotline-prepared-audio');
 const { createHotlineAudioCache } = require('./hotline-audio-cache');
 const { withDeadline, unavailableAudio } = require('./hotline-reliability');
 
@@ -1310,6 +1311,9 @@ function recordHotlineTiming(stage, started, slowMs) {
   }
 }
 const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotline-audio'), { indexedPlayback: true });
+// Render's existing persistent disk is mounted here. A missing mount simply
+// leaves the optional prepared library empty.
+const hotlinePreparedAudio = createPreparedAudio('/var/data/hotline-prepared');
 const hotlineFallbackAudio = unavailableAudio();
 const hotlineShiurNumbers = createShiurNumbers({ read: readStoredFile, write: writeStoredFile });
 const hotlineMonitor = createHotlineMonitor({ read: readStoredFile, write: writeStoredFile });
@@ -1391,7 +1395,12 @@ const hotlineStream = createHotlineStream({
 });
 let hotlineStreamEnabled = false;
 const hotlineMenus = createHotlineMenu({
-  warmAudio: token => hotlineAudioCache.open(decodeToken(token, hotlineSecret()), openHotlineCacheSource).catch(() => {}),
+  warmAudio: token => {
+    const source = decodeToken(token, hotlineSecret());
+    if (source && !hotlinePreparedAudio.get(hotlineAudioCache.keyFor(source))) {
+      hotlineAudioCache.open(source, openHotlineCacheSource).catch(() => {});
+    }
+  },
   offerStream: (token, callId, state) => {
     if (!hotlineStreamEnabled) return null;
     return hotlineStream.offer(hotlineAudioCache.keyFor(decodeToken(token, hotlineSecret())) + ':' + state.rate, callId, state);
@@ -1475,12 +1484,12 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 34 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 35 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
-  ...hotlineDiagnostics, recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
+  ...hotlineDiagnostics, preparedAudio: hotlinePreparedAudio.status(), recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
-async function hotlineCompatibleAudio(source, offset = 0, rate = 1, signal) {
-  if (!offset && rate === 1 && /^audio\/(?:mpeg|mp3|(?:x-)?wav|wave|(?:x-)?aiff|x-aifc|(?:x-)?gsm|ulaw)(?:;|$)/i.test(source.contentType)) return source;
+async function hotlineCompatibleAudio(source, offset = 0, rate = 1, signal, prepared = false) {
+  if (!prepared && !offset && rate === 1 && /^audio\/(?:mpeg|mp3|(?:x-)?wav|wave|(?:x-)?aiff|x-aifc|(?:x-)?gsm|ulaw)(?:;|$)/i.test(source.contentType)) return source;
   // MP4/M4A can place the audio index at the end. FFmpeg needs seekable input for those files.
   let inputPath = 'pipe:0';
   let temporaryDirectory;
@@ -1539,8 +1548,12 @@ async function hotlineCompatibleAudio(source, offset = 0, rate = 1, signal) {
     ...(rangeInput && offset ? ['-ss', String(offset)] : []), '-i', inputPath,
     ...(!rangeInput && offset ? ['-ss', String(offset)] : []),
     ...(rate !== 1 ? ['-af', `atempo=${rate}`] : []),
-    '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-f', 'mp3', 'pipe:1',
+    '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-ac', '1', '-ar', '24000',
+    '-c:a', 'libmp3lame', '-b:a', prepared ? '32k' : '48k', '-f', 'mp3', 'pipe:1',
   ]);
+  if (prepared && transcoder.pid) {
+    try { require('node:os').setPriority(transcoder.pid, 10); } catch {}
+  }
   const output = new PassThrough();
   transcoder.stderr.resume();
   transcoder.stdout.pipe(output, { end: false });
@@ -1732,6 +1745,16 @@ app.get('/api/hotline/audio/:token', async (req, res) => {
     }
   };
   try {
+    const prepared = hotlinePreparedAudio.get(hotlineAudioCache.keyFor(token));
+    if (prepared) {
+      try {
+        if (offset || rate !== 1) return await streamAudioFromOffset(prepared, offset, res, onStart, rate, deadline);
+        return await streamCachedAudio(prepared, res, 0, () => onStart({ duration: prepared.index.duration }));
+      } catch (error) {
+        if (res.headersSent || res.destroyed) throw error;
+        // The source remains available if a prepared file was evicted during the request.
+      }
+    }
     const seek = offset || rate !== 1;
     if (seek) {
       if (rate === 1) {
@@ -2408,6 +2431,32 @@ app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(r
 app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 const chavruta = require('./chavruta').mountChavruta(app, verifySignalWireSignature);
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
+async function refreshHotlinePreparedAudio() {
+  const catalog = hotlineCatalogCache?.value;
+  if (!catalog || hotlineSeeksInFlight || durationHydrationInFlight || !hasMaintenanceHeadroom()) return;
+  const candidates = [...new Set([...catalog.featured, ...catalog.parsha].map(recording => recording.id))].flatMap(id => {
+    const recording = catalog.recordingsById.get(id);
+    if (!recording) return [];
+    const token = decodeToken(audioTokenFor(recording, hotlineSecret()), hotlineSecret());
+    return [{ token, key: hotlineAudioCache.keyFor(token), duration: Number(recording.durationSeconds) || 0 }];
+  });
+  try {
+    const prepared = await hotlinePreparedAudio.prepareNext(candidates, async (token, signal) => {
+      const source = await openHotlineAudioSource(token, signal);
+      try {
+        const audio = await hotlineCompatibleAudio(source, 0, 1, signal, true);
+        return audio.stream;
+      } catch (error) {
+        source.stream.destroy();
+        throw error;
+      }
+    });
+    if (prepared) console.info('hotline audio prepared', { ...prepared, ...hotlinePreparedAudio.status() });
+  } catch (error) {
+    console.warn('hotline audio preparation deferred', { reason: hotlineAudioError(error) });
+  }
+}
+
 function startMediaMaintenance() {
   let coversMigrated = false;
   let running = false;
@@ -2437,6 +2486,7 @@ if (require.main === module) {
       startHotlineFailoverSetup();
       getHotlineCatalog().catch(() => {});
       hotlineMonitor.load().catch(() => {});
+      setInterval(refreshHotlinePreparedAudio, 20_000).unref();
       setInterval(() => { getHotlineCatalog().catch(() => {}); hotlineMonitor.flush().catch(() => {}); }, 60_000).unref();
     }
   });

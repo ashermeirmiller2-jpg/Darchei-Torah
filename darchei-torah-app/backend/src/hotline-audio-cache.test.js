@@ -1,3 +1,5 @@
+const { execFileSync } = require('node:child_process');
+const { createPreparedAudio } = require('./hotline-prepared-audio');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -52,6 +54,28 @@ async function run() {
       })()),
     }), failedResponse), /Source disconnected/);
     await failedEnd;
+    const preparedDirectory = path.join(directory, 'prepared');
+    const prepared = createPreparedAudio(preparedDirectory, { reserveBytes: 0 });
+    const fixture = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=24000',
+      '-t', '12', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '32k', '-f', 'mp3', '-']);
+    const sourceA = { key: 'a'.repeat(64), duration: 12, token: { kind: 'drive' } };
+    const sourceB = { key: 'b'.repeat(64), duration: 12, token: { kind: 'external' } };
+    const makeMp3 = async () => Readable.from([fixture]);
+    await prepared.prepareNext([sourceA, sourceB], makeMp3);
+    assert.ok(prepared.get(sourceA.key).index.position(4), 'Prepared copy has a seek index');
+    assert.equal(prepared.get(sourceB.key), null, 'One preparation per pass');
+    const storedPath = prepared.get(sourceA.key).path;
+    const restarted = createPreparedAudio(preparedDirectory, { reserveBytes: 0 });
+    await restarted.prepareNext([sourceA], () => assert.fail('A restart must reuse the prepared recording'));
+    assert.equal(restarted.get(sourceA.key).path, storedPath);
+    assert.ok(restarted.get(sourceA.key).index.position(8));
+    await assert.rejects(restarted.prepareNext([sourceB], async () => Readable.from([fixture.subarray(0, 500)])), /incomplete/);
+    assert.equal(restarted.get(sourceB.key), null, 'A partial file is never served');
+    assert.equal(restarted.get(sourceA.key), null, 'Files rotate out when they leave the shelves');
+    assert.deepEqual(await fs.readdir(preparedDirectory), []);
+    const lowDisk = createPreparedAudio(preparedDirectory, { reserveBytes: Number.MAX_SAFE_INTEGER });
+    assert.equal(await lowDisk.prepareNext([sourceA], () => assert.fail('A full disk must not start a download')), null);
+
     const wav = unavailableAudio();
     assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
     assert.equal(wav.readUInt32LE(4), wav.length - 8);
