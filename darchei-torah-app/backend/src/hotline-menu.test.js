@@ -111,7 +111,8 @@ const { normalizeCatalog, decodeToken } = require('./hotline');
   assert.equal(state(noBookmark).offsetSeconds,400);
   assert.ok(!state(noBookmark).paused);
   let unavailableJump = await step(play,'6');
-  for (let attempt=0; attempt<3; attempt++) unavailableJump = await step(unavailableJump,'');
+  unavailableJump = await step(unavailableJump,'3'); // Another key before the first jump starts.
+  unavailableJump = await step(unavailableJump,'');
   assert.match(unavailableJump,/jump did not load.*Resuming.*<Play>/);
   assert.equal(state(unavailableJump).offsetSeconds,400);
   const fast = await step(await step(play,'8'),'4');

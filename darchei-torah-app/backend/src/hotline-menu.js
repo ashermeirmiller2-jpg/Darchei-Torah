@@ -330,13 +330,13 @@ function createHotlineMenu({
     const status = audioStatus(state.playbackId);
     const duration = Number(status?.duration || recording.durationSeconds);
     const failed = status?.preparing || status?.failed || !status?.startedAt || (duration > 0 && saved.offsetSeconds + 5 < duration);
-    if (failed && (state.retry || 0) < 2) return playback(catalog, callId, callerId,
-      { ...state, ...saved, retry: (state.retry || 0) + 1 }, state.retry ? '' : 'The recording is loading. One moment. ');
-    if (failed && state.recoveryOffset != null) {
+    if (failed && !status?.startedAt && state.recoveryOffset != null) {
       return playback(catalog, callId, callerId, {
         ...state, offsetSeconds: state.recoveryOffset, recoveryOffset: undefined, retry: 0,
       }, 'That jump did not load. Resuming from your previous spot. ');
     }
+    if (failed && (state.retry || 0) < 2) return playback(catalog, callId, callerId,
+      { ...state, ...saved, recoveryOffset: undefined, retry: (state.retry || 0) + 1 }, state.retry ? '' : 'The recording is loading. One moment. ');
     if (!failed) library?.complete(callerId, recording.id, state.list).catch(() => {});
     library?.stop(callerId, callId, failed ? saved : null);
     return ended(callId, { ...state, ...saved, playbackId: undefined }, failed);
