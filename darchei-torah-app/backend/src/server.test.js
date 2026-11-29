@@ -103,11 +103,21 @@ async function request(pathname, options) {
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=600:sample_rate=16000',
     '-t', '370', '-c:a', 'libmp3lame', '-q:a', '5', lecturePath]);
   const lecture = await fs.readFile(lecturePath);
+  const savedLecturePath = path.join(temporaryDirectory, 'saved-lecture.mp3');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=460:sample_rate=24000',
+    '-t', '620', '-c:a', 'libmp3lame', '-b:a', '32k', savedLecturePath]);
+  let originRequests = 0;
   let releaseLecture;
   const lectureTail = new Promise(resolve => { releaseLecture = resolve; });
   let lectureRequests = 0;
 
   torahAnytimeServer = http.createServer((_request, response) => {
+    if (_request.url === '/featured-lecture.mp3') {
+      originRequests++;
+      response.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+      fsSync.createReadStream(savedLecturePath).pipe(response);
+      return;
+    }
     if (_request.url === '/hotline-lecture.mp3') {
       lectureRequests++;
       setTimeout(async () => {
@@ -140,7 +150,18 @@ async function request(pathname, options) {
 
   await initializeRecordingCalendar();
   await initializeHomeCalendar();
+  const featuredLecture = { id: 'torahanytime-featured-fixture', source: 'torahanytime', durationSeconds: 620,
+    streamUrl: serverUrl(torahAnytimeServer) + '/featured-lecture.mp3' };
+  const preparedModule = require('./hotline-prepared-audio');
+  const realCreatePreparedAudio = preparedModule.createPreparedAudio;
+  const preparedFixture = realCreatePreparedAudio(path.join(temporaryDirectory, 'prepared'), { reserveBytes: 0 });
+  const featuredSource = { kind: 'external', url: featuredLecture.streamUrl };
+  const featuredKey = require('./hotline-audio-cache').createHotlineAudioCache(temporaryDirectory).keyFor(featuredSource);
+  await preparedFixture.prepareNext([{ key: featuredKey, token: featuredSource, duration: 620 }],
+    async () => fsSync.createReadStream(savedLecturePath));
+  preparedModule.createPreparedAudio = () => preparedFixture;
   ({ app } = require('./server'));
+  preparedModule.createPreparedAudio = realCreatePreparedAudio;
   appServer = http.createServer(app);
   await startServer(appServer);
 
@@ -315,7 +336,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 37);
+  assert.equal((await health.json()).version, 38);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -354,6 +375,33 @@ async function request(pathname, options) {
   const resumedFile = path.join(temporaryDirectory, 'resumed.mp3');
   await fs.writeFile(resumedFile, offsetAudio);
   assert.ok(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', resumedFile], { encoding: 'utf8' })) > 0, 'Resumed audio remains decodable');
+
+  const playFeatured = (offset, originalSource) => {
+    const token = audioTokenFor(featuredLecture, process.env.SIGNALWIRE_SIGNING_KEY, offset, 'fixture-call', 1, originalSource);
+    return serverUrl(appServer) + '/api/hotline/audio/' + token;
+  };
+  const featuredUrl = playFeatured(4);
+  const featuredHead = await fetch(featuredUrl, { method: 'HEAD' });
+  assert.equal(featuredHead.status, 200);
+  assert.equal(featuredHead.headers.get('accept-ranges'), 'bytes');
+  const featuredRange = await fetch(featuredUrl, { headers: { Range: 'bytes=0-511' } });
+  assert.equal(featuredRange.status, 206);
+  assert.match(featuredRange.headers.get('content-range'), /^bytes 0-511\//);
+  assert.equal((await featuredRange.arrayBuffer()).byteLength, 512);
+  const featuredAudio = await fetch(featuredUrl);
+  const featuredPart = Buffer.from(await featuredAudio.arrayBuffer());
+  assert.equal(featuredPart.length, Number(featuredHead.headers.get('content-length')));
+  await fs.writeFile(resumedFile, featuredPart);
+  const durationOf = () => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', resumedFile], { encoding: 'utf8' }));
+  assert.ok(Math.abs(durationOf() - 600) < 0.5);
+  await fs.writeFile(resumedFile, Buffer.from(await (await fetch(playFeatured(604))).arrayBuffer()));
+  assert.ok(Math.abs(durationOf() - 16) < 0.5, 'The second section starts where the first ended');
+  assert.equal(originRequests, 0);
+  const originPart = await fetch(playFeatured(4, true));
+  assert.match(originPart.headers.get('content-type'), /^audio\/mpeg/);
+  await fs.writeFile(resumedFile, Buffer.from(await originPart.arrayBuffer()));
+  assert.ok(Math.abs(durationOf() - 600) < 0.5, 'Fallback still sends a bounded playable section');
+  assert.equal(originRequests, 1);
 
   const concurrentToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 2);
   const concurrentAudio = await Promise.all(Array.from({ length: 3 }, async () => {

@@ -410,18 +410,26 @@ function playbackOffset(currentOffset, delta, durationSeconds) {
   return Math.max(0, Math.min(duration, current + Number(delta)));
 }
 
-function audioTokenFor(recording, secret, offsetSeconds = 0, playbackId, rate = 1) {
+const hotlineSegmentSeconds = 600;
+
+function audioTokenFor(recording, secret, offsetSeconds = 0, playbackId, rate = 1, originalSource = false) {
+  const duration = Number(recording.durationSeconds);
+  const playback = {
+    recordingId: recording.id, playbackId,
+    ...(playbackId && duration > hotlineSegmentSeconds ? { duration } : {}),
+    ...(originalSource ? { originalSource: true } : {}),
+  };
   const ratePayload = rate !== 1 && [0.75, 1.25, 1.5, 1.75, 2].includes(rate) ? { rate } : {};
   const offset = Number(offsetSeconds);
   const offsetPayload = Number.isFinite(offset) && offset > 0 ? { offsetSeconds: offset } : {};
   if (recording.source === 'torahanytime' && /^https?:\/\//i.test(String(recording.streamUrl))) {
-    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload, ...ratePayload, recordingId: recording.id, playbackId }, secret, Date.now(), 6 * 60 * 60);
+    return encodeToken({ kind: 'external', url: recording.streamUrl, ...offsetPayload, ...ratePayload, ...playback }, secret, Date.now(), 6 * 60 * 60);
   }
-  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload, ...ratePayload, recordingId: recording.id, playbackId }, secret, Date.now(), 6 * 60 * 60);
+  return encodeToken({ kind: 'drive', id: recording.id, ...offsetPayload, ...ratePayload, ...playback }, secret, Date.now(), 6 * 60 * 60);
 }
 
 module.exports = {
-  audioTokenFor,
+  audioTokenFor, hotlineSegmentSeconds,
   controlForDigit,
   decodeToken,
   encodeToken,

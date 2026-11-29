@@ -22,7 +22,7 @@ function surname(rabbi) {
 
 function createHotlineMenu({
   getCatalog, secret, actionUrl, audioBaseUrl, library, getHolidayNames = () => [],
-  audioStatus = () => null, warmAudio = () => {}, offerStream = () => null, takeStream = () => null, now = Date.now, log = () => {},
+  audioStatus = () => null, warmAudio = () => {}, offerStream = () => null, takeStream = () => null, onPlaybackIssue = () => {}, now = Date.now, log = () => {},
 }) {
   function listen(callId, state, audio, options) {
     const action = new URL(actionUrl());
@@ -216,7 +216,7 @@ function createHotlineMenu({
       ? 0 : Math.max(0, Math.min(at, status.failedAt || at) - started) / 1000 * (state.rate || 1);
     const duration = Number(status?.duration || recording?.durationSeconds);
     const offset = Math.floor((status?.offsetSeconds ?? state.offsetSeconds ?? 0) + elapsed);
-    const end = duration > 0 ? Math.max(0, duration - 1) : 86400;
+    const end = status?.segmentEnd || (duration > 0 ? Math.max(0, duration - 1) : 86400);
     const start = Number(recording?.autoStartSeconds) || 0;
     return Math.min(end, Math.max(start, offset));
   }
@@ -238,14 +238,14 @@ function createHotlineMenu({
       rate: rates.includes(state.rate) ? state.rate : 1,
       paused: state.paused || undefined, retry: state.retry || undefined,
       playbackId: state.paused ? undefined : randomUUID(), playedAt: now(),
-      spot: state.spot, recoveryOffset: state.recoveryOffset, legacy: state.legacy,
+      spot: state.spot, recoveryOffset: state.recoveryOffset, legacy: state.legacy, originalSource: state.originalSource,
     };
     library?.track(callerId, callId, next, recording);
     const message = prefix + (announce ? `Now playing ${listLabel(list, recording)}. ` : '');
     if (state.paused) {
       return listen(callId, next, say(message + 'Paused. Press 2 to resume.') + '<Pause length="60"/>');
     }
-    const token = audioTokenFor(recording, secret(), next.offsetSeconds, next.playbackId, next.rate);
+    const token = audioTokenFor(recording, secret(), next.offsetSeconds, next.playbackId, next.rate, next.originalSource);
     if (announce && recording.source === 'torahanytime') warmAudio(token);
     const stream = state.legacy ? null : offerStream(token, callId, next);
     if (stream) {
@@ -329,14 +329,23 @@ function createHotlineMenu({
     if (digit || state.paused) return playback(catalog, callId, callerId, { ...state, ...saved });
     const status = audioStatus(state.playbackId);
     const duration = Number(status?.duration || recording.durationSeconds);
-    const failed = status?.preparing || status?.failed || !status?.startedAt || (duration > 0 && saved.offsetSeconds + 5 < duration);
-    if (failed && !status?.startedAt && state.recoveryOffset != null) {
+    const expectedEnd = status?.segmentEnd || duration;
+    const failed = status?.preparing || status?.failed || !status?.startedAt || (expectedEnd > 0 && saved.offsetSeconds + 5 < expectedEnd);
+    if (!failed && status?.segmentEnd) {
+      return playback(catalog, callId, callerId, { ...state, offsetSeconds: status.segmentEnd, retry: 0,
+        originalSource: undefined, recoveryOffset: undefined });
+    }
+    if (failed) onPlaybackIssue(status, state);
+    const didNotPlay = !status?.startedAt || at - status.startedAt < 5000;
+    if (failed && didNotPlay && state.recoveryOffset != null) {
       return playback(catalog, callId, callerId, {
         ...state, offsetSeconds: state.recoveryOffset, recoveryOffset: undefined, retry: 0,
       }, 'That jump did not load. Resuming from your previous spot. ');
     }
     if (failed && (state.retry || 0) < 2) return playback(catalog, callId, callerId,
-      { ...state, ...saved, recoveryOffset: undefined, retry: (state.retry || 0) + 1 }, state.retry ? '' : 'The recording is loading. One moment. ');
+      { ...state, ...saved, offsetSeconds: didNotPlay ? state.offsetSeconds : saved.offsetSeconds,
+        recoveryOffset: undefined, originalSource: status?.prepared || !status?.startedAt || undefined,
+        retry: (state.retry || 0) + 1 }, state.retry ? '' : 'The recording is loading. One moment. ');
     if (!failed) library?.complete(callerId, recording.id, state.list).catch(() => {});
     library?.stop(callerId, callId, failed ? saved : null);
     return ended(callId, { ...state, ...saved, playbackId: undefined }, failed);
