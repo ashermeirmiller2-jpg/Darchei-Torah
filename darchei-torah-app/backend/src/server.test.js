@@ -336,7 +336,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-  assert.equal((await health.json()).version, 39);
+assert.equal((await health.json()).version, 40);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -402,6 +402,15 @@ async function request(pathname, options) {
   await fs.writeFile(resumedFile, Buffer.from(await originPart.arrayBuffer()));
   assert.ok(Math.abs(durationOf() - 600) < 0.5, 'Fallback still sends a bounded playable section');
   assert.equal(originRequests, 1);
+
+  const unknownDuration = audioTokenFor(
+    { ...featuredLecture, durationSeconds: undefined, mimeType: 'audio/mpeg' }, process.env.SIGNALWIRE_SIGNING_KEY,
+    4, 'unknown-duration-fixture', 1, true,
+  );
+  const unknownPart = await fetch(serverUrl(appServer) + '/api/hotline/audio/' + unknownDuration + '/audio');
+  assert.match(unknownPart.headers.get('content-type'), /^audio\/mpeg/);
+  await fs.writeFile(resumedFile, Buffer.from(await unknownPart.arrayBuffer()));
+  assert.ok(Math.abs(durationOf() - 600) < 0.5, 'A missing duration still produces a bounded section');
 
   const concurrentToken = audioTokenFor({ id: driveFile.id }, process.env.SIGNALWIRE_SIGNING_KEY, 2);
   const concurrentAudio = await Promise.all(Array.from({ length: 3 }, async () => {

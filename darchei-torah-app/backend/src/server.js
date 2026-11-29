@@ -92,7 +92,7 @@ async function streamCachedAudio(entry, res, start = 0, onStart = () => {}, end 
   }
 }
 
-async function streamContinuousHotlineAudio(audio, res, onStart, timing = {}, timeoutMs = 3000, contentLength) {
+async function streamContinuousHotlineAudio(audio, res, onStart, timing = {}, timeoutMs = 3000, contentLength, measure) {
   // Wait only for the first playable bytes, not the complete shiur.
   await new Promise((resolve, reject) => {
     let timer;
@@ -121,7 +121,8 @@ async function streamContinuousHotlineAudio(audio, res, onStart, timing = {}, ti
   if (res.req.method === 'HEAD') { res.end(); return; }
   onStart(timing);
   // Backpressure bounds memory while a complete, uninterrupted MP3 is delivered.
-  await pipeline(audio, res);
+  if (measure) await pipeline(audio, measure, res);
+  else await pipeline(audio, res);
 }
 
 // Read only bytes already committed to the shared seek copy. A caller pressing
@@ -1501,7 +1502,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 39 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 40 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, preparedAudio: hotlinePreparedAudio.status(), recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1714,7 +1715,24 @@ async function streamHotlineLiveSeek(token, offset, res, onStart, rate, deadline
       if (controller.signal.aborted) { audio.destroy(); throw new Error('Live seek cancelled'); }
     };
     await withDeadline(prepare(), Math.max(1, deadline - performance.now()));
-    await streamContinuousHotlineAudio(audio, res, onStart, { offsetSeconds: offset, ...(segmentEnd ? { segmentEnd } : {}) }, Math.max(1, deadline - performance.now()), contentLength);
+    let measure;
+    if (segmentEnd && token.unknownDuration) {
+      const index = createMp3Index();
+      measure = new Transform({
+        transform(chunk, _encoding, done) {
+          index.append(chunk);
+          done(null, chunk);
+        },
+        flush(done) {
+          const end = offset + index.duration * rate;
+          if (index.valid && index.duration > 0 && end < segmentEnd - 0.1) {
+            updateHotlinePlayback(token.playbackId, { segmentEnd: undefined, duration: end });
+          }
+          done();
+        },
+      });
+    }
+    await streamContinuousHotlineAudio(audio, res, onStart, { offsetSeconds: offset, ...(segmentEnd ? { segmentEnd } : {}) }, Math.max(1, deadline - performance.now()), contentLength, measure);
   } finally {
     res.removeListener('close', cancel);
     cancel();
@@ -1792,7 +1810,7 @@ app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio'], async 
     // SignalWire may drop long whole-file plays. Limit cold starts as well so
     // a retry from the origin does not repeat the same oversized response.
     const segmentEnd = offset + hotlineSegmentSeconds * Math.min(rate, 1);
-    if (token.playbackId && token.duration > segmentEnd + 1) {
+    if (token.playbackId && (token.unknownDuration || token.duration > segmentEnd + 1)) {
       return await streamHotlineLiveSeek(token, offset, res, onStart, rate, deadline, segmentEnd);
     }
     const seek = offset || rate !== 1;

@@ -417,6 +417,7 @@ function audioTokenFor(recording, secret, offsetSeconds = 0, playbackId, rate = 
   const playback = {
     recordingId: recording.id, playbackId,
     ...(playbackId && duration > hotlineSegmentSeconds ? { duration } : {}),
+    ...(playbackId && !(duration > 0) && recording.mimeType === 'audio/mpeg' ? { unknownDuration: true } : {}),
     ...(originalSource ? { originalSource: true } : {}),
   };
   const ratePayload = rate !== 1 && [0.75, 1.25, 1.5, 1.75, 2].includes(rate) ? { rate } : {};
