@@ -11,7 +11,7 @@ const announcementsPerResponse = 12;
 const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const seekSeconds = { 1: -60, 3: 60, 4: -300, 6: 300 };
 const playbackHelp = 'While listening, press star for the previous menu, 2 to pause or resume, 0 for the previous shiur, pound for the next shiur, 1 to go back one minute, 3 to skip one minute, 4 to rewind five minutes, 6 to skip five minutes, 8 to change speed, 7 to bookmark your spot, or 9 to go to your bookmark.';
-const shelfKinds = new Set(['featured', 'parsha', 'holiday']);
+const shelfKinds = new Set(['parsha', 'holiday']);
 const rabbiKey = item => item.rabbiId || item.rabbiName || item.rabbi || 'unknown';
 const titleOnly = (recording) => spokenRecordingTitle(recording, 'en-US') || 'Untitled shiur';
 
@@ -257,7 +257,7 @@ function createHotlineMenu({
         `<Connect><Stream url="${xmlEscape(url.toString())}" authBearerToken="${xmlEscape(stream.bearer)}" realtime="true"/></Connect>`,
         redirect(action.toString())]);
     }
-    const play = `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(token)}`)}</Play>`;
+    const play = `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(token)}/audio`)}</Play>`;
     return listen(callId, next, (message ? say(message) : '') + play, { timeout: 1 });
   }
 
