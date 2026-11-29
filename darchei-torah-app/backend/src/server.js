@@ -1457,7 +1457,7 @@ app.post('/api/hotline/voice', requireHotline, async (req, res) => {
       req.body?.CallSid,
       [process.env.HOTLINE_INTRO_AUDIO_URL_THIRD || `${hotlineBaseUrl()}/shivti-intro-third.mp3`],
     );
-    if (intro) introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro }, hotlineSecret()))}/audio`;
+    if (intro) introUrl = `${hotlineBaseUrl()}/api/hotline/audio/${encodeURIComponent(audioTokenFor({ source: 'torahanytime', streamUrl: intro }, hotlineSecret()))}/audio.mp3`;
   } catch {}
   hotlineResponse(res, hotlineMenus.voice(String(req.body?.CallSid || ''), introUrl));
   recordHotlineTiming('answerWebhook', started, 500);
@@ -1502,7 +1502,7 @@ app.post('/api/hotline/status', requireHotline, async (req, res) => {
     return res.status(503).end();
   }
 });
-app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 40 }));
+app.get('/api/hotline/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ enabled: isHotlineEnabled(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), version: 41 }));
 app.get('/api/admin/hotline-status', requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json({
   ...hotlineDiagnostics, preparedAudio: hotlinePreparedAudio.status(), recurringFailures: hotlineMonitor.summary(), ready: Boolean(hotlineCatalogCache), warming: Boolean(hotlineCatalogPromise), loadedAt: hotlineCatalogCache?.loadedAt || null,
 }));
@@ -1755,7 +1755,7 @@ function hotlineAudioUnavailable(res) {
   res.status(200).set({ 'Cache-Control': 'no-store', 'Content-Type': 'audio/wav', 'Content-Length': String(hotlineFallbackAudio.length) }).end(hotlineFallbackAudio);
 }
 // Keep the signature outside the final path component so media loaders can infer the format from Content-Type.
-app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio'], async (req, res) => {
+app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio', '/api/hotline/audio/:token/audio.mp3'], async (req, res) => {
   if (!isHotlineEnabled()) return res.status(404).end();
   const token = decodeToken(req.params.token, hotlineSecret());
   if (!token || !['drive', 'external'].includes(token.kind)) return res.status(404).end();

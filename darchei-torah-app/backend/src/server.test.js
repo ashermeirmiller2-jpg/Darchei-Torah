@@ -249,7 +249,7 @@ async function request(pathname, options) {
   assert.equal(thirdResponse.status, 200);
   assert.match(thirdResponse.headers.get('content-type'), /^audio\/mpeg/);
   assert.ok((await thirdResponse.arrayBuffer()).byteLength > 0);
-  const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^/<]+)\/audio<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
+  const introToken = decodeToken(decodeURIComponent(voiceBody.match(/<Play>[^<]+\/api\/hotline\/audio\/([^/<]+)\/audio.mp3<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
   assert.equal(introToken.url, expectedIntro('CA123'));
   assert.ok(voiceBody.indexOf('<Gather') < voiceBody.indexOf('<Play>'));
   assert.ok(voiceBody.indexOf('<Play>') < voiceBody.indexOf('Welcome to Shivti Torah.'));
@@ -267,7 +267,7 @@ async function request(pathname, options) {
     });
     assert.equal(response.status, 200);
     const body = await response.text();
-    const token = decodeToken(decodeURIComponent(body.match(/<Play>[^<]+\/api\/hotline\/audio\/([^/<]+)\/audio<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
+    const token = decodeToken(decodeURIComponent(body.match(/<Play>[^<]+\/api\/hotline\/audio\/([^/<]+)\/audio.mp3<\/Play>/)[1]), process.env.SIGNALWIRE_SIGNING_KEY);
     return { body, token };
   }
   const alternateIntro = await voiceIntroFor('CA-A');
@@ -336,7 +336,7 @@ async function request(pathname, options) {
   assert.equal(diagnostics.body.timings.answerWebhook.count, 4);
   assert.equal(diagnostics.body.timings.seekFirstByte.count, 1);
   const health = await fetch(`${serverUrl(appServer)}/api/hotline/health`);
-assert.equal((await health.json()).version, 40);
+assert.equal((await health.json()).version, 41);
   const numberedDetails = await request(`/api/recording-details/${driveFile.id}`);
   assert.match(numberedDetails.body.recording.shiurNumber, /^\d{4,9}$/);
   const sameDetails = await request(`/api/recording-details/${driveFile.id}`);
@@ -378,7 +378,7 @@ assert.equal((await health.json()).version, 40);
 
   const playFeatured = (offset, originalSource) => {
     const token = audioTokenFor(featuredLecture, process.env.SIGNALWIRE_SIGNING_KEY, offset, 'fixture-call', 1, originalSource);
-    return serverUrl(appServer) + '/api/hotline/audio/' + token + '/audio';
+    return serverUrl(appServer) + '/api/hotline/audio/' + token + '/audio.mp3';
   };
   const featuredUrl = playFeatured(4);
   const featuredHead = await fetch(featuredUrl, { method: 'HEAD' });
@@ -407,7 +407,7 @@ assert.equal((await health.json()).version, 40);
     { ...featuredLecture, durationSeconds: undefined, mimeType: 'audio/mpeg' }, process.env.SIGNALWIRE_SIGNING_KEY,
     4, 'unknown-duration-fixture', 1, true,
   );
-  const unknownPart = await fetch(serverUrl(appServer) + '/api/hotline/audio/' + unknownDuration + '/audio');
+  const unknownPart = await fetch(serverUrl(appServer) + '/api/hotline/audio/' + unknownDuration + '/audio.mp3');
   assert.match(unknownPart.headers.get('content-type'), /^audio\/mpeg/);
   await fs.writeFile(resumedFile, Buffer.from(await unknownPart.arrayBuffer()));
   assert.ok(Math.abs(durationOf() - 600) < 0.5, 'A missing duration still produces a bounded section');

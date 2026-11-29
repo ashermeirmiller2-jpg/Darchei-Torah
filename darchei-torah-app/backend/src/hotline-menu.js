@@ -257,7 +257,7 @@ function createHotlineMenu({
         `<Connect><Stream url="${xmlEscape(url.toString())}" authBearerToken="${xmlEscape(stream.bearer)}" realtime="true"/></Connect>`,
         redirect(action.toString())]);
     }
-    const play = `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(token)}/audio`)}</Play>`;
+    const play = `<Play>${xmlEscape(`${audioBaseUrl()}/api/hotline/audio/${encodeURIComponent(token)}/audio.mp3`)}</Play>`;
     return listen(callId, next, (message ? say(message) : '') + play, { timeout: 1 });
   }
 

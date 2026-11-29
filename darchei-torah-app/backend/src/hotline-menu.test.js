@@ -89,7 +89,7 @@ const { normalizeCatalog, decodeToken } = require('./hotline');
   const importedPlay = await step(featured, String(importedOption));
   assert.equal(state(importedPlay).offsetSeconds, 4);
   const audioUrl = new URL(importedPlay.match(/<Play>([^<]+)/)[1]);
-  assert.equal(audioUrl.pathname.split('/').pop(), 'audio', 'Media filename must not expose the signature as an extension');
+  assert.equal(audioUrl.pathname.split('/').pop(), 'audio.mp3', 'Media filename must not expose the signature as an extension');
   const importedAudio = decodeToken(audioUrl.pathname.split('/').at(-2), secret, clock);
   assert.equal(importedAudio.kind, 'external');
   assert.equal(importedAudio.offsetSeconds, 4);
