@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.shivtitorah.go'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.shivtitorah.listener'
+        minSdk 27
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0-listener'
+        buildConfigField 'boolean', 'DEVICE_EDITION', 'false'
+    }
+    sourceSets {
+        main {
+            java.srcDirs = ['../app/src/main/java']
+            res.srcDirs = ['../app/src/main/res']
+        }
+        test { java.srcDirs = ['../app/src/test/java', 'src/test/java'] }
+    }
+    buildTypes { release { minifyEnabled false; debuggable false } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

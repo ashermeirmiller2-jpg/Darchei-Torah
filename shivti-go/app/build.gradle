@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.shivtitorah.go'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.shivtitorah.go'
+        minSdk 29
+        targetSdk 34
+        versionCode 14
+        versionName '0.14.0'
+        testInstrumentationRunner 'com.shivtitorah.go.PolicySmokeInstrumentation'
+        buildConfigField 'boolean', 'DEVICE_EDITION', 'true'
+    }
+    buildTypes {
+        release { minifyEnabled false; debuggable false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
