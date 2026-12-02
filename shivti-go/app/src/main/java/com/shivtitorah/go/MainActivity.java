@@ -388,7 +388,8 @@ public final class MainActivity extends Activity {
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
-    if (quickControls == null) return super.dispatchTouchEvent(event);
+    if (quickControls == null || (policy != null && policy.nativeShade()))
+      return super.dispatchTouchEvent(event);
     if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
       panelStartX = event.getX();
       panelStartY = event.getY();
@@ -427,7 +428,19 @@ public final class MainActivity extends Activity {
     message(title, detail);
   }
 
+  void openAndroidConnection(String action) {
+    try {
+      startActivity(new Intent(action).setPackage("com.android.settings"));
+    } catch (RuntimeException failure) {
+      message("Android Settings unavailable", failure.getMessage());
+    }
+  }
+
   void openQuickWifi() {
+    if (policy.nativeShade()) {
+      openAndroidConnection(Settings.ACTION_WIFI_SETTINGS);
+      return;
+    }
     WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
     new AlertDialog.Builder(this)
         .setTitle("Wi-Fi")
@@ -554,6 +567,10 @@ public final class MainActivity extends Activity {
   }
 
   private void immerse() {
+    if (policy != null && policy.nativeShade()) {
+      getWindow().getDecorView().setSystemUiVisibility(0);
+      return;
+    }
     if (policy.enabled())
       getWindow()
           .getDecorView()
@@ -1419,6 +1436,36 @@ public final class MainActivity extends Activity {
                       toast("Checking for a signed Shivti update over Wi-Fi.");
                     })
                 .setNegativeButton("Close", null)
+                .show());
+    actions.put(
+        policy.nativeShade() ? "Return to strict kiosk panel" : "Use actual Android panel",
+        () ->
+            new AlertDialog.Builder(this)
+                .setTitle("Android panel and app protection")
+                .setMessage(
+                    "The real Android panel opens real Wi-Fi and Bluetooth settings. Other Settings"
+                        + " pages may be visible. Developer options, installation and app controls"
+                        + " stay restricted. Other launcher apps are made unavailable without"
+                        + " deleting their data. Private apps require your PIN; returning to Shivti"
+                        + " hides them again and may stop their recording/playback. Test the"
+                        + " Settings links on this player before sharing it.")
+                .setPositiveButton(
+                    "Apply",
+                    (d, w) -> {
+                      try {
+                        policy.chooseNativeShade(!policy.nativeShade());
+                        policy.activate(this);
+                        immerse();
+                        NetworkCard.show(this);
+                        toast(
+                            policy.nativeShade()
+                                ? "Android panel enabled. Swipe from the top edge."
+                                : "Strict kiosk panel enabled.");
+                      } catch (RuntimeException failure) {
+                        message("Protection check", failure.getMessage());
+                      }
+                    })
+                .setNegativeButton("Cancel", null)
                 .show());
     actions.put("Private app setup", this::privateAppSetup);
     actions.put(

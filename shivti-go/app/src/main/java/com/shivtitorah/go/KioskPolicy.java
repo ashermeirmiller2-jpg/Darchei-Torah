@@ -35,6 +35,9 @@ final class KioskPolicy {
     UserManager.DISALLOW_MODIFY_ACCOUNTS,
     UserManager.DISALLOW_CREATE_WINDOWS,
     UserManager.DISALLOW_APPS_CONTROL,
+    UserManager.DISALLOW_CONFIG_DEFAULT_APPS,
+    UserManager.DISALLOW_CONFIG_CREDENTIALS,
+    UserManager.DISALLOW_CONFIG_VPN,
     UserManager.DISALLOW_CONFIG_TETHERING
   };
 
@@ -78,9 +81,18 @@ final class KioskPolicy {
     return false;
   }
 
+  boolean nativeShade() {
+    return enabled() && prefs.getBoolean("native_shade", false);
+  }
+
+  void chooseNativeShade(boolean enabled) {
+    prefs.edit().putBoolean("native_shade", enabled).commit();
+  }
+
   void activate(Activity activity) {
     if (!isOwner()) throw new IllegalStateException("Device-owner setup is required first.");
     if (!hasPin()) throw new IllegalStateException("Set your administrator PIN first.");
+    boolean nativeRequested = prefs.getBoolean("native_shade", false);
     try {
       restrictToShivti();
       IntentFilter home = new IntentFilter(Intent.ACTION_MAIN);
@@ -93,28 +105,53 @@ final class KioskPolicy {
       for (String restriction : RESTRICTIONS) dpm.addUserRestriction(admin, restriction);
       dpm.setCameraDisabled(admin, true);
       dpm.setUninstallBlocked(admin, context.getPackageName(), true);
-      if (!dpm.setStatusBarDisabled(admin, true))
-        throw new IllegalStateException("This device cannot disable the status bar.");
       if (!dpm.setKeyguardDisabled(admin, true))
         throw new IllegalStateException("Remove the Android screen-lock PIN before activation.");
-      activity.startLockTask();
-      if (context.getSystemService(ActivityManager.class).getLockTaskModeState()
-          != ActivityManager.LOCK_TASK_MODE_LOCKED)
-        throw new IllegalStateException("The player did not enter managed lock mode.");
+      if (nativeRequested) {
+        new NativeAppPolicy(context).block();
+        // Only expose stock SystemUI after every selected app is unavailable.
+        activity.stopLockTask();
+        if (!dpm.setStatusBarDisabled(admin, false))
+          throw new IllegalStateException("Android rejected the notification panel.");
+        if (context.getSystemService(ActivityManager.class).getLockTaskModeState()
+            != ActivityManager.LOCK_TASK_MODE_NONE)
+          throw new IllegalStateException("Android did not leave kiosk mode.");
+      } else {
+        if (!dpm.setStatusBarDisabled(admin, true))
+          throw new IllegalStateException("Android rejected kiosk status-bar policy.");
+        activity.startLockTask();
+        if (context.getSystemService(ActivityManager.class).getLockTaskModeState()
+            != ActivityManager.LOCK_TASK_MODE_LOCKED)
+          throw new IllegalStateException("The player did not enter managed lock mode.");
+      }
       List<String> missing = missingRestrictions();
       if (!missing.isEmpty())
         throw new IllegalStateException(
             "The firmware did not enforce: " + String.join(", ", missing));
       prefs.edit().putBoolean("locked", true).commit();
+      if (!nativeRequested) new NativeAppPolicy(context).restore();
     } catch (RuntimeException e) {
-      disable(activity);
+      if (nativeRequested) {
+        prefs.edit().putBoolean("native_shade", false).commit();
+        // Fail back to the established package allowlist, never to maintenance.
+        activate(activity);
+        throw new IllegalStateException(
+            "Actual Android panel was not enabled. Kiosk protection remains active: "
+                + e.getMessage(),
+            e);
+      }
+      attempt(() -> dpm.setStatusBarDisabled(admin, true));
+      attempt(activity::startLockTask);
       throw e;
     }
   }
 
   private int lockFeatures(boolean showHome) {
     int features = DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS;
-    features |= DevicePolicyManager.LOCK_TASK_FEATURE_HOME | DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS | DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
+    features |=
+        DevicePolicyManager.LOCK_TASK_FEATURE_HOME
+            | DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
+            | DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
     if (Build.VERSION.SDK_INT >= 30)
       features |= DevicePolicyManager.LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK;
     return features;
@@ -140,9 +177,12 @@ final class KioskPolicy {
     String packageName = DRIVE_PACKAGE.equals(slot) ? DRIVE_PACKAGE : privatePackage(slot);
     if (packageName.isEmpty())
       throw new IllegalStateException("Choose the installed app in Private app setup first.");
+    if (nativeShade()) new NativeAppPolicy(context).reveal(packageName);
     Intent launch = context.getPackageManager().getLaunchIntentForPackage(packageName);
-    if (launch == null)
+    if (launch == null) {
+      if (nativeShade()) new NativeAppPolicy(context).block();
       throw new IllegalStateException("That app could not be opened. Check Private app setup.");
+    }
     try {
       dpm.setLockTaskPackages(admin, new String[] {context.getPackageName(), packageName});
       dpm.setLockTaskFeatures(admin, lockFeatures(true));
@@ -150,6 +190,7 @@ final class KioskPolicy {
       options.setLockTaskEnabled(true);
       activity.startActivity(launch, options.toBundle());
     } catch (RuntimeException failure) {
+      if (nativeShade()) new NativeAppPolicy(context).block();
       restrictToShivti();
       throw failure;
     }
@@ -173,6 +214,7 @@ final class KioskPolicy {
     } catch (RuntimeException ignored) {
     }
     if (!isOwner()) return;
+    attempt(() -> new NativeAppPolicy(context).restore());
     // Clear every policy even if one operation is rejected by vendor firmware.
     for (String r : RESTRICTIONS) attempt(() -> dpm.clearUserRestriction(admin, r));
     attempt(() -> dpm.setStatusBarDisabled(admin, false));

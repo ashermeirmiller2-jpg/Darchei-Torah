@@ -227,6 +227,7 @@ final class AppUpdater {
       params.setSize(ready.length());
       if (Build.VERSION.SDK_INT >= 31)
         params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+      UpdateInstallPolicy.allow(c);
       int id = installer.createSession(params);
       try (PackageInstaller.Session session = installer.openSession(id)) {
         try (InputStream in = new FileInputStream(ready);
@@ -255,6 +256,7 @@ final class AppUpdater {
         throw installFailed;
       }
     } catch (Exception failure) {
+      UpdateInstallPolicy.restore(c);
       p.edit().putString("status", "Update will retry: " + failure.getMessage()).apply();
     } finally {
       partial.delete();

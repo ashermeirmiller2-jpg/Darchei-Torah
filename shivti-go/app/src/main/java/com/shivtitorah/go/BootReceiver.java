@@ -9,6 +9,7 @@ public final class BootReceiver extends BroadcastReceiver {
   public void onReceive(Context context, Intent intent) {
     if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())
         && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) return;
+    UpdateInstallPolicy.restore(context);
     DownloadEngine.schedule(context);
     AppUpdater.schedule(context);
     if (new KioskPolicy(context).enabled()) {

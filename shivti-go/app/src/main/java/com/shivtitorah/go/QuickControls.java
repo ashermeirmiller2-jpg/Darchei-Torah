@@ -52,6 +52,24 @@ final class QuickControls {
   }
 
   void show() {
+    if (new KioskPolicy(activity).nativeShade()) {
+      new AlertDialog.Builder(activity)
+          .setTitle("Android settings")
+          .setItems(
+              new String[] {"Wi-Fi", "Bluetooth", "Brightness", "Date and time", "Battery"},
+              (d, i) ->
+                  activity.openAndroidConnection(
+                      new String[] {
+                            Settings.ACTION_WIFI_SETTINGS,
+                            Settings.ACTION_BLUETOOTH_SETTINGS,
+                            Settings.ACTION_DISPLAY_SETTINGS,
+                            Settings.ACTION_DATE_SETTINGS,
+                            Settings.ACTION_BATTERY_SAVER_SETTINGS
+                          }
+                          [i]))
+          .show();
+      return;
+    }
     if (panel != null && panel.isShowing()) return;
     content = new LinearLayout(activity);
     content.setOrientation(LinearLayout.VERTICAL);
@@ -275,6 +293,10 @@ final class QuickControls {
   }
 
   void bluetooth() {
+    if (new KioskPolicy(activity).nativeShade()) {
+      activity.openAndroidConnection(Settings.ACTION_BLUETOOTH_SETTINGS);
+      return;
+    }
     try {
       if (!bluetoothPermission()) return;
       BluetoothAdapter adapter = activity.getSystemService(BluetoothManager.class).getAdapter();
@@ -306,24 +328,29 @@ final class QuickControls {
     }
   }
 
-  private void waitForBluetooth(BluetoothAdapter adapter,int attempt){
-    handler.postDelayed(()->{
-      if(activity.isDestroyed()||activity.isFinishing())return;
-      if(adapter.isEnabled())discover(adapter);
-      else if(attempt<12)waitForBluetooth(adapter,attempt+1);
-      else activity.quickMessage("Bluetooth","The adapter did not become ready. Try again.");
-    },500);
+  private void waitForBluetooth(BluetoothAdapter adapter, int attempt) {
+    handler.postDelayed(
+        () -> {
+          if (activity.isDestroyed() || activity.isFinishing()) return;
+          if (adapter.isEnabled()) discover(adapter);
+          else if (attempt < 12) waitForBluetooth(adapter, attempt + 1);
+          else activity.quickMessage("Bluetooth", "The adapter did not become ready. Try again.");
+        },
+        500);
   }
+
   private boolean connectedAudio(BluetoothDevice device) {
-    android.media.AudioManager am=activity.getSystemService(android.media.AudioManager.class);
-    for(android.media.AudioDeviceInfo output:am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
-      if(device.getAddress().equalsIgnoreCase(output.getAddress())) return true;
+    android.media.AudioManager am = activity.getSystemService(android.media.AudioManager.class);
+    for (android.media.AudioDeviceInfo output :
+        am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
+      if (device.getAddress().equalsIgnoreCase(output.getAddress())) return true;
     return false;
   }
+
   private void discover(BluetoothAdapter adapter) {
     if (!adapter.isEnabled()) {
-      if(adapter.enable()) waitForBluetooth(adapter,0);
-      else activity.quickMessage("Bluetooth","Could not turn Bluetooth on.");
+      if (adapter.enable()) waitForBluetooth(adapter, 0);
+      else activity.quickMessage("Bluetooth", "Could not turn Bluetooth on.");
       return;
     }
     if (Build.VERSION.SDK_INT < 31) {
@@ -343,7 +370,11 @@ final class QuickControls {
             list.addView(
                 button(
                     (name == null ? "Headphones" : name)
-                        + (connectedAudio(device) ? " · Connected" : device.getBondState() == BluetoothDevice.BOND_BONDED ? " · Paired" : ""),
+                        + (connectedAudio(device)
+                            ? " · Connected"
+                            : device.getBondState() == BluetoothDevice.BOND_BONDED
+                                ? " · Paired"
+                                : ""),
                     () -> {
                       if (device.getBondState() == BluetoothDevice.BOND_BONDED) {
                         activity.quickMessage(
@@ -402,8 +433,19 @@ final class QuickControls {
             bluetoothReceiver = null;
           }
         });
-    dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"Scan again",(android.content.DialogInterface.OnClickListener)null);
-    dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{adapter.cancelDiscovery();adapter.startDiscovery();dialog.setTitle("Headphones · scanning…");});
+    dialog.setButton(
+        AlertDialog.BUTTON_NEUTRAL,
+        "Scan again",
+        (android.content.DialogInterface.OnClickListener) null);
+    dialog.show();
+    dialog
+        .getButton(AlertDialog.BUTTON_NEUTRAL)
+        .setOnClickListener(
+            v -> {
+              adapter.cancelDiscovery();
+              adapter.startDiscovery();
+              dialog.setTitle("Headphones · scanning…");
+            });
     if (!adapter.startDiscovery()) dialog.setTitle("Headphones · scan unavailable");
   }
 

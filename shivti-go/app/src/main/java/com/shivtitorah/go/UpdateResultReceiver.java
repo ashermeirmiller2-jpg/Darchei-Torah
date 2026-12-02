@@ -7,6 +7,7 @@ public final class UpdateResultReceiver extends BroadcastReceiver {
   @Override
   public void onReceive(Context c, Intent intent) {
     if (!(c.getPackageName() + ".UPDATE_RESULT").equals(intent.getAction())) return;
+    UpdateInstallPolicy.restore(c);
     android.content.SharedPreferences p = c.getSharedPreferences("updates", Context.MODE_PRIVATE);
     int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
     String text =
@@ -14,7 +15,7 @@ public final class UpdateResultReceiver extends BroadcastReceiver {
             ? "Shivti updated successfully."
             : status == PackageInstaller.STATUS_PENDING_USER_ACTION
                 ? "Android requires administrator confirmation. Use maintenance to install the"
-                      + " signed update."
+                    + " signed update."
                 : "Update will retry: "
                     + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
     p.edit().putString("status", text).remove("session").apply();

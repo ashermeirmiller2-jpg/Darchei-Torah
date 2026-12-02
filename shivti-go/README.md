@@ -47,19 +47,40 @@ BOOT_COMPLETED and MY_PACKAGE_REPLACED schedule jobs and reopen Shivti when lock
 Editing source alone does not distribute a native update: it must be built,
 signed and published. Website/content edits do not need an APK release.
 
-## Device restrictions and Android settings
+## Actual Android panel (0.15.0, administrator opt-in)
 
-Lock task enables the real status information and notification shade with media
-and download notifications. Stock Android disables Quick Settings in lock task.
-Do not whitelist the entire com.android.settings package and claim that other
-Settings pages are blocked. Android's supported allowlist is per package, not per
-Settings activity. Actual Android Settings are currently available only through
-administrator maintenance. A firmware/OEM solution is needed for the exact stock
-shade plus securely isolated Wi-Fi/Bluetooth screens the user requested.
+Administrator -> Use actual Android panel applies the real stock notification shade
+and native Wi-Fi/Bluetooth Settings, with developer options, USB debugging, installation,
+uninstall, app controls, credential/default-app changes, VPN/tethering and user changes
+restricted by device owner policy. This is normal SystemUI outside lock task; the
+remaining Settings pages can be visible. No custom pairing screen is used in this mode.
 
-Earlier in-app connection controls are retained; they are not the stock Settings
-app and must not be represented as such. Do not expand public Settings access
-without the user's choice about the containment limitation.
+Before leaving lock task, NativeAppPolicy hides known nonessential apps and all discovered
+launcher packages except required Android components and input methods. PackageBlocker
+checks each result; refusal, inconsistent firmware reports or a missing recovery record
+abort activation and fall back to the existing strict kiosk mode. Hidden package data is
+retained. Packages that were already hidden by another policy are not unhidden during
+maintenance. The administrator can return to strict kiosk or restore all Shivti-hidden
+packages through maintenance.
+
+Private app access first requires the administrator PIN, unhides only the selected app,
+then launches it in package-allowlisted lock task. Returning to Shivti hides it again;
+this can stop that app's background playback or recording. This is a material limitation
+for the private Recorder. Required Android components (including the keyboard, system
+permission UI and emergency services) remain available; hiding them is unsafe.
+
+The feature remains opt-in after an automatic update. Android-level policy verification
+is not a substitute for testing Settings search, App info/Open, developer options,
+default apps, reboot and every private app on the actual MP3 firmware before sharing
+the player. No physical device was available during build verification.
+
+The original DISALLOW_INSTALL_APPS restriction also blocks device-owner update sessions.
+0.15.0 opens a narrowly timed installation window only after signed-APK verification,
+with screen off and audio stopped. Unknown-source restrictions stay active. The
+restriction is restored on installer callback, failure, package replacement, reboot
+or an alarm watchdog. A locked 0.14.0 installation may need one administrator maintenance
+session to accept 0.15.0: check updates on Wi-Fi and turn the screen off; no APK transfer
+is required if that original updater works on the firmware.
 
 ## Downloads and storage
 
