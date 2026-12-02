@@ -97,13 +97,17 @@ final class ResumableDownload {
       progress.update(current, total);
       try (InputStream in = connection.getInputStream();
           FileOutputStream out = new FileOutputStream(part, append)) {
-        byte[] buffer = new byte[32768];
+        byte[] buffer = new byte[131072];
+        long spaceChecked = 0;
         int count;
         while ((count = in.read(buffer)) != -1) {
           if (Thread.currentThread().isInterrupted())
             throw new InterruptedIOException("Download paused.");
-          if (part.getParentFile().getUsableSpace() < 512L * 1024 * 1024)
-            throw new IOException("Free storage space to continue this download.");
+          if (current - spaceChecked >= 1024 * 1024 || spaceChecked == 0) {
+            spaceChecked = current;
+            if (part.getParentFile().getUsableSpace() < 512L * 1024 * 1024)
+              throw new IOException("Free storage space to continue this download.");
+          }
           if (current + count > 1024L * 1024 * 1024 || (total >= 0 && current + count > total))
             throw new IOException("The server sent an invalid audio length.");
           out.write(buffer, 0, count);

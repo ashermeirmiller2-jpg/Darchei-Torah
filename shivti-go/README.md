@@ -1,9 +1,21 @@
 # Shivti Go — Android 14 dedicated player
 
 Package: com.shivtitorah.go. This is separate from the Play Store application.
-The main screen is the live Shivti website in a WebView. A cached website is used
-offline; unavailable website assets can still prevent that page rendering completely.
-The native Offline library remains available from its navigation link.
+Version 0.16.0 bundles its library interface inside the app. The same page displays
+cached catalog metadata online and offline, starting at Featured; there is no carousel,
+marketing introduction or separate Offline page. Rabbi/category/search controls use
+a paginated card list. Audio and optional artwork still synchronize separately and
+require sufficient device/SD storage. This is a device-specific local UI, not an exact
+copy of every website feature.
+
+Catalog network requests no longer hold the cache-file lock. Library SD scanning and
+HTML construction run off the Activity thread. Completed download metadata migrates
+atomically from the shared preference XML into per-recording files before removing
+the legacy preference entries; audio files remain in place. Queue mirroring skips those
+metadata files and uses WAL. Five continuously refilled download slots replace the
+old five-item barrier. Progress/network checks and free-space checks are throttled.
+Physical ANR traces and full offline playback testing remain necessary to establish
+whether all reported freezes/playback stops are fixed.
 
 ## Build and sign
 

@@ -86,38 +86,97 @@ public final class MainActivity extends Activity {
   private void openOfflineHome() {
     page = "home";
     automaticOffline = true;
-    if (site != null) site.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+    build();
+  }
+
+  private WebView localHome;
+  private long homeGeneration;
+
+  private void showSite() {
+    if (localHome == null) {
+      localHome = new WebView(this);
+      localHome.getSettings().setJavaScriptEnabled(true);
+      localHome.getSettings().setAllowFileAccess(false);
+      localHome.getSettings().setAllowContentAccess(false);
+      localHome.setWebViewClient(
+          new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+              if ("covers.shivti.local".equals(q.getUrl().getHost())) {
+                String key = q.getUrl().getLastPathSegment();
+                if (key != null && key.matches("[a-f0-9]{64}"))
+                  try {
+                    java.io.File f = new java.io.File(getFilesDir(), "covers/" + key + ".image");
+                    return new WebResourceResponse(
+                        "image/jpeg", null, new java.io.FileInputStream(f));
+                  } catch (Exception ignored) {
+                  }
+                return new WebResourceResponse(
+                    "image/jpeg", null, new java.io.ByteArrayInputStream(new byte[0]));
+              }
+              return null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
+              android.net.Uri u = q.getUrl();
+              if (!"shivti-go".equals(u.getScheme())) return true;
+              if ("controls".equals(u.getHost())) quickControls.show();
+              if ("storage".equals(u.getHost())) chooseDownloadStorage();
+              if ("play".equals(u.getHost())) {
+                String id = u.getQueryParameter("id");
+                for (Recording r : all)
+                  if (r.id.equals(id)) {
+                    if (!store.audioFile(r).isFile() && !internetAvailable()) {
+                      message(
+                          "Not downloaded yet", "Connect to Wi-Fi to finish saving this shiur.");
+                      return true;
+                    }
+                    if (playback != null) {
+                      playback.setQueue(java.util.Collections.singletonList(r));
+                      playback.play(r);
+                      go("player");
+                    }
+                    break;
+                  }
+              }
+              return true;
+            }
+          });
+      localHome.setOnTouchListener(
+          (v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN
+                && e.getX() < dp(72)
+                && e.getY() < dp(60)) ui.postDelayed(siteMenu, 1200);
+            if (e.getActionMasked() != MotionEvent.ACTION_DOWN) ui.removeCallbacks(siteMenu);
+            return false;
+          });
+    }
+    if (localHome.getParent() instanceof ViewGroup)
+      ((ViewGroup) localHome.getParent()).removeView(localHome);
+    setContentView(localHome);
+    long generation = ++homeGeneration;
     network.execute(
         () -> {
-          OfflineSite saved = new OfflineSite(store);
+          JSONObject data = store.cached();
+          List<Recording> records = CatalogStore.recordings(data.optJSONArray("recordings"));
+          Set<String> saved = new HashSet<>();
+          for (Recording r : store.downloads()) saved.add(r.id);
+          String html = LocalHome.render(data, records, saved);
           ui.post(
               () -> {
-                if (isDestroyed() || internetAvailable() || !page.equals("home")) return;
-                snapshot = saved;
-                boolean reload = site != null;
-                showSite();
-                if (reload) site.loadUrl("https://shivtitorah.com/");
-                WebView expected = site;
-                ui.postDelayed(
-                    () -> {
-                      if (snapshot != null && page.equals("home") && site == expected)
-                        site.evaluateJavascript(
-                            "!!document.querySelector('a[href=\"/rabbis\"]')",
-                            answer -> {
-                              if (!"true".equals(answer) && snapshot != null && page.equals("home"))
-                                offlineWebsiteNotice();
-                            });
-                    },
-                    6000);
+                if (isDestroyed() || !page.equals("home") || generation != homeGeneration) return;
+                all = records;
+                localHome.loadDataWithBaseURL(
+                    "https://player.shivti.local/", html, "text/html", "UTF-8", null);
               });
         });
   }
 
-  private float downX, downY;
-  private LinearLayout webShell;
-
   private boolean automaticOffline, offlineTyping;
   private String lastSaved = "";
+  private float downX, downY;
+  private LinearLayout webShell;
   private ConnectivityManager connectivity;
   private final ConnectivityManager.NetworkCallback networkCallback =
       new ConnectivityManager.NetworkCallback() {
@@ -147,27 +206,9 @@ public final class MainActivity extends Activity {
       AppUpdater.kick(this);
     }
     wifiWasUp = w;
-    if (internetAvailable() && snapshot != null) {
-      snapshot = null;
-      if (site != null) {
-        site.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-        if (page.equals("home")) site.reload();
-      }
-    }
-    if (!internetAvailable()
-        && (page.equals("home")
-            || page.equals("all")
-            || page.equals("rabbis")
-            || page.equals("rabbi")
-            || page.equals("favorites"))) {
-      if (!automaticOffline) openOfflineHome();
-    } else if (internetAvailable() && page.equals("downloads") && automaticOffline) {
-      automaticOffline = false;
-      build();
-    }
   }
 
-  private void showSite() {
+  private void showLegacySite() {
     if (site == null) {
       site = new WebView(this);
       WebSettings settings = site.getSettings();
@@ -287,7 +328,7 @@ public final class MainActivity extends Activity {
                 return true;
               }
               if ("shivti-go".equals(uri.getScheme()) && "offline".equals(uri.getHost())) {
-                go("downloads");
+                go("home");
                 return true;
               }
               if (isWebsiteDownload(uri)) {
@@ -310,7 +351,7 @@ public final class MainActivity extends Activity {
                 new AlertDialog.Builder(MainActivity.this)
                     .setTitle("Couldn’t load Shivti")
                     .setPositiveButton("Retry", (d, w) -> view.reload())
-                    .setNegativeButton("Offline library", (d, w) -> go("downloads"))
+                    .setNegativeButton("Offline library", (d, w) -> go("home"))
                     .show();
               }
             }
@@ -383,7 +424,7 @@ public final class MainActivity extends Activity {
     super.onNewIntent(intent);
     handleControls(intent);
     setIntent(intent);
-    if (intent.getBooleanExtra("offline", false)) go("downloads");
+    if (intent.getBooleanExtra("offline", false)) go("home");
   }
 
   @Override
@@ -518,10 +559,10 @@ public final class MainActivity extends Activity {
     setVolumeControlStream(AudioManager.STREAM_MUSIC);
     bound = bindService(new Intent(this, PlaybackService.class), connection, BIND_AUTO_CREATE);
     if (BuildConfig.DEVICE_EDITION && !internetAvailable()) {
-      page = "downloads";
+      page = "home";
       automaticOffline = true;
     }
-    if (getIntent().getBooleanExtra("offline", false)) page = "downloads";
+    if (getIntent().getBooleanExtra("offline", false)) page = "home";
     else if (automaticOffline) ui.post(this::openOfflineHome);
     build();
     handleControls(getIntent());
@@ -592,15 +633,10 @@ public final class MainActivity extends Activity {
   }
 
   private void go(String destination) {
-    if (destination.equals("home") && !internetAvailable()) {
-      openOfflineHome();
-      return;
-    }
+    if ("downloads".equals(destination)) destination = "home";
+
     automaticOffline = false;
-    page =
-        BuildConfig.DEVICE_EDITION && destination.equals("home") && !internetAvailable()
-            ? "downloads"
-            : destination;
+    page = destination;
     query = "";
     build();
   }
@@ -675,7 +711,6 @@ public final class MainActivity extends Activity {
         new String[][] {
           {"home", "Library"},
           {"rabbis", "Rabbis"},
-          {"downloads", "Offline"},
           {"favorites", "Saved"}
         }) {
       Button b = button(item[1], () -> go(item[0]));
@@ -1215,7 +1250,7 @@ public final class MainActivity extends Activity {
             MUTED,
             false));
     content.addView(button("Refresh shiur library", this::refresh));
-    content.addView(button("Offline shiurim", () -> go("downloads")));
+    content.addView(button("Download storage", this::chooseDownloadStorage));
     if (BuildConfig.DEVICE_EDITION) {
       String location = store.prefersCard() ? "SD card" : "Internal storage";
       content.addView(button("Download storage · " + location, this::chooseDownloadStorage));

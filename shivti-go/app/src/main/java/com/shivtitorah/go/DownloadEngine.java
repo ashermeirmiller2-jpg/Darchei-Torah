@@ -65,7 +65,7 @@ final class DownloadEngine {
   static void schedule(Context c) {
     try (DownloadQueue q = new DownloadQueue(c)) {
       JobScheduler js = c.getSystemService(JobScheduler.class);
-      if (q.count()>0 && js.getPendingJob(JOB) == null)
+      if (q.count() > 0 && js.getPendingJob(JOB) == null)
         js.schedule(
             new JobInfo.Builder(JOB, new ComponentName(c, DownloadJobService.class))
                 .setRequiredNetwork(
@@ -91,7 +91,14 @@ final class DownloadEngine {
     }
   }
 
+  private static final ExecutorService starts = Executors.newSingleThreadExecutor();
+
   static void kick(Context c) {
+    Context app = c.getApplicationContext();
+    starts.execute(() -> kickBackground(app));
+  }
+
+  private static void kickBackground(Context c) {
     schedule(c);
     if (wifi(c))
       try {
@@ -132,14 +139,22 @@ final class DownloadEngine {
 
   private void run() {
     try {
-      long last=store.prefs.getLong("mirror_scan",0), now=System.currentTimeMillis();
-      if(wifi(context) && (now<last || now-last>=60000)) {
+      long last = store.prefs.getLong("mirror_scan", 0), now = System.currentTimeMillis();
+      if (wifi(context) && (now < last || now - last >= 60000)) {
         try {
-          List<Recording> records=CatalogStore.recordings(store.refresh().optJSONArray("recordings"));
-          queue.mirror(records,store);
+          List<Recording> records =
+              CatalogStore.recordings(store.refresh().optJSONArray("recordings"));
+          queue.mirror(records, store);
           store.cachePublicShell();
-          store.prefs.edit().putLong("mirror_scan",now).putInt("mirror_total",records.size()).apply();
-        } catch(Exception unavailable) { /* Existing transfers still run; periodic job retries discovery. */ }
+          store
+              .prefs
+              .edit()
+              .putLong("mirror_scan", now)
+              .putInt("mirror_total", records.size())
+              .apply();
+        } catch (Exception unavailable) {
+          /* Existing transfers still run; periodic job retries discovery. */
+        }
       }
       while (!cancelled && wifi(context)) {
         List<DownloadQueue.Item> batch = new ArrayList<>();
@@ -147,19 +162,37 @@ final class DownloadEngine {
         if (batch.isEmpty()) break;
         batch.sort(Comparator.comparing(i -> i.url.startsWith("mirror:")));
         try {
-          if(store.downloadDirectory().getUsableSpace()<512L*1024*1024) {
-            queue.waiting(batch.get(0),"Storage nearly full · select an SD card or free space"); break;
+          if (store.downloadDirectory().getUsableSpace() < 512L * 1024 * 1024) {
+            queue.waiting(batch.get(0), "Storage nearly full · select an SD card or free space");
+            break;
           }
-        } catch(IOException unavailable) { queue.waiting(batch.get(0),unavailable.getMessage()); break; }
+        } catch (IOException unavailable) {
+          queue.waiting(batch.get(0), unavailable.getMessage());
+          break;
+        }
 
-        for(int start=0; start<batch.size() && !cancelled && wifi(context);start+=5) {
-          try { if(store.downloadDirectory().getUsableSpace()<512L*1024*1024) {queue.waiting(batch.get(start),"Storage nearly full · select an SD card or free space");return;} }
-          catch(IOException missing){queue.waiting(batch.get(start),missing.getMessage());return;}
-          List<Future<?>> tasks=new ArrayList<>();
+        CompletionService<Void> completed = new ExecutorCompletionService<>(workers);
+        int next = 0, inFlight = 0;
+        while ((next < batch.size() || inFlight > 0) && !cancelled && wifi(context)) {
+          while (next < batch.size() && inFlight < 5 && !cancelled) {
+            DownloadQueue.Item item = batch.get(next++);
+            completed.submit(
+                () -> {
+                  transfer(item);
+                  return null;
+                });
+            inFlight++;
+          }
           try {
-            for(DownloadQueue.Item item:batch.subList(start,Math.min(start+5,batch.size()))) tasks.add(workers.submit(()->transfer(item)));
-          } catch(RejectedExecutionException stopped){return;}
-          for(Future<?> task:tasks) try {task.get();}catch(Exception ignored){}
+            completed.take().get();
+          } catch (Exception ignored) {
+          }
+          inFlight--;
+          try {
+            if (store.downloadDirectory().getUsableSpace() < 512L * 1024 * 1024) break;
+          } catch (IOException missing) {
+            break;
+          }
         }
       }
     } finally {
@@ -201,8 +234,12 @@ final class DownloadEngine {
           item.directory.isEmpty()
               ? store.downloadDirectory()
               : store.existingDownloadDirectory(item.directory);
-      if(store.audioFile(recording).isFile()){ queue.remove(item.url); return; }
-      if(directory.getUsableSpace()<512L*1024*1024) throw new IOException("Storage nearly full");
+      if (store.audioFile(recording).isFile()) {
+        queue.remove(item.url);
+        return;
+      }
+      if (directory.getUsableSpace() < 512L * 1024 * 1024)
+        throw new IOException("Storage nearly full");
       queue.prepare(item, recording, directory.getAbsolutePath());
       long[] last = {0};
       store.resumeDownload(
@@ -211,9 +248,10 @@ final class DownloadEngine {
           (current, total) -> {
             if (cancelled || Thread.currentThread().isInterrupted())
               throw new InterruptedIOException("Download paused.");
-            if (!wifi(context)) throw new IOException("Waiting for Wi-Fi");
+
             long now = SystemClock.elapsedRealtime();
-            if (now - last[0] >= 750 || current == total) {
+            if (now - last[0] >= 2000 || current == total) {
+              if (!wifi(context)) throw new IOException("Waiting for Wi-Fi");
               last[0] = now;
               queue.progress(item, current, total);
               int percent = total > 0 ? (int) Math.min(100, current * 100 / total) : -1;
@@ -233,9 +271,10 @@ final class DownloadEngine {
     } catch (Exception failure) {
       String error = !wifi(context) ? "Waiting for Wi-Fi" : failure.getMessage();
       queue.waiting(item, error);
-      if (!item.url.startsWith("mirror:")) notifications.notify(
-          notificationId,
-          notification(context, item.title, error == null ? "Waiting to retry" : error, -1));
+      if (!item.url.startsWith("mirror:"))
+        notifications.notify(
+            notificationId,
+            notification(context, item.title, error == null ? "Waiting to retry" : error, -1));
     } finally {
       if (ownsId) claimed.remove(id);
     }

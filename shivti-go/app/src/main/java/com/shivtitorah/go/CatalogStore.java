@@ -37,7 +37,7 @@ final class CatalogStore {
   }
 
   JSONObject refresh() throws Exception {
-    synchronized (CATALOG_LOCK) {
+    {
       HttpsURLConnection connection = connect(API + "/api/home");
       byte[] bytes;
       try (InputStream in = connection.getInputStream()) {
@@ -49,13 +49,15 @@ final class CatalogStore {
           new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
       if (payload.optJSONArray("recordings") == null)
         throw new IOException("The shiur library is temporarily unavailable.");
-      FileOutputStream out = cache.startWrite();
-      try {
-        out.write(bytes);
-        cache.finishWrite(out);
-      } catch (Exception e) {
-        cache.failWrite(out);
-        throw e;
+      synchronized (CATALOG_LOCK) {
+        FileOutputStream out = cache.startWrite();
+        try {
+          out.write(bytes);
+          cache.finishWrite(out);
+        } catch (Exception e) {
+          cache.failWrite(out);
+          throw e;
+        }
       }
       return payload;
     }
@@ -106,7 +108,11 @@ final class CatalogStore {
     return prefs.getBoolean("sd_downloads", false);
   }
 
-  long cardFree(){ List<File> c=cardAudio(true);return c.isEmpty()?0:c.get(0).getParentFile().getUsableSpace(); }
+  long cardFree() {
+    List<File> c = cardAudio(true);
+    return c.isEmpty() ? 0 : c.get(0).getParentFile().getUsableSpace();
+  }
+
   boolean hasWritableCard() {
     return !cardAudio(true).isEmpty();
   }
@@ -182,20 +188,80 @@ final class CatalogStore {
       if (!temporary.renameTo(target)) throw new IOException("Unable to finish saving the shiur.");
       new File(temporary.getPath() + ".resume").delete();
     }
-    if (!prefs.edit().putString("download_" + r.fileKey(), r.json.toString()).putString("latest_saved",r.id).commit())
-      throw new IOException("Unable to save offline library. Waiting to retry.");
+    saveDownloadMetadata(r);
+    prefs.edit().putString("latest_saved", r.id).apply();
+  }
+
+  private static final Object METADATA_LOCK = new Object();
+
+  private File metadataDirectory() {
+    File dir = new File(context.getFilesDir(), "saved-recordings");
+    dir.mkdirs();
+    return dir;
+  }
+
+  private void saveDownloadMetadata(Recording r) throws IOException {
+    synchronized (METADATA_LOCK) {
+      AtomicFile file = new AtomicFile(new File(metadataDirectory(), r.fileKey() + ".json"));
+      FileOutputStream out = file.startWrite();
+      try {
+        out.write(r.json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        file.finishWrite(out);
+      } catch (Exception error) {
+        file.failWrite(out);
+        throw new IOException("Could not save shiur metadata", error);
+      }
+    }
+  }
+
+  Set<String> savedKeys() {
+    migrateDownloadMetadata();
+    Set<String> result = new HashSet<>();
+    File[] files = metadataDirectory().listFiles();
+    if (files != null)
+      for (File f : files)
+        if (f.getName().endsWith(".json"))
+          result.add("download_" + f.getName().substring(0, f.getName().length() - 5));
+    return result;
+  }
+
+  private void migrateDownloadMetadata() {
+    synchronized (METADATA_LOCK) {
+      SharedPreferences.Editor edit = prefs.edit();
+      boolean changed = false;
+      for (Map.Entry<String, ?> entry : prefs.getAll().entrySet())
+        if (entry.getKey().startsWith("download_")) {
+          try {
+            saveDownloadMetadata(new Recording(new JSONObject((String) entry.getValue())));
+            edit.remove(entry.getKey());
+            changed = true;
+          } catch (Exception ignored) {
+          }
+        }
+      if (changed) edit.commit();
+    }
   }
 
   List<Recording> downloads() {
+    migrateDownloadMetadata();
     List<Recording> result = new ArrayList<>();
-    for (Map.Entry<String, ?> entry : prefs.getAll().entrySet())
-      if (entry.getKey().startsWith("download_")) {
-        try {
-          Recording r = new Recording(new JSONObject((String) entry.getValue()));
-          if (audioFile(r).isFile()) result.add(r);
-        } catch (Exception ignored) {
-        }
-      }
+    synchronized (METADATA_LOCK) {
+      File[] files = metadataDirectory().listFiles();
+      if (files != null)
+        for (File f : files)
+          if (f.getName().endsWith(".json")) {
+            try (InputStream in = new FileInputStream(f)) {
+              Recording r =
+                  new Recording(
+                      new JSONObject(
+                          new String(
+                              readLimited(in, 1024 * 1024),
+                              java.nio.charset.StandardCharsets.UTF_8)));
+              if (audioFile(r).isFile()) result.add(r);
+            } catch (Exception ignored) {
+            }
+          }
+    }
     result.sort(Comparator.comparing(r -> r.title));
     return result;
   }
@@ -241,22 +307,42 @@ final class CatalogStore {
     }
   }
 
-  File shellFile(){return new File(context.getFilesDir(),"public-home.html");}
-  void cachePublicShell(){
-    File f=shellFile();
-    if(f.isFile() && System.currentTimeMillis()-f.lastModified()<86400000L)return;
-    HttpsURLConnection c=null;
-    try {
-      c=(HttpsURLConnection)new URL("https://shivtitorah.com/").openConnection();
-      c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(7000);
-      if(c.getResponseCode()!=200||c.getContentType()==null||!c.getContentType().contains("text/html"))return;
-      byte[] data;try(InputStream in=c.getInputStream()){data=readLimited(in,2*1024*1024);}
-      File tmp=new File(f.getPath()+".tmp");try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);}
-      tmp.renameTo(f);
-    }catch(IOException ignored){}finally{if(c!=null)c.disconnect();}
+  File shellFile() {
+    return new File(context.getFilesDir(), "public-home.html");
   }
+
+  void cachePublicShell() {
+    File f = shellFile();
+    if (f.isFile() && System.currentTimeMillis() - f.lastModified() < 86400000L) return;
+    HttpsURLConnection c = null;
+    try {
+      c = (HttpsURLConnection) new URL("https://shivtitorah.com/").openConnection();
+      c.setInstanceFollowRedirects(false);
+      c.setConnectTimeout(5000);
+      c.setReadTimeout(7000);
+      if (c.getResponseCode() != 200
+          || c.getContentType() == null
+          || !c.getContentType().contains("text/html")) return;
+      byte[] data;
+      try (InputStream in = c.getInputStream()) {
+        data = readLimited(in, 2 * 1024 * 1024);
+      }
+      File tmp = new File(f.getPath() + ".tmp");
+      try (FileOutputStream out = new FileOutputStream(tmp)) {
+        out.write(data);
+      }
+      tmp.renameTo(f);
+    } catch (IOException ignored) {
+    } finally {
+      if (c != null) c.disconnect();
+    }
+  }
+
   void deleteDownload(Recording r) {
-    if (audioFile(r).delete()) prefs.edit().remove("download_" + r.fileKey()).apply();
+    if (audioFile(r).delete()) {
+      new File(metadataDirectory(), r.fileKey() + ".json").delete();
+      prefs.edit().remove("download_" + r.fileKey()).apply();
+    }
   }
 
   static HttpsURLConnection connect(String address) throws IOException {

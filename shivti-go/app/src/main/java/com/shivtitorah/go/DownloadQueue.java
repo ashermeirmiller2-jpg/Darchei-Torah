@@ -34,6 +34,7 @@ final class DownloadQueue extends SQLiteOpenHelper {
 
   DownloadQueue(Context context) {
     super(context, "downloads.db", null, 1);
+    setWriteAheadLoggingEnabled(true);
   }
 
   @Override
@@ -58,29 +59,44 @@ final class DownloadQueue extends SQLiteOpenHelper {
         != -1;
   }
 
-  int count() { return (int)android.database.DatabaseUtils.queryNumEntries(getReadableDatabase(), "jobs"); }
+  int count() {
+    return (int) android.database.DatabaseUtils.queryNumEntries(getReadableDatabase(), "jobs");
+  }
 
   void mirror(List<Recording> records, CatalogStore store) {
     SQLiteDatabase db = getWritableDatabase();
-    Set<String> saved = store.prefs.getAll().keySet();
+    Set<String> saved = store.savedKeys();
     db.beginTransaction();
     try {
       for (Recording r : records) {
-        if (saved.contains("download_"+r.fileKey())) continue;
-        ContentValues v=new ContentValues();
-        v.put("url","mirror:"+r.id); v.put("title",r.title); v.put("metadata",r.json.toString()); v.put("state","queued");
-        db.insertWithOnConflict("jobs",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+        if (saved.contains("download_" + r.fileKey())) continue;
+        ContentValues v = new ContentValues();
+        v.put("url", "mirror:" + r.id);
+        v.put("title", r.title);
+        v.put("metadata", r.json.toString());
+        v.put("state", "queued");
+        db.insertWithOnConflict("jobs", null, v, SQLiteDatabase.CONFLICT_IGNORE);
       }
       db.setTransactionSuccessful();
-    } finally { db.endTransaction(); }
+    } finally {
+      db.endTransaction();
+    }
   }
+
   synchronized List<Item> preview() {
-    List<Item> result=new ArrayList<>();
-    try(Cursor c=getReadableDatabase().rawQuery("SELECT url,title,state,error,metadata,directory,current,total FROM jobs ORDER BY CASE state WHEN 'downloading' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,rowid LIMIT 5",null)){
-      while(c.moveToNext())result.add(new Item(c));
+    List<Item> result = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT url,title,state,error,metadata,directory,current,total FROM jobs ORDER BY"
+                    + " CASE state WHEN 'downloading' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END,rowid"
+                    + " LIMIT 5",
+                null)) {
+      while (c.moveToNext()) result.add(new Item(c));
     }
     return result;
   }
+
   synchronized List<Item> items() {
     List<Item> result = new ArrayList<>();
     try (Cursor c =

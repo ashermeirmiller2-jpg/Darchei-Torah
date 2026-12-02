@@ -56,6 +56,11 @@ public final class PlaybackService extends Service {
   public void onCreate() {
     super.onCreate();
     store = new CatalogStore(this);
+    try {
+      String previous = store.prefs.getString("active_recording", "");
+      if (!previous.isEmpty()) active = new Recording(new org.json.JSONObject(previous));
+    } catch (Exception ignored) {
+    }
     audio = getSystemService(AudioManager.class);
     getSystemService(NotificationManager.class)
         .createNotificationChannel(
@@ -140,13 +145,15 @@ public final class PlaybackService extends Service {
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
+    if (intent == null && active != null && store.prefs.getBoolean("audio_was_playing", false))
+      play(active);
     if (intent != null) {
       String action = intent.getAction();
       if ("PAUSE".equals(action)) pause();
       else if ("PLAY".equals(action)) resume();
       else if ("NEXT".equals(action)) next(1);
     }
-    return START_NOT_STICKY;
+    return updatingAudio ? START_STICKY : START_NOT_STICKY;
   }
 
   void setQueue(List<Recording> recordings) {
@@ -161,6 +168,12 @@ public final class PlaybackService extends Service {
     save();
     releasePlayer();
     active = recording;
+    store
+        .prefs
+        .edit()
+        .putString("active_recording", recording.json.toString())
+        .putBoolean("audio_was_playing", true)
+        .apply();
     lastError = "";
     loading = true;
     updatingAudio = true;
@@ -197,8 +210,11 @@ public final class PlaybackService extends Service {
         });
     try {
       File local = store.audioFile(recording);
-      if (local.isFile()) player.setDataSource(local.getAbsolutePath());
-      else player.setDataSource(recording.url);
+      if (local.isFile()) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(local)) {
+          player.setDataSource(in.getFD());
+        }
+      } else player.setDataSource(recording.url);
       player.prepareAsync();
     } catch (Exception e) {
       lastError = "Unable to open this recording. Please retry.";
@@ -330,6 +346,7 @@ public final class PlaybackService extends Service {
 
   private void updateSession() {
     updatingAudio = loading || isPlaying();
+    store.prefs.edit().putBoolean("audio_was_playing", updatingAudio).apply();
     if (active == null) return;
     session.setMetadata(
         new MediaMetadata.Builder()
