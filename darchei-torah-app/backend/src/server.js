@@ -1423,7 +1423,13 @@ const hotlineMenus = createHotlineMenu({
   getHolidayNames: (at) => getHolidayShelves([], new Date(at), recordingTimeZone, hebcalIsrael).map((holiday) => holiday.name),
   audioStatus: (id) => hotlinePlaybackStatus.get(id),
   onPlaybackIssue: (status, state) => console.warn('hotline playback did not finish', {
-    shelf: state.list?.shelf?.kind, retry: state.retry || 0,
+    shelf: state.list?.shelf?.kind || state.list?.kind, retry: state.retry || 0,
+    recordingId: state.recordingId, playbackId: state.playbackId,
+    offsetSeconds: state.offsetSeconds, rate: state.rate || 1,
+    title: hotlineCatalogCache?.recordingsById?.get(state.recordingId)?.title,
+    rabbi: hotlineCatalogCache?.recordingsById?.get(state.recordingId)?.rabbiName,
+    audioError: status?.error, elapsedMs: status?.startedAt ? Date.now() - status.startedAt : null,
+    duration: status?.duration, segmentEnd: status?.segmentEnd,
     media: !status ? 'not-requested' : status.failed ? 'failed' : status.startedAt ? 'started' : 'waiting',
   }),
   library: hotlineCallerLibrary,
@@ -1858,8 +1864,13 @@ app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio', '/api/h
     if (res.destroyed && ['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'ABORT_ERR'].includes(error.code)) return;
     hotlineMonitor.note('audio', token.recordingId || token.id);
     hotlineDiagnostics.audioFailures += 1;
-    console.error('hotline audio unavailable', { source: token.kind, offset, rate,
-      reason: hotlineAudioError(error) });
+    const detail = { recordingId: token.recordingId || token.id, playbackId: token.playbackId,
+      source: token.kind, offset, rate, reason: hotlineAudioError(error),
+      code: String(error?.code || '').slice(0, 80),
+      upstreamStatus: error?.response?.status || error?.statusCode || error?.status,
+      elapsedMs: Math.round(performance.now() - started) };
+    updateHotlinePlayback(token.playbackId, { error: detail });
+    console.error('hotline audio unavailable', detail);
     unavailable();
   }
 });
