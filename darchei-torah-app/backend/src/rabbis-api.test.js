@@ -16,6 +16,7 @@ async function run() {
   let discoveryCalls = 0;
   const folders = [{ id: 'rabbi-cohen', name: 'Rabbi Cohen' }, { id: 'feifer-root', name: 'Rabbi M Pfeifer' }];
   const context = {
+    hotlineDirectory: { rabbiCode: () => '' },
     breitowitzProfile, kestenbaumProfile, applyRabbiArtwork, rabbiArtworkUrl, folderLibrary, discoveryCache: null,
     app: { get: (route, handler) => handlers.set(route, handler) }, console: { error() {} },
     folderId: 'root', readContent: async () => content,
