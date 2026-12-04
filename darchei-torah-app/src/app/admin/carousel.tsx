@@ -9,6 +9,10 @@ type CarouselItem = { id: string; title: string; altText?: string; subtitle?: st
 export default function CarouselAdmin() {
   const session = useAdminSession();
   const [items, setItems] = useState<CarouselItem[]>([]);
+  const [recordings, setRecordings] = useState<Array<{ id: string; title?: string; name: string; rabbiName?: string; coverUrl?: string; rabbiPhotoUrl?: string }>>([]);
+  const [query, setQuery] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState({ title: '', altText: '', subtitle: '', recordingId: '', coverUrl: '', link: '', countdownAt: '' });
   const [image, setImage] = useState<{ uri: string; type: string; name: string } | null>(null);
@@ -28,6 +32,24 @@ export default function CarouselAdmin() {
     setItems(payload.carousel || []);
   };
   useEffect(() => { if (session.token) void run(load); }, [session.token]);
+  useEffect(() => {
+    if (!session.token) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    adminFetch(session.token, '/api/admin/recordings', { headers: { Authorization: `Bearer ${session.token}` } })
+      .then(async response => {
+        if (!response.ok) throw Error('Unable to load shiurim. Refresh to try again.');
+        const payload = await response.json();
+        if (!cancelled) setRecordings(payload.recordings || []);
+      })
+      .catch(error => { if (!cancelled) setCatalogError(error.message); })
+      .finally(() => { if (!cancelled) setCatalogLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.token]);
+  const matches = useMemo(() => {
+    const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+    return recordings.filter(recording => words.every(word => `${recording.title || recording.name} ${recording.rabbiName || ''}`.toLocaleLowerCase().includes(word))).slice(0, 8);
+  }, [query, recordings]);
   const sorted = useMemo(() => [...items].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), [items]);
   if (!session.token) return <AdminLogin onLogin={session.setToken} />;
 
@@ -92,6 +114,17 @@ export default function CarouselAdmin() {
       <TextInput placeholder="Title" placeholderTextColor="#59636E" style={styles.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} />
       <TextInput placeholder="Alt text (optional)" placeholderTextColor="#59636E" style={styles.input} value={draft.altText} onChangeText={(altText) => setDraft({ ...draft, altText })} />
       <TextInput placeholder="Subtitle (e.g. Rabbi name)" placeholderTextColor="#59636E" style={styles.input} value={draft.subtitle} onChangeText={(subtitle) => setDraft({ ...draft, subtitle })} />
+      <Text style={styles.panelTitle}>Choose a shiur</Text>
+      <TextInput accessibilityLabel="Search shiurim for carousel" placeholder="Search by title or Rabbi" placeholderTextColor="#59636E" style={styles.input} value={query} onChangeText={setQuery} />
+      {catalogLoading && <Text style={styles.muted}>Loading shiurim…</Text>}
+      {catalogError && <Text style={styles.message}>{catalogError}</Text>}
+      {!catalogLoading && query.trim() && !matches.length && <Text style={styles.muted}>No matching shiurim.</Text>}
+      {(query.trim() || !draft.recordingId) && matches.map(recording => <Pressable key={recording.id} accessibilityLabel={`Select ${recording.title || recording.name}`} onPress={() => {
+        setDraft(current => ({ ...current, title: recording.title || recording.name, subtitle: recording.rabbiName || '', recordingId: recording.id, link: `/recordings/${recording.id}` }));
+        setQuery('');
+      }} style={[styles.row, { alignItems: 'flex-start' }]}>
+        <View style={styles.copy}><Text style={styles.title}>{recording.title || recording.name}</Text><Text style={styles.meta}>{recording.rabbiName || 'Shivti'}</Text></View><Text style={styles.action}>{draft.recordingId === recording.id ? 'Selected' : 'Select'}</Text>
+      </Pressable>)}
       <TextInput placeholder="Recording ID (optional)" placeholderTextColor="#59636E" style={styles.input} value={draft.recordingId} onChangeText={(recordingId) => setDraft({ ...draft, recordingId })} />
       <TextInput autoCapitalize="none" placeholder="Image URL (optional; overrides recording artwork)" placeholderTextColor="#59636E" style={styles.input} value={draft.coverUrl} onChangeText={(coverUrl) => setDraft({ ...draft, coverUrl })} />
       <TextInput placeholder="Link (optional, e.g. /recordings/xyz)" placeholderTextColor="#59636E" style={styles.input} value={draft.link} onChangeText={(link) => setDraft({ ...draft, link })} />

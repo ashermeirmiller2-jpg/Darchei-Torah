@@ -412,20 +412,50 @@ function useCountdownLabel(countdownAt?: string | null) {
 
 function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   const countdown = useCountdownLabel(item.countdownAt);
-  const card = <Pressable accessibilityLabel={item.altText || item.title} style={[carouselStyles.card, { width }]}>
-    {item.coverUrl ? <Image accessibilityLabel={item.altText || item.title} contentFit="contain" source={{ uri: item.coverUrl.startsWith('http://') || item.coverUrl.startsWith('https://') ? item.coverUrl : apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} /> : null}
-    {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
-    <View style={carouselStyles.cardBody}>
-      <Text numberOfLines={2} style={carouselStyles.cardTitle}>{item.title}</Text>
-      {Boolean(item.subtitle) && <Text numberOfLines={1} style={carouselStyles.cardSubtitle}>{item.subtitle}</Text>}
+  const { play, activeRecording, status, player } = useListener();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = activeRecording?.id === item.recordingId;
+  const href = item.link || (item.recordingId ? `/recordings/${encodeURIComponent(item.recordingId)}` : null);
+  const listen = async () => {
+    if (!item.recordingId || loading) return;
+    if (active) { if (status.playing) player.pause(); else player.play(); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      const payload = await fetchPublicJson<{ recording: Recording }>(`/api/recording-details/${encodeURIComponent(item.recordingId)}`);
+      if (!payload.recording) throw Error('This shiur is unavailable.');
+      const recording = toListenerRecording(payload.recording);
+      play(recording, [recording]);
+    } catch { setError('Unable to play this shiur. Please try again.'); }
+    finally { setLoading(false); }
+  };
+  return <View style={[carouselStyles.card, { width }]}>
+    <View style={carouselStyles.artwork}>
+      {item.coverUrl
+        ? <Image accessibilityLabel={item.altText || item.title} contentFit="contain" source={{ uri: apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} transition={250} />
+        : <Image accessibilityLabel="Shivti Torah" contentFit="contain" source={shivtiLogo} style={carouselStyles.cardCover} />}
+      {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
     </View>
-  </Pressable>;
-  return item.link ? <Link href={item.link as never} asChild>{card}</Link> : card;
+    <View style={carouselStyles.cardBody}>
+      {item.subtitle ? <Text numberOfLines={1} style={carouselStyles.cardSubtitle}>{item.subtitle}</Text> : null}
+      <Text numberOfLines={3} style={carouselStyles.cardTitle}>{item.title}</Text>
+      <View style={carouselStyles.actions}>
+        {item.recordingId && <Pressable accessibilityLabel={active && status.playing ? 'Pause featured shiur' : 'Play featured shiur'} disabled={loading} onPress={() => void listen()} style={carouselStyles.playButton}>
+          <Text style={carouselStyles.playText}>{loading ? 'Loading…' : active && status.playing ? 'Ⅱ  Pause' : '▶  Listen now'}</Text>
+        </Pressable>}
+        {href && <Link href={href as never} asChild><Pressable style={carouselStyles.details}><Text style={carouselStyles.detailsText}>{item.recordingId ? 'View shiur' : 'Explore'} →</Text></Pressable></Link>}
+      </View>
+      {error && <Text accessibilityRole="alert" style={carouselStyles.error}>{error}</Text>}
+    </View>
+  </View>;
 }
 
 function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[]; inMasthead?: boolean }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [autoplay, setAutoplay] = useState(true);
+  const { status: listeningStatus } = useListener();
   const [reducedMotion, setReducedMotion] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const availableWidth = inMasthead && viewportWidth >= 900
@@ -450,12 +480,12 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
     return () => animation.stop();
   }, [activeIndex, items.length, reducedMotion, slideOffset]);
   useEffect(() => {
-    if (!items.length || paused || reducedMotion || items.length < 2) return;
+    if (!items.length || paused || listeningStatus.playing || !autoplay || reducedMotion || items.length < 2) return;
     const interval = setInterval(() => {
       setActiveIndex((index) => (index + 1) % items.length);
     }, 7000);
     return () => clearInterval(interval);
-  }, [items.length, paused, reducedMotion]);
+  }, [items.length, paused, listeningStatus.playing, autoplay, reducedMotion]);
   useEffect(() => () => {
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
   }, []);
@@ -477,33 +507,61 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
     <View style={carouselStyles.section}>
     <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><PublicIcon name="left" /></Pressable>
     <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
-      <CarouselCard item={items[activeIndex]} width={cardWidth} />
+      <CarouselCard item={items[Math.min(activeIndex, items.length - 1)]} width={cardWidth} />
     </Animated.View>
     <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><PublicIcon name="right" /></Pressable>
     </View>
-    <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show slide ${index + 1}`} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
+    <View style={carouselStyles.navigation}>
+      <Text style={carouselStyles.position}>{Math.min(activeIndex + 1, items.length)} / {items.length}</Text>
+      <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
+      {items.length > 1 && <Pressable accessibilityLabel={autoplay ? 'Pause carousel rotation' : 'Resume carousel rotation'} onPress={() => setAutoplay(value => !value)} style={carouselStyles.rotation}><Text style={carouselStyles.detailsText}>{autoplay ? 'Ⅱ' : '▶'}</Text></Pressable>}
+    </View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={carouselStyles.choices}>
+      {items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Select ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { setAutoplay(false); showIndex(index); }} style={[carouselStyles.choice, index === activeIndex && carouselStyles.choiceActive]}>
+        {item.coverUrl ? <Image source={{ uri: apiUrl(item.coverUrl) }} contentFit="cover" style={carouselStyles.thumbnail} /> : null}
+        <View style={carouselStyles.choiceCopy}><Text numberOfLines={2} style={[carouselStyles.choiceTitle, index === activeIndex && carouselStyles.choiceTitleActive]}>{item.title}</Text>{item.subtitle ? <Text numberOfLines={1} style={carouselStyles.choiceSubtitle}>{item.subtitle}</Text> : null}</View>
+      </Pressable>)}
+    </ScrollView>
   </View>;
 }
 
 const carouselStyles = StyleSheet.create({
-  wrapper: { marginTop: 0, paddingVertical: 8, width: '100%' },
+  wrapper: { width: '100%', paddingVertical: 8 },
   section: { alignItems: 'center', justifyContent: 'center', position: 'relative', width: '100%' },
-  activeSlide: { alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
-  card: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 22, borderWidth: 1, overflow: 'hidden', shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.06, shadowRadius: 20 },
-  cardCover: { aspectRatio: 2.35, backgroundColor: design.colors.surface, width: '100%' },
-  cardBody: { paddingHorizontal: 20, paddingVertical: 16 },
-  cardTitle: { color: design.colors.ink, fontSize: 15, fontWeight: '600', lineHeight: 22 },
-  cardSubtitle: { color: design.colors.muted, fontSize: 12, lineHeight: 19, marginTop: 6 },
-  countdownBadge: { backgroundColor: 'rgba(20,41,80,0.85)', borderRadius: 8, left: 8, paddingHorizontal: 8, paddingVertical: 3, position: 'absolute', top: 8 },
-  countdownText: { color: design.colors.surface, fontSize: 10, fontWeight: '700' },
-  arrow: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 14, borderWidth: 1, height: 38, justifyContent: 'center', width: 38, zIndex: 2 },
+  activeSlide: { alignItems: 'center', padding: 4 },
+  card: { backgroundColor: '#102f3b', borderRadius: 26, overflow: 'hidden', borderWidth: 1, borderColor: '#31515c', shadowColor: '#102f3b', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.16, shadowRadius: 28 },
+  artwork: { backgroundColor: '#e9eeeb', padding: 12, position: 'relative' },
+  cardCover: { aspectRatio: 1.9, width: '100%', borderRadius: 15 },
+  cardBody: { padding: 24 },
+  cardTitle: { color: '#fffaf0', fontSize: 27, lineHeight: 34, fontFamily: design.editorialFont, marginTop: 8 },
+  cardSubtitle: { color: '#a9d8d2', fontSize: 12, fontWeight: '600', lineHeight: 19 },
+  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 21 },
+  playButton: { backgroundColor: '#dceba8', paddingHorizontal: 20, paddingVertical: 13, borderRadius: 99, minHeight: 46, justifyContent: 'center' },
+  playText: { color: '#173832', fontSize: 13, fontWeight: '700' },
+  details: { padding: 10 },
+  detailsText: { color: '#7caaa4', fontSize: 12, fontWeight: '600' },
+  error: { color: '#ffd5c7', fontSize: 12, marginTop: 10 },
+  countdownBadge: { backgroundColor: '#102f3b', borderRadius: 99, left: 20, top: 20, paddingHorizontal: 12, paddingVertical: 7, position: 'absolute' },
+  countdownText: { color: '#ffffff', fontSize: 11, fontWeight: '600' },
+  arrow: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 99, borderWidth: 1, height: 42, justifyContent: 'center', width: 42, zIndex: 2 },
   arrowLeft: { left: 0, position: 'absolute' },
-  arrowRight: { position: 'absolute', right: 0 },
-  arrowText: { color: design.colors.accent, fontSize: 18, fontWeight: '800' },
-  indicators: { alignItems: 'center', flexDirection: 'row', gap: 7, justifyContent: 'center', marginTop: 15 },
-  indicator: { backgroundColor: '#c5d4d9', borderRadius: 99, height: 5, width: 5 },
+  arrowRight: { right: 0, position: 'absolute' },
+  navigation: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 18, paddingHorizontal: 20 },
+  position: { color: design.colors.muted, fontSize: 11, fontVariant: ['tabular-nums'] },
+  rotation: { padding: 12, minWidth: 44, alignItems: 'center' },
+  indicators: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, gap: 5, justifyContent: 'center' },
+  indicator: { backgroundColor: '#c5d4d9', borderRadius: 99, height: 8, width: 8, marginVertical: 10 },
   indicatorActive: { backgroundColor: design.colors.accent, width: 24 },
+  choices: { gap: 9, paddingHorizontal: 4, paddingVertical: 10 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, width: 205, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface },
+  choiceActive: { backgroundColor: '#e6efeb', borderColor: design.colors.accent },
+  thumbnail: { width: 44, height: 52, borderRadius: 8, backgroundColor: '#e9eeeb' },
+  choiceCopy: { flex: 1 },
+  choiceTitle: { color: design.colors.muted, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  choiceTitleActive: { color: design.colors.ink },
+  choiceSubtitle: { color: design.colors.muted, fontSize: 10, marginTop: 4 },
 });
+
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
   const prepare = () => { void fetchPublicJson(`/api/recordings/folder/${encodeURIComponent(rabbi.id)}`).catch(() => {}); };
   return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable onHoverIn={prepare} onFocus={prepare} onPressIn={prepare} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" cachePolicy="memory-disk" contentPosition="top" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;

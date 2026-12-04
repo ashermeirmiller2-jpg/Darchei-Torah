@@ -1223,7 +1223,7 @@ function buildCarousel(content, recordings) {
       link: item.link || (recording ? `/recordings/${recording.id}` : null),
     };
   });
-  return fromManual.filter((item) => item.coverUrl);
+  return fromManual.filter((item) => item.coverUrl || item.recordingId);
 }
 function collectionCatalog(content, recordings) {
   const explicit = (content.collections || []).filter((item) => isActive(item));
