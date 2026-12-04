@@ -12,8 +12,8 @@ import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
-type Rabbi = { id: string; name: string; description: string; biography: string; photoUrl: string | null };
-type Folder = { id: string; name: string; recordingCount?: number };
+type Rabbi = { hotlineId?: string | null; id: string; name: string; description: string; biography: string; photoUrl: string | null };
+type Folder = { hotlineId?: string | null; id: string; name: string; recordingCount?: number };
 type FolderPayload = { folder?: Folder; recordings?: Recording[]; folders?: Folder[] };
 type Overview = { recordingCount: number; latestRecordings: Recording[]; recordingIds: string[] };
 function readTrail(value?: string | string[]): Folder[] {
@@ -107,6 +107,7 @@ export default function RabbiProfile() {
       <View style={[styles.hero, narrow && styles.heroNarrow]}>
         {rabbi.photoUrl ? <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} /> : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^Rabbi\s+/i, '').split(/\s+/).map((word) => word[0]).slice(0, 2).join('')}</Text></View>}
         <View style={styles.heroCopy}><Text style={styles.eyebrow}>THE SHIVTI TORAH LIBRARY</Text><Text accessibilityRole="header" style={[styles.title, narrow && styles.titleNarrow]}>{rabbi.name}</Text>
+          {rabbi.hotlineId && <Text selectable style={styles.hotlineId}>Hotline ID · {rabbi.hotlineId}#</Text>}
           {Boolean(rabbi.description) && <Text style={styles.heroDescription}>{rabbi.description}</Text>}
           <View style={styles.heroMeta}><Text style={styles.countPill}>{countLabel}</Text>{Boolean(rabbi.biography) && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showBiography }} onPress={() => setShowBiography((value) => !value)} style={styles.bioButton}><Text style={styles.bioLink}>{showBiography ? 'Close biography' : 'About the Rabbi'}</Text><PublicIcon name={showBiography ? 'left' : 'right'} size={15} color={design.colors.onNavy} /></Pressable>}</View>
         </View>
@@ -127,7 +128,7 @@ export default function RabbiProfile() {
         {levelError && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{levelError}</Text>{retryButton}</View>}
         {!level && !levelError && <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading the library…</Text></View>}
         {folders.length > 0 && <View style={styles.folderGrid}>{folders.map((folder) => <Pressable key={folder.id} accessibilityRole="link" onPress={() => navigate([...trail, folder])} style={({ pressed }) => [styles.folderCard, narrow && styles.folderNarrow, pressed && styles.pressed]}>
-          <View style={styles.folderTop}><View style={styles.folderBadge}><Text style={styles.folderBadgeText}>{/^57\d{2}$/.test(folder.name) ? 'YEAR' : 'FOLDER'}</Text></View><PublicIcon name="right" size={18} /></View><Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text><Text style={styles.folderCount}>{typeof folder.recordingCount === 'number' ? `${folder.recordingCount.toLocaleString()} ${folder.recordingCount === 1 ? 'shiur' : 'shiurim'}` : 'Explore shiurim'}</Text>
+          <View style={styles.folderTop}><View style={styles.folderBadge}><Text style={styles.folderBadgeText}>{/^57\d{2}$/.test(folder.name) ? 'YEAR' : 'FOLDER'}</Text></View><PublicIcon name="right" size={18} /></View><Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text>{folder.hotlineId && <Text selectable style={styles.hotlineId}>Hotline ID · {folder.hotlineId}#</Text>}<Text style={styles.folderCount}>{typeof folder.recordingCount === 'number' ? `${folder.recordingCount.toLocaleString()} ${folder.recordingCount === 1 ? 'shiur' : 'shiurim'}` : 'Explore shiurim'}</Text>
         </Pressable>)}</View>}
         {recordings.length > 0 && <View style={styles.recordings}><Text style={styles.resultsCount}>{recordings.length.toLocaleString()} {recordings.length === 1 ? 'shiur' : 'shiurim'}{folders.length ? ' in this folder' : ''}</Text>{recordingSort.control}{recordingSort.sorted.slice(0, visibleCount).map((recording) => <RecordingCard key={recording.id} recording={recording} compact />)}{visibleCount < recordings.length && <Pressable accessibilityRole="button" onPress={() => setVisibleCount((value) => value + 24)} style={styles.outlineButton}><Text style={styles.outlineText}>Show more shiurim · {(recordings.length - visibleCount).toLocaleString()} remaining</Text></Pressable>}</View>}
         {level && !folders.length && !recordings.length && <View style={styles.empty}><Text style={styles.heading}>{needle ? 'No matches here' : 'No shiurim here yet'}</Text><Text style={styles.body}>{needle ? 'Try a different name, or open another folder.' : 'Check another folder for more shiurim.'}</Text>{needle && <Pressable accessibilityRole="button" onPress={() => setFolderQuery('')} style={styles.outlineButton}><Text style={styles.outlineText}>Clear search</Text></Pressable>}</View>}
@@ -137,6 +138,7 @@ export default function RabbiProfile() {
 }
 function formatPosition(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
 const styles = StyleSheet.create({
+  hotlineId: { color: design.colors.accentInk, fontSize: 13, fontWeight: '600', marginTop: 9, fontVariant: ['tabular-nums'] },
   page: { flex: 1, backgroundColor: design.colors.canvas }, pageContent: { paddingBottom: 220 }, shell: { alignSelf: 'center', width: '100%', maxWidth: 1248, paddingHorizontal: 24, paddingTop: 24 },
   breadcrumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 18, marginTop: 10 }, crumbPair: { flexDirection: 'row', alignItems: 'center', gap: 4 }, crumbButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 5 }, crumb: { fontSize: 14, color: design.colors.muted }, crumbCurrent: { color: design.colors.accentInk, fontWeight: '700' },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 30, padding: 32, borderRadius: 26, backgroundColor: design.colors.navy, overflow: 'hidden' }, heroNarrow: { gap: 18, padding: 22, alignItems: 'flex-start', flexDirection: 'column' }, photo: { height: 164, width: 148, borderRadius: 18, backgroundColor: design.colors.navyRaised }, photoNarrow: { height: 100, width: 92, borderRadius: 14 }, initialPhoto: { alignItems: 'center', justifyContent: 'center' }, initials: { color: design.colors.mint, fontSize: 38, fontWeight: '600' }, heroCopy: { flex: 1, gap: 12 },

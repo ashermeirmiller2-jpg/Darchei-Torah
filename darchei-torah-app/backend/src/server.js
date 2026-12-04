@@ -1,3 +1,4 @@
+const { createHotlineDirectory } = require('./hotline-directory');
 const bornsteinChanukahRecordings = require('./bornstein-chanukah.json');
 const { kestenbaumProfile } = require('./kestenbaum');
 const { rabbiArtworkUrl, applyRabbiArtwork } = require('./rabbi-artwork');
@@ -1192,6 +1193,7 @@ function buildHome(content, files, covers, folders = [], externalRecordings = []
       folderPath: Array.isArray(file._folderPath) ? file._folderPath.map((folder) => ({ id: folder.id, name: canonicalRabbiName(folder.name) })) : [],
     };
   }), ...importedMetadata(content, additionalRecordings, includeHidden)].filter((recording) => includeHidden || recording.visible !== false), rabbis).sort(newestRecordingFirst);
+  for (const recording of recordings) Object.assign(recording, hotlineDirectory.decorate(recording));
   const byId = new Map(recordings.map((recording) => [recording.id, recording]));
   const pick = (predicate, limit = 12) => recordings.filter(predicate).sort((a, b) => (b.sortOrder || 0) - (a.sortOrder || 0) || newestRecordingFirst(a, b)).slice(0, limit);
   const adminFeaturedIds = recordings.filter((recording) => recording.featured).map((recording) => recording.id);
@@ -1238,7 +1240,7 @@ function collectionCatalog(content, recordings) {
 }
 function normalizeRecordingTitleForCarousel(recording) { return recording.title || recording.name || 'Shivti'; }
 
-function publicRabbi(rabbi) { return { id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbiArtworkUrl(rabbi), featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
+function publicRabbi(rabbi) { return { hotlineId: hotlineDirectory.rabbiCode(rabbi), id: rabbi.id, name: rabbi.name, description: rabbi.description || '', biography: rabbi.biography || '', photoUrl: rabbiArtworkUrl(rabbi), featured: Boolean(rabbi.featured), enabled: rabbi.enabled !== false, sortOrder: Number(rabbi.sortOrder || 0) }; }
 function publicCategory(category) { return { id: category.id, name: category.name, description: category.description || '', imageUrl: category.imageUrl || null, parentId: category.parentId || null, enabled: category.enabled !== false, sortOrder: Number(category.sortOrder || 0), folderIds: Array.isArray(category.folderIds) ? category.folderIds : [], calendarDate: category.calendarDate || null, calendarTime: category.calendarTime || null, timeZone: category.timeZone || recordingTimeZone }; }
 function currentDateInTimeZone(timeZone) { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day}`; }
 function newContentId(prefix) { return `${prefix}_${crypto.randomUUID()}`; }
@@ -1331,6 +1333,7 @@ const hotlineAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'hotl
 // leaves the optional prepared library empty.
 const hotlinePreparedAudio = createPreparedAudio('/var/data/hotline-prepared');
 const hotlineFallbackAudio = unavailableAudio();
+const hotlineDirectory = createHotlineDirectory({ read: readStoredFile, write: writeStoredFile });
 const hotlineShiurNumbers = createShiurNumbers({ read: readStoredFile, write: writeStoredFile });
 const hotlineMonitor = createHotlineMonitor({ read: readStoredFile, write: writeStoredFile });
 async function getHotlineCatalog() {
@@ -1349,6 +1352,8 @@ async function getHotlineCatalog() {
     const tree = topicTree(content.categories);
     const shmuz = new Set(content.categories.filter(c=>c.enabled!==false && /^shmuzin$/i.test(c.name.trim())).flatMap(c=>[...getDescendantCategoryIds(tree.all,c.id)]));
     for (const r of home.recordings) r.topicIds = [...tree.rules].filter(([,rule])=>topicMembership(r,rule,shmuz)).map(([id])=>id);
+    await refreshHotlineDirectory();
+    for (const recording of home.recordings) Object.assign(recording, hotlineDirectory.decorate(recording));
     const numbered = await withDeadline(hotlineShiurNumbers.assign(home.recordings), 1800).catch(() => home.recordings.map((recording) => ({ ...recording, shiurNumber: hotlineShiurNumbers.numberFor(recording.id) })));
     const value = normalizeCatalog({ recordings: numbered, featured: home.featuredShiurim, parsha: home.thisWeekParshaRecordings, categories: home.categories, holidays: home.holidayShelves });
     return { value, externalRecordings };
@@ -1435,6 +1440,7 @@ const hotlineMenus = createHotlineMenu({
     media: !status ? 'not-requested' : status.failed ? 'failed' : status.startedAt ? 'started' : 'waiting',
   }),
   library: hotlineCallerLibrary,
+  resolveHotlineId: (code) => hotlineDirectory.resolve(code),
   getCatalog: getHotlineCatalogForCall,
   secret: hotlineSecret,
   actionUrl: () => process.env.SIGNALWIRE_GATHER_WEBHOOK_URL,
@@ -1911,6 +1917,38 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
     console.error('analytics load failed', error.code || error.message);
     res.status(500).json({ error: 'Unable to load analytics' });
   }
+});
+let directoryRefresh = null;
+let directoryLoadedAt = 0;
+async function refreshHotlineDirectory() {
+  if (directoryLoadedAt && Date.now() - directoryLoadedAt < 5 * 60000) return;
+  if (directoryRefresh) return directoryRefresh;
+  directoryRefresh = Promise.all([readContent(), getRecordingDiscovery(), getTorahAnytimeRecordings()])
+    .then(async ([content, discovery, imports]) => {
+      const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
+      const home = buildHome(content, files, {}, discovery.rootContents.folders, imports);
+      await hotlineDirectory.assign(home.recordings);
+      directoryLoadedAt = Date.now();
+    }).finally(() => { directoryRefresh = null; });
+  return directoryRefresh;
+}
+app.use('/api', async (req, res, next) => {
+  if (req.method !== 'GET' || !/^\/(?:home|rabbis(?:\/[^/]+)?|recording-details\/[^/]+|recordings\/folder\/[^/]+|categories(?:\/[^/]+)?|collections(?:\/[^/]+)?|search|time-frame)$/.test(req.path)) return next();
+  try { await refreshHotlineDirectory(); }
+  catch (error) { console.error('Hotline directory refresh failed', safeErrorCode(error)); }
+  const originalJson = res.json;
+  res.json = function(payload) {
+    const visited = new Set();
+    function annotate(value) {
+      if (!value || typeof value !== 'object' || visited.has(value)) return;
+      visited.add(value);
+      if (value.id && hotlineDirectory.codeFor(value.id)) value.hotlineId = hotlineDirectory.codeFor(value.id);
+      for (const child of Object.values(value)) annotate(child);
+    }
+    annotate(payload);
+    return originalJson.call(this, payload);
+  };
+  next();
 });
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: buildHome(content,contents.recordings,{},contents.folders,externalRecordings).recordings, folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {

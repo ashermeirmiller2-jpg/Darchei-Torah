@@ -21,19 +21,21 @@ function surname(rabbi) {
 }
 
 function createHotlineMenu({
-  getCatalog, secret, actionUrl, audioBaseUrl, library, getHolidayNames = () => [],
+  getCatalog, resolveHotlineId = () => null, secret, actionUrl, audioBaseUrl, library, getHolidayNames = () => [],
   audioStatus = () => null, warmAudio = () => {}, offerStream = () => null, takeStream = () => null, onPlaybackIssue = () => {}, now = Date.now, log = () => {},
 }) {
   function listen(callId, state, audio, options) {
     const action = new URL(actionUrl());
     action.searchParams.set('state', encodeToken({ ...state, callId, v: 2, layout: 29 }, secret(), now(), 21600));
-    return twiml([gather(action.toString(), audio, options)]);
+    const menuOptions = ['main', 'list', 'rabbi-search', 'rabbi-directory', 'advanced'].includes(state.mode)
+      ? { digits: 64, timeout: 3, finishOnKey: '#', ...options } : options;
+    return twiml([gather(action.toString(), audio, menuOptions)]);
   }
 
   function main(callId, intro = '', prefix = '', welcome = false) {
     const holidays = [...new Set(getHolidayNames(now()))];
     const prompts = [
-      'For featured shiurim, press 1.',
+      'Enter a hotline ID followed by pound to go directly to a Rabbi, folder, or shiur. For featured shiurim, press 1.',
       'To hear the list of Rabbis, press 2.',
       'To hear the list of categories, press 3.',
       'To hear shiurim on this week’s Parsha, press 4.',
@@ -60,7 +62,7 @@ function createHotlineMenu({
 
   function lookup(callId, mode, prefix = '') {
     if (mode === 'rabbi-search') {
-      return listen(callId, { mode }, say(prefix + 'Dial the first three letters of the Rabbi’s last name, or press pound to hear the list of Rabbis. Press star to go back.'), { digits: 3, timeout: 5 });
+      return listen(callId, { mode }, say(prefix + 'Dial the first three letters of the Rabbi’s last name, or press pound to hear the list of Rabbis. Press star to go back.'), { digits: 64, timeout: 3, finishOnKey: '#' });
     }
     const prompt = mode === 'daf' ? 'Enter the daf number, then press pound.' : 'How many minutes do you have? Enter the number of minutes, then press pound.';
     return listen(callId, { mode }, say(prefix + prompt + ' To go back, press star then pound.'), { digits: 5, finishOnKey: '#', timeout: 8 });
@@ -206,7 +208,7 @@ function createHotlineMenu({
     const more = start + announcementsPerResponse < items.length;
     return listen(callId, { mode: 'list', list, start, fingerprint: listFingerprint(items) },
       (opening ? say(opening) : '') + prompts.join(''),
-      { digits, finishOnKey: '#', timeout: more ? (digits > 1 ? 5 : 3) : 10 });
+      { digits: 64, finishOnKey: '#', timeout: 3 });
   }
 
   function position(state, recording, at) {
@@ -364,6 +366,7 @@ function createHotlineMenu({
     const { exp, v, layout, callId: _callId, ...menu } = decoded;
     let state = menu;
     digit = String(digit).trim();
+    if (digit.length > 1) digit = digit.replace(/#$/, '');
 
     if (state.mode === 'loading') {
       if (digit === '*') return main(callId);
@@ -374,23 +377,23 @@ function createHotlineMenu({
       if (digit === '6') return advanced(callId);
       if (digit === '7') return listen(callId, { mode: 'playback-help' },
         say(playbackHelp) + say('Press star to return to the main menu.'));
-      if (!['1', '3', '4', '8'].includes(digit) && !(digit === '5' && state.holidays?.length)) return main(callId);
+      if (!/^\d{4,64}$/.test(digit) && !['1', '3', '4', '8'].includes(digit) && !(digit === '5' && state.holidays?.length)) return main(callId);
     }
     if (state.mode === 'playback-help') return main(callId);
     if (state.mode === 'advanced') {
       if (digit === '*') return main(callId);
       if (digit === '1') return lookup(callId, 'time');
       if (digit === '2') return lookup(callId, 'daf');
-      return advanced(callId);
+      if (!/^\d{4,64}$/.test(digit)) return advanced(callId);
     }
     if (state.mode === 'rabbi-search') {
       if (digit === '*') return main(callId);
       if (digit === '#') return rabbiDirectory(callId);
-      if (!/^[2-9]{3}$/.test(digit)) return lookup(callId, state.mode);
+      if (!/^[2-9]{3}$/.test(digit) && !/^\d{4,64}$/.test(digit)) return lookup(callId, state.mode);
     }
     if (state.mode === 'rabbi-directory') {
       if (digit === '*') return lookup(callId, 'rabbi-search');
-      if (!['1', '2'].includes(digit)) return rabbiDirectory(callId);
+      if (!['1', '2'].includes(digit) && !/^\d{4,64}$/.test(digit)) return rabbiDirectory(callId);
     }
     if (state.mode === 'time' || state.mode === 'daf') {
       if (digit === '*') return advanced(callId);
@@ -400,6 +403,17 @@ function createHotlineMenu({
     }
     try {
       const catalog = await getCatalog();
+      if (['main', 'list', 'rabbi-search', 'rabbi-directory', 'advanced'].includes(state.mode) && /^\d{4,64}$/.test(digit)) {
+        const target = resolveHotlineId(digit);
+        if (target?.kind === 'recording' && catalog.recordingsById.has(target.id)) {
+          return playback(catalog, callId, callerId, { recordingId: target.id, list: { kind: 'single', id: target.id } }, '', true);
+        }
+        if (target?.kind === 'rabbi' || target?.kind === 'folder') {
+          const selection = { kind: 'rabbi', id: target.rabbiId || target.id, ...(target.kind === 'folder' ? { folderId: target.id } : {}) };
+          return announceList(catalog, callId, { ...selection, kind: rabbiFolderChoices(catalog, selection).length ? 'folders' : 'rabbi' });
+        }
+        return main(callId, '', 'That hotline ID is unavailable. Please try again. ');
+      }
       if (state.mode === 'main') {
         if (digit === '8') {
           const profile = callerId && library ? await withDeadline(library.get(callerId), 1600) : null;
