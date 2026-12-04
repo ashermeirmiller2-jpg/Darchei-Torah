@@ -111,7 +111,8 @@ export default function CarouselAdmin() {
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{editingId ? 'Edit carousel item' : 'Add carousel item'}</Text>
       <Text style={styles.muted}>Visible items with artwork appear on the homepage in the order below.</Text>
-      <TextInput placeholder="Title" placeholderTextColor="#59636E" style={styles.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} />
+      <TextInput accessibilityLabel="Carousel display title" placeholder="Carousel title (only changes this slide)" placeholderTextColor="#59636E" style={styles.input} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} />
+      <Text style={styles.muted}>You can display Moshe here even if the shiur is named Aharon. This title is saved only for the carousel.</Text>
       <TextInput placeholder="Alt text (optional)" placeholderTextColor="#59636E" style={styles.input} value={draft.altText} onChangeText={(altText) => setDraft({ ...draft, altText })} />
       <TextInput placeholder="Subtitle (e.g. Rabbi name)" placeholderTextColor="#59636E" style={styles.input} value={draft.subtitle} onChangeText={(subtitle) => setDraft({ ...draft, subtitle })} />
       <Text style={styles.panelTitle}>Choose a shiur</Text>

@@ -52,7 +52,7 @@ function triggerDownload(recordingUrl: string, title: string) {
   document.body.removeChild(anchor);
 }
 
-export type Recording = { hotlineId?: string | null; id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; folderPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
+export type Recording = { modifiedTime?: string | null; updatedAt?: string | null; recordedAt?: string | null; hotlineId?: string | null; id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; folderPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; imageUrl?: string | null; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
@@ -439,14 +439,17 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
       {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
     </View>
     <View style={carouselStyles.cardBody}>
-      {item.subtitle ? <Text numberOfLines={1} style={carouselStyles.cardSubtitle}>{item.subtitle}</Text> : null}
-      <Text numberOfLines={3} style={carouselStyles.cardTitle}>{item.title}</Text>
-      <View style={carouselStyles.actions}>
+      {item.kind === 'introduction' && <Text style={carouselStyles.introEyebrow}>THE SHIVTI TORAH LIBRARY</Text>}
+      {item.kind !== 'introduction' && item.subtitle ? <Text numberOfLines={1} style={carouselStyles.cardSubtitle}>{item.subtitle}</Text> : null}
+      <Text numberOfLines={3} style={[carouselStyles.cardTitle, width < 600 && { fontSize: 21, lineHeight: 27 }]}>{item.title}</Text>
+      {item.kind === 'introduction' && <Text numberOfLines={width < 600 ? 4 : 2} style={carouselStyles.introDescription}>{item.subtitle}</Text>}
+      {item.kind === 'introduction' && <Text style={carouselStyles.introNote}>LISTEN · LEARN · GROW</Text>}
+      {(item.recordingId || href) && <View style={carouselStyles.actions}>
         {item.recordingId && <Pressable accessibilityLabel={active && status.playing ? 'Pause featured shiur' : 'Play featured shiur'} disabled={loading} onPress={() => void listen()} style={carouselStyles.playButton}>
           <Text style={carouselStyles.playText}>{loading ? 'Loading…' : active && status.playing ? 'Ⅱ  Pause' : '▶  Listen now'}</Text>
         </Pressable>}
         {href && <Link href={href as never} asChild><Pressable style={carouselStyles.details}><Text style={carouselStyles.detailsText}>{item.recordingId ? 'View shiur' : 'Explore'} →</Text></Pressable></Link>}
-      </View>
+      </View>}
       {error && <Text accessibilityRole="alert" style={carouselStyles.error}>{error}</Text>}
     </View>
   </View>;
@@ -459,9 +462,7 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
   const { status: listeningStatus } = useListener();
   const [reducedMotion, setReducedMotion] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
-  const availableWidth = inMasthead && viewportWidth >= 900
-    ? (Math.min(viewportWidth, 1320) - 96) * 0.56 - 72
-    : Math.min(1040, viewportWidth - 80);
+  const availableWidth = Math.min(1200, viewportWidth - (viewportWidth < 650 ? 48 : 96));
   const cardWidth = Math.max(220, availableWidth);
   const slideOffset = useRef(new Animated.Value(0)).current;
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -530,13 +531,16 @@ const carouselStyles = StyleSheet.create({
   wrapper: { width: '100%', paddingVertical: 8 },
   section: { alignItems: 'center', justifyContent: 'center', position: 'relative', width: '100%' },
   activeSlide: { alignItems: 'center', padding: 4 },
-  card: { backgroundColor: '#102f3b', borderRadius: 26, overflow: 'hidden', borderWidth: 1, borderColor: '#31515c', shadowColor: '#102f3b', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.16, shadowRadius: 28 },
-  artwork: { backgroundColor: '#e9eeeb', padding: 12, position: 'relative' },
-  cardCover: { aspectRatio: 1.9, width: '100%', borderRadius: 15 },
-  cardBody: { padding: 24 },
-  cardTitle: { color: '#fffaf0', fontSize: 27, lineHeight: 34, fontFamily: design.editorialFont, marginTop: 8 },
+  card: { flexDirection: 'row', minHeight: 205, backgroundColor: '#102f3b', borderRadius: 26, overflow: 'hidden', borderWidth: 1, borderColor: '#31515c', shadowColor: '#102f3b', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.16, shadowRadius: 28 },
+  artwork: { width: '32%', backgroundColor: '#e9eeeb', padding: 12, position: 'relative', justifyContent: 'center' },
+  cardCover: { height: 170, width: '100%', borderRadius: 15 },
+  cardBody: { padding: 20, flex: 1, justifyContent: 'center' },
+  cardTitle: { color: '#fffaf0', fontSize: 29, lineHeight: 35, fontFamily: design.editorialFont, marginTop: 8 },
+  introNote: { color: '#a9d8d2', fontSize: 8, letterSpacing: 1.3, marginTop: 10 },
+  introEyebrow: { color: '#a9d8d2', fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
+  introDescription: { color: '#d0dedb', fontSize: 12, lineHeight: 19, marginTop: 10, maxWidth: 620 },
   cardSubtitle: { color: '#a9d8d2', fontSize: 12, fontWeight: '600', lineHeight: 19 },
-  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 21 },
+  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 },
   playButton: { backgroundColor: '#dceba8', paddingHorizontal: 20, paddingVertical: 13, borderRadius: 99, minHeight: 46, justifyContent: 'center' },
   playText: { color: '#173832', fontSize: 13, fontWeight: '700' },
   details: { padding: 10 },
@@ -547,16 +551,16 @@ const carouselStyles = StyleSheet.create({
   arrow: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 99, borderWidth: 1, height: 42, justifyContent: 'center', width: 42, zIndex: 2 },
   arrowLeft: { left: 0, position: 'absolute' },
   arrowRight: { right: 0, position: 'absolute' },
-  navigation: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 18, paddingHorizontal: 20 },
+  navigation: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 6, paddingHorizontal: 20 },
   position: { color: design.colors.muted, fontSize: 11, fontVariant: ['tabular-nums'] },
   rotation: { padding: 12, minWidth: 44, alignItems: 'center' },
   indicators: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, gap: 5, justifyContent: 'center' },
   indicator: { backgroundColor: '#c5d4d9', borderRadius: 99, height: 8, width: 8, marginVertical: 10 },
   indicatorActive: { backgroundColor: design.colors.accent, width: 24 },
   choices: { gap: 9, paddingHorizontal: 4, paddingVertical: 10 },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, width: 205, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, width: 205, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface },
   choiceActive: { backgroundColor: '#e6efeb', borderColor: design.colors.accent },
-  thumbnail: { width: 44, height: 52, borderRadius: 8, backgroundColor: '#e9eeeb' },
+  thumbnail: { width: 44, height: 38, borderRadius: 8, backgroundColor: '#e9eeeb' },
   choiceCopy: { flex: 1 },
   choiceTitle: { color: design.colors.muted, fontSize: 12, fontWeight: '600', lineHeight: 17 },
   choiceTitleActive: { color: design.colors.ink },
@@ -686,22 +690,16 @@ export function PublicHome() {
   const homeCategories = payload?.categories || [];
   if (folderId) return <PublicFolderView folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
-  const mastheadWide = hydrated && width >= 900;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {!payload && loading ? <LibraryLoadingState /> : !payload && error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
-      <View style={[styles.homeMasthead, mastheadWide && styles.homeMastheadWide]}>
-        <View style={[styles.mastheadCopy, mastheadWide && styles.mastheadCopyWide]}>
-          <Text style={styles.mastheadEyebrow}>THE SHIVTI TORAH LIBRARY</Text>
-          <Text accessibilityRole="header" style={[styles.mastheadTitle, isNarrow && styles.mastheadTitleMobile]}>Torah, wherever{`\n`}your day takes you.</Text>
-          <Text style={styles.mastheadDescription}>Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.</Text>
-          <View style={styles.mastheadRule} />
-          <Text style={styles.mastheadNote}>LISTEN · LEARN · GROW</Text>
-        </View>
-        <View style={[styles.mastheadMedia, mastheadWide && styles.mastheadMediaWide]}>
-          {payload?.carousel?.length ? <ContentCarousel items={payload.carousel} inMasthead /> : <View style={styles.mastheadBrand}><Image accessibilityLabel="Shivti" contentFit="contain" source={shivtiLogo} style={styles.mastheadLogo} /></View>}
-        </View>
+      <View style={styles.homeMasthead}>
+        <ContentCarousel items={[{
+          id: 'shivti-introduction', kind: 'introduction',
+          title: 'Torah, wherever your day takes you.',
+          subtitle: 'Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.',
+        }, ...(payload?.carousel || [])]} />
       </View>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
@@ -851,7 +849,7 @@ const styles = StyleSheet.create({
   mastheadCopyWide: { flex: 0.44 },
   mastheadCopy: { paddingVertical: 16 },
   homeMastheadWide: { alignItems: 'center', flexDirection: 'row', gap: 36, minHeight: 320 },
-  homeMasthead: { gap: 28, marginTop: 38, marginBottom: 12 },
+  homeMasthead: { marginTop: 18, marginBottom: 6 },
   headerTop: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 20, justifyContent: 'space-between', paddingBottom: 18 },
   page: { backgroundColor: design.colors.canvas, flex: 1 },
   homePage: { backgroundColor: 'transparent' },

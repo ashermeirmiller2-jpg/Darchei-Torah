@@ -1,6 +1,25 @@
-type RabbiRecording = { id: string; rabbiId?: string | null; rabbiName?: string | null };
+type RabbiRecording = {
+  id: string;
+  rabbiId?: string | null;
+  rabbiName?: string | null;
+  folderPath?: Array<{ name: string }>;
+  modifiedTime?: string | null;
+  updatedAt?: string | null;
+  recordedAt?: string | null;
+  createdTime?: string | null;
+};
 
-// Preserve shelf order, using a stable Rabbi ID whenever the catalog supplies one.
+export function newestStackRecordingFirst(a: RabbiRecording, b: RabbiRecording) {
+  const year = (recording: RabbiRecording) => Math.max(0, ...(recording.folderPath || []).map(folder =>
+    Number(folder.name.match(/(?:^|\D)(5\d{3})(?=\D|$)/)?.[1]) || 0));
+  const editTime = (recording: RabbiRecording) => Math.max(
+    Date.parse(recording.modifiedTime || '') || 0,
+    Date.parse(recording.updatedAt || '') || 0);
+  const date = (recording: RabbiRecording) => Date.parse(recording.recordedAt || recording.createdTime || '') || 0;
+  return year(b) - year(a) || editTime(b) - editTime(a) || date(b) - date(a) || a.id.localeCompare(b.id);
+}
+
+// Keep each Rabbi's stack ordered by folder year, then newest edit.
 export function groupParshaRecordings<T extends RabbiRecording>(recordings: T[]) {
   const normalizeName = (name?: string | null) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const idsByName = new Map<string, Set<string>>();
@@ -22,5 +41,5 @@ export function groupParshaRecordings<T extends RabbiRecording>(recordings: T[])
     group.recordings.push(recording);
     groups.set(key, group);
   }
-  return [...groups.values()];
+  return [...groups.values()].map(group => ({ ...group, recordings: [...group.recordings].sort(newestStackRecordingFirst) }));
 }

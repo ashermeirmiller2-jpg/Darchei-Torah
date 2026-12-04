@@ -1101,6 +1101,8 @@ function recordingMetadata(content, file) {
     size: file.size ? Number(file.size) : null,
     durationSeconds: asFiniteNumber(saved.durationSeconds, file.videoMediaMetadata?.durationMillis ? Number(file.videoMediaMetadata.durationMillis) / 1000 : null),
     ...recordingDate,
+    modifiedTime: file.modifiedTime || null,
+    createdTime: file.createdTime || null,
     streamUrl: `/api/recordings/${encodeURIComponent(file.id)}`,
     ...metadata,
   };

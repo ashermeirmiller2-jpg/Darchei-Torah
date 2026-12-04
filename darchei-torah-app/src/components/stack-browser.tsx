@@ -1,3 +1,4 @@
+import { newestStackRecordingFirst } from '@/lib/parsha-groups';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
@@ -5,7 +6,7 @@ import { apiUrl } from '@/lib/api';
 
 export function StackBrowser<T extends {id:string;title?:string}>({items,render,title,cover,onClose}:{items:T[];render:(item:T)=>ReactNode;title:string;cover?:string|null;onClose:()=>void}) {
   const [query,setQuery]=useState('');
-  const matches=useMemo(()=>items.filter(r=>(r.title||'').toLowerCase().includes(query.trim().toLowerCase())),[items,query]);
+  const matches=useMemo(()=>[...items].sort(newestStackRecordingFirst).filter(r=>(r.title||'').toLowerCase().includes(query.trim().toLowerCase())),[items,query]);
   return <Modal visible transparent animationType="none" onRequestClose={onClose}>
     <View style={s.overlay}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false}/>
