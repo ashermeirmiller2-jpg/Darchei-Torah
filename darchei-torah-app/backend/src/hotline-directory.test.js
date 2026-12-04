@@ -20,6 +20,6 @@ const { createHotlineDirectory, speakerCode } = require('./hotline-directory');
   numbered = await restarted.assign([...records,row('older-import','2025-01-01'),...Array.from({length:20},(_,i)=>row('extra'+i,'2026-03-01'))]);
   assert.equal(numbered.find(r=>r.id==='newer').hotlineId,'9335112');
   assert.equal(new Set(numbered.map(r=>r.hotlineId)).size,numbered.length);
-  assert.equal(restarted.resolve('93351101').kind,'recording');
+  assert.equal(restarted.resolve('9335110210').kind,'recording');
   console.log('Stable codes, oldest-first assignment, restart, later imports and more than nine siblings passed.');
 })().catch(error => { console.error(error); process.exitCode=1; });

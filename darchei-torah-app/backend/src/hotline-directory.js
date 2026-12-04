@@ -6,7 +6,9 @@ function speakerCode(name) {
   return [...letters].map(letter => keypad[letter.charCodeAt(0) - 97]).join('');
 }
 function suffix(index) {
-  return '0'.repeat(Math.floor((index - 1) / 9)) + String((index - 1) % 9 + 1);
+  if (index < 10) return String(index);
+  const digits = String(index);
+  return '0' + digits.length + digits;
 }
 function createHotlineDirectory({ read, write }) {
   let registry = { nodes: {}, next: {} }, loaded = false, pending = Promise.resolve();
@@ -14,7 +16,9 @@ function createHotlineDirectory({ read, write }) {
   async function update(recordings) {
       const bytes = await read('hotline-directory.json', { strict: true, fresh: true });
       const saved = bytes ? JSON.parse(bytes.toString('utf8')) : { nodes: {}, next: {} };
-      const draft = { nodes: { ...saved.nodes }, next: { ...saved.next } };
+      const draft = saved.version === 2
+        ? { version: 2, nodes: { ...saved.nodes }, next: { ...saved.next }, aliases: saved.aliases || {} }
+        : { version: 2, nodes: {}, next: {}, aliases: Object.fromEntries(Object.values(saved.nodes).map(node => [node.code, node])) };
       const used = new Set(Object.values(draft.nodes).map(node => node.code));
       if (used.size !== Object.keys(draft.nodes).length) throw Error('Duplicate hotline codes');
       function child(key, parent, data) {
@@ -84,7 +88,7 @@ function createHotlineDirectory({ read, write }) {
     return registry.nodes['rabbi:' + rabbi.id]?.code || (loaded ? null : speakerCode(rabbi.name));
   }
   function resolve(code) {
-    return Object.values(registry.nodes).find(node => node.code === code) || null;
+    return Object.values(registry.nodes).find(node => node.code === code) || registry.aliases?.[code] || null;
   }
   return { assign, decorate, rabbiCode, resolve, codeFor: id => codesById.get(id) || null };
 }
