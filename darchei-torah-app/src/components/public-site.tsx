@@ -507,13 +507,15 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
   };
   return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
     <View style={carouselStyles.section}>
-    <Pressable accessibilityLabel="Previous" onPress={() => scrollBy(-1)} style={[carouselStyles.arrow, carouselStyles.arrowLeft]}><PublicIcon name="left" /></Pressable>
+    
     <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
-      <CarouselCard item={items[Math.min(activeIndex, items.length - 1)]} width={cardWidth} />
+      <CarouselCard key={items[Math.min(activeIndex, items.length - 1)].id} item={items[Math.min(activeIndex, items.length - 1)]} width={cardWidth} />
     </Animated.View>
-    <Pressable accessibilityLabel="Next" onPress={() => scrollBy(1)} style={[carouselStyles.arrow, carouselStyles.arrowRight]}><PublicIcon name="right" /></Pressable>
+    
     </View>
     <View style={carouselStyles.navigation}>
+      <Pressable accessibilityLabel="Previous slide" onPress={() => scrollBy(-1)} style={carouselStyles.arrow}><PublicIcon name="left" /></Pressable>
+      <Pressable accessibilityLabel="Next slide" onPress={() => scrollBy(1)} style={carouselStyles.arrow}><PublicIcon name="right" /></Pressable>
       <Text style={carouselStyles.position}>{Math.min(activeIndex + 1, items.length)} / {items.length}</Text>
       <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
       {items.length > 1 && <Pressable accessibilityLabel={autoplay ? 'Pause carousel rotation' : 'Resume carousel rotation'} onPress={() => setAutoplay(value => !value)} style={carouselStyles.rotation}><Text style={carouselStyles.detailsText}>{autoplay ? 'Ⅱ' : '▶'}</Text></Pressable>}
@@ -521,7 +523,7 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={carouselStyles.choices}>
       {items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Select ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { setAutoplay(false); showIndex(index); }} style={[carouselStyles.choice, index === activeIndex && carouselStyles.choiceActive]}>
         {item.coverUrl ? <Image source={{ uri: apiUrl(item.coverUrl) }} contentFit="cover" style={carouselStyles.thumbnail} /> : null}
-        <View style={carouselStyles.choiceCopy}><Text numberOfLines={2} style={[carouselStyles.choiceTitle, index === activeIndex && carouselStyles.choiceTitleActive]}>{item.title}</Text>{item.subtitle ? <Text numberOfLines={1} style={carouselStyles.choiceSubtitle}>{item.subtitle}</Text> : null}</View>
+        <View style={carouselStyles.choiceCopy}><Text numberOfLines={2} style={[carouselStyles.choiceTitle, index === activeIndex && carouselStyles.choiceTitleActive]}>{item.title}</Text>{item.subtitle ? <Text numberOfLines={1} style={[carouselStyles.choiceSubtitle, index === activeIndex && { color: '#c6ded5' }]}>{item.subtitle}</Text> : null}</View>
       </Pressable>)}
     </ScrollView>
   </View>;
@@ -531,21 +533,21 @@ const carouselStyles = StyleSheet.create({
   wrapper: { width: '100%', paddingVertical: 8 },
   section: { alignItems: 'center', justifyContent: 'center', position: 'relative', width: '100%' },
   activeSlide: { alignItems: 'center', padding: 4 },
-  card: { flexDirection: 'row', minHeight: 205, backgroundColor: '#102f3b', borderRadius: 26, overflow: 'hidden', borderWidth: 1, borderColor: '#31515c', shadowColor: '#102f3b', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.16, shadowRadius: 28 },
-  artwork: { width: '32%', backgroundColor: '#e9eeeb', padding: 12, position: 'relative', justifyContent: 'center' },
+  card: { flexDirection: 'row', minHeight: 210, backgroundColor: '#fffdf8', borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: '#d8e1db', shadowColor: '#183b3d', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.08, shadowRadius: 24 },
+  artwork: { width: '34%', backgroundColor: '#e8efeb', padding: 16, position: 'relative', justifyContent: 'center', borderRightWidth: 1, borderRightColor: '#dce5dd' },
   cardCover: { height: 170, width: '100%', borderRadius: 15 },
-  cardBody: { padding: 20, flex: 1, justifyContent: 'center' },
-  cardTitle: { color: '#fffaf0', fontSize: 29, lineHeight: 35, fontFamily: design.editorialFont, marginTop: 8 },
-  introNote: { color: '#a9d8d2', fontSize: 8, letterSpacing: 1.3, marginTop: 10 },
-  introEyebrow: { color: '#a9d8d2', fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
-  introDescription: { color: '#d0dedb', fontSize: 12, lineHeight: 19, marginTop: 10, maxWidth: 620 },
-  cardSubtitle: { color: '#a9d8d2', fontSize: 12, fontWeight: '600', lineHeight: 19 },
+  cardBody: { paddingHorizontal: 26, paddingVertical: 18, flex: 1, justifyContent: 'center', borderTopWidth: 3, borderTopColor: '#c4a36c' },
+  cardTitle: { color: '#163b40', fontSize: 30, lineHeight: 36, fontFamily: design.editorialFont, marginTop: 8 },
+  introNote: { color: '#647a74', fontSize: 8, letterSpacing: 1.3, marginTop: 10 },
+  introEyebrow: { color: '#3e776d', fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
+  introDescription: { color: '#526961', fontSize: 12, lineHeight: 19, marginTop: 10, maxWidth: 620 },
+  cardSubtitle: { color: '#3e776d', fontSize: 12, fontWeight: '600', lineHeight: 19 },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 },
-  playButton: { backgroundColor: '#dceba8', paddingHorizontal: 20, paddingVertical: 13, borderRadius: 99, minHeight: 46, justifyContent: 'center' },
-  playText: { color: '#173832', fontSize: 13, fontWeight: '700' },
+  playButton: { backgroundColor: '#16685e', paddingHorizontal: 20, paddingVertical: 13, borderRadius: 99, minHeight: 46, justifyContent: 'center' },
+  playText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
   details: { padding: 10 },
-  detailsText: { color: '#7caaa4', fontSize: 12, fontWeight: '600' },
-  error: { color: '#ffd5c7', fontSize: 12, marginTop: 10 },
+  detailsText: { color: '#285c55', fontSize: 12, fontWeight: '600' },
+  error: { color: '#9e342b', fontSize: 12, marginTop: 10 },
   countdownBadge: { backgroundColor: '#102f3b', borderRadius: 99, left: 20, top: 20, paddingHorizontal: 12, paddingVertical: 7, position: 'absolute' },
   countdownText: { color: '#ffffff', fontSize: 11, fontWeight: '600' },
   arrow: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 99, borderWidth: 1, height: 42, justifyContent: 'center', width: 42, zIndex: 2 },
@@ -559,11 +561,11 @@ const carouselStyles = StyleSheet.create({
   indicatorActive: { backgroundColor: design.colors.accent, width: 24 },
   choices: { gap: 9, paddingHorizontal: 4, paddingVertical: 10 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 10, width: 205, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface },
-  choiceActive: { backgroundColor: '#e6efeb', borderColor: design.colors.accent },
+  choiceActive: { backgroundColor: '#163f3f', borderColor: '#163f3f' },
   thumbnail: { width: 44, height: 38, borderRadius: 8, backgroundColor: '#e9eeeb' },
   choiceCopy: { flex: 1 },
   choiceTitle: { color: design.colors.muted, fontSize: 12, fontWeight: '600', lineHeight: 17 },
-  choiceTitleActive: { color: design.colors.ink },
+  choiceTitleActive: { color: '#ffffff' },
   choiceSubtitle: { color: design.colors.muted, fontSize: 10, marginTop: 4 },
 });
 
