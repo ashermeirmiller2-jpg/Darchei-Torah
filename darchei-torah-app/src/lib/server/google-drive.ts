@@ -179,12 +179,18 @@ export async function getRecordingFile(fileId: string) {
   const drive = await getDriveClient();
   const response = await drive.files.get({
     fileId,
-    fields: 'id, name, mimeType, size, videoMediaMetadata',
+    fields: 'id, name, mimeType, size, videoMediaMetadata, parents, trashed',
     supportsAllDrives: false,
   });
 
   const file = response.data;
-  if (!recordingContentType(file)) {
+  let allowed = !file.trashed && Boolean(file.parents?.includes(RECORDINGS_FOLDER_ID));
+  if (!file.trashed && !allowed) {
+    for (const parent of (file.parents || []).slice(0, 10)) {
+      try { await assertFolderUnderRoot(parent); allowed = true; break; } catch {}
+    }
+  }
+  if (!allowed || !recordingContentType(file)) {
     throw new Error('Requested file is not an audio recording');
   }
 
@@ -192,6 +198,7 @@ export async function getRecordingFile(fileId: string) {
 }
 
 export async function streamRecordingFile(fileId: string, range?: string) {
+  await getRecordingFile(fileId);
   const drive = await getDriveClient();
   return drive.files.get(
     { fileId, alt: 'media', supportsAllDrives: false },

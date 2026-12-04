@@ -1,3 +1,4 @@
+const { browserSecurity, adminOriginAllowed, loginBudget, storagePath, publicWriteGate } = require('./request-security');
 const { createHotlineDirectory } = require('./hotline-directory');
 const bornsteinChanukahRecordings = require('./bornstein-chanukah.json');
 const { kestenbaumProfile } = require('./kestenbaum');
@@ -310,18 +311,10 @@ function hasMaintenanceHeadroom() {
   return typeof process.availableMemory !== 'function' || process.availableMemory() >= maintenanceMemoryReserve;
 }
 
-app.use((req, res, next) => {
-  const origin = req.get('origin');
-  if (origin) {
-    res.set('Access-Control-Allow-Origin', origin);
-    res.set('Vary', 'Origin');
-    res.set('Access-Control-Allow-Credentials', 'true');
-    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range');
-    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  }
-  if (req.method === 'OPTIONS') return res.status(204).end();
-  next();
-});
+app.disable('x-powered-by');
+app.use(browserSecurity);
+const adminLoginBudget = loginBudget();
+const limitPublicWrites = publicWriteGate();
 
 function safeErrorCode(error) {
   const status =
@@ -397,11 +390,12 @@ async function ensureGithubBranch() {
 }
 
 async function readStoredFile(relativePath, { strict = false, fresh = false } = {}) {
+  storagePath(dataDirectory, relativePath);
   const cached = persistentCache.get(relativePath);
   if (!fresh && cached && Date.now() - cached.createdAt < persistentCacheTtlMs) return cached.value;
   if (!githubContentsEnabled) {
     try {
-      const value = await fsp.readFile(path.join(dataDirectory, relativePath));
+      const value = await fsp.readFile(storagePath(dataDirectory, relativePath));
       cacheStoredFile(relativePath, value);
       return value;
     } catch (error) {
@@ -427,9 +421,10 @@ async function readStoredFile(relativePath, { strict = false, fresh = false } = 
 }
 
 async function writeStoredFile(relativePath, bytes, message, options = {}) {
+  storagePath(dataDirectory, relativePath);
   const value = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
   if (!githubContentsEnabled) {
-    const filePath = path.join(dataDirectory, relativePath);
+    const filePath = storagePath(dataDirectory, relativePath);
     await fsp.mkdir(path.dirname(filePath), { recursive: true });
     if (Object.hasOwn(options, 'expectedBytes')) {
       const current = await fsp.readFile(filePath).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
@@ -462,8 +457,9 @@ async function writeStoredFile(relativePath, bytes, message, options = {}) {
 }
 
 async function deleteStoredFile(relativePath, message) {
+  storagePath(dataDirectory, relativePath);
   if (!githubContentsEnabled) {
-    try { await fsp.unlink(path.join(dataDirectory, relativePath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { await fsp.unlink(storagePath(dataDirectory, relativePath)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   } else {
     await ensureGithubBranch();
     const existing = await githubRequest(`/repos/${githubContentsRepository}/contents/${githubContentPath(relativePath)}?ref=${encodeURIComponent(githubContentsBranch)}`);
@@ -880,11 +876,12 @@ function isAdmin(req) {
   const cookie = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
   const token = cookie || (auth?.startsWith('Bearer ') ? auth.slice(7) : null);
   if (!token || !process.env.ADMIN_SESSION_SECRET) return false;
-  const [payload, signature] = token.split('.');
-  if (!payload || signature !== sign(payload)) return false;
-  try { return JSON.parse(Buffer.from(payload, 'base64url').toString()).expiresAt > Math.floor(Date.now() / 1000); } catch { return false; }
+  if (!adminConfigurationValid() || token.length > 2048) return false;
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra !== undefined || !constantTimeEqual(signature, sign(payload))) return false;
+  try { const session = JSON.parse(Buffer.from(payload, 'base64url').toString()); return session.username === process.env.ADMIN_USERNAME && Number.isSafeInteger(session.expiresAt) && session.expiresAt > Math.floor(Date.now() / 1000); } catch { return false; }
 }
-function requireAdmin(req, res, next) { if (!isAdmin(req)) return res.status(401).json({ error: 'Admin authentication required' }); next(); }
+function requireAdmin(req, res, next) { res.set('Cache-Control', 'no-store'); if (!adminOriginAllowed(req)) return res.status(403).json({ error: 'Untrusted admin origin' }); if (!isAdmin(req)) return res.status(401).json({ error: 'Admin authentication required' }); next(); }
 function validId(id) { return /^[A-Za-z0-9_-]{10,200}$/.test(id); }
 function extension(mime) { return mime === 'image/jpeg' ? 'jpg' : mime.slice(6); }
 function safeCarouselLink(value) {
@@ -1885,7 +1882,7 @@ app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio', '/api/h
   }
 });
 app.get('/health', (_req, res) => res.json({ ok: true, contentStorage: githubContentsEnabled ? 'github' : 'filesystem' }));
-app.post('/api/analytics/pageview', async (req, res) => {
+app.post('/api/analytics/pageview', limitPublicWrites, async (req, res) => {
   const visitorId = String(req.body?.visitorId || '').trim();
   const eventId = String(req.body?.eventId || '').trim();
   const pagePath = String(req.body?.pagePath || '/').trim();
@@ -2130,7 +2127,7 @@ app.get('/api/search', async (req, res) => {
     res.status(503).json({ error: 'The library could not be reached. Please try again.' });
   }
 });
-app.post('/api/recordings/:id/play', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const content = await readContent(); const current = content.recordings[req.params.id] || {}; content.recordings[req.params.id] = { ...current, playCount: Number(current.playCount || 0) + 1 }; await writeContent(content); res.json({ playCount: content.recordings[req.params.id].playCount }); } catch { res.status(500).json({ error: 'Unable to record play' }); } });
+app.post('/api/recordings/:id/play', limitPublicWrites, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' }); try { const content = await readContent(); const current = content.recordings[req.params.id] || {}; content.recordings[req.params.id] = { ...current, playCount: Number(current.playCount || 0) + 1 }; await writeContent(content); res.json({ playCount: content.recordings[req.params.id].playCount }); } catch { res.status(500).json({ error: 'Unable to record play' }); } });
 app.put('/api/admin/content', requireAdmin, async (req, res) => { if (!req.body || typeof req.body !== 'object') return res.status(400).json({ error: 'Content object is required' }); try { const current = await readContent(); const next = { ...current, ...req.body, settings: { ...current.settings, ...(req.body.settings || {}) } }; await writeContent(next); res.json({ content: next }); } catch { res.status(500).json({ error: 'Unable to save content' }); } });
 app.get('/api/admin/content', requireAdmin, async (_req, res) => { try { res.json({ content: await readContent() }); } catch { res.status(500).json({ error: 'Unable to load content' }); } });
 app.get('/api/admin/rabbis', requireAdmin, async (_req, res) => { try { const [content, contents] = await Promise.all([readContent(), listDriveContents(folderId)]); res.json({ rabbis: mergeRabbis(content, contents.folders).filter((rabbi) => rabbi.enabled !== false).map(publicRabbi) }); } catch { res.status(500).json({ error: 'Unable to load Rabbis' }); } });
@@ -2461,10 +2458,20 @@ app.patch('/api/admin/recordings/:id', requireAdmin, async (req, res) => { if (!
 async function getRecordingMetadata(drive, recordingId, options = {}) {
   const response = await drive.files.get({
     fileId: recordingId,
-    fields: 'id,name,mimeType,size,videoMediaMetadata',
+    fields: 'id,name,mimeType,size,videoMediaMetadata,parents,trashed',
     supportsAllDrives: false,
   }, options);
-  return response.data;
+  const file = response.data;
+  if (file.trashed || !isAudioFile(file)) throw new Error('Recording not available');
+  const known = discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs && discoveryCache.entries.some(entry => entry.file.id === recordingId);
+  if (!known && !file.parents?.includes(folderId)) {
+    let allowed = false;
+    for (const parent of (file.parents || []).slice(0, 10)) {
+      try { await assertFolderUnderRoot(parent); allowed = true; break; } catch {}
+    }
+    if (!allowed) throw new Error('Recording outside published library');
+  }
+  return file;
 }
 const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs:120000 });
 app.get('/api/recordings/:id', async (req, res) => {
@@ -2544,7 +2551,7 @@ app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await readStoredFile(`covers/${req.params.id}.${extension(cover.mimeType)}`); if (!bytes) return res.status(404).end(); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch (error) { console.error('cover load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
 app.post('/api/covers/:id', requireAdmin, upload.single('image'), async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); const file = req.file; if (!file || !allowedMimeTypes.has(file.mimetype)) return res.status(400).json({ error: 'A valid image is required' }); if (!isValidImage(file.buffer, file.mimetype)) return res.status(400).json({ error: 'The uploaded file is not a valid image' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove replaced Shivti recording cover'); const ext = extension(file.mimetype); await writeStoredFile(`covers/${req.params.id}.${ext}`, file.buffer, 'Update Shivti recording cover'); mapping[req.params.id] = { coverUrl: `/api/covers/${encodeURIComponent(req.params.id)}?format=image`, fileName: (file.originalname || `cover.${ext}`).slice(0, 160), mimeType: file.mimetype, updatedAt: new Date().toISOString() }; await writeMapping(mapping); res.json({ cover: mapping[req.params.id] }); } catch (error) { console.error('cover save failed', error.code || error.message); res.status(500).json({ error: 'Unable to save Shiur cover' }); } });
 app.delete('/api/covers/:id', requireAdmin, async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const previous = mapping[req.params.id]; if (previous) { delete mapping[req.params.id]; await writeMapping(mapping); await deleteStoredFile(`covers/${req.params.id}.${extension(previous.mimeType)}`, 'Remove Shivti recording cover'); } res.json({ cover: null, fallback: true }); } catch (error) { console.error('cover removal failed', error.code || error.message); res.status(500).json({ error: 'Unable to remove Shiur cover' }); } });
-app.post('/api/admin/login', (req, res) => { if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) return res.status(401).json({ error: 'Invalid admin credentials' }); const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
+app.post('/api/admin/login', (req, res) => { res.set('Cache-Control', 'no-store'); if (!adminOriginAllowed(req)) return res.status(403).json({ error: 'Untrusted admin origin' }); if (!adminLoginBudget.allowed()) return res.status(429).set('Retry-After', '900').json({ error: 'Too many login attempts. Try again later.' }); if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string') return res.status(400).json({ error: 'Username and password are required' }); if (!adminConfigurationValid()) return res.status(503).json({ error: 'Admin authentication is not configured' }); if (!constantTimeEqual(req.body.username, process.env.ADMIN_USERNAME) || !constantTimeEqual(req.body.password, process.env.ADMIN_PASSWORD)) { adminLoginBudget.failed(); return res.status(401).json({ error: 'Invalid admin credentials' }); } const token = makeSession(process.env.ADMIN_USERNAME); res.set('Set-Cookie', `${cookieName}=${token}; Path=/; Max-Age=${sessionDurationSeconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); res.json({ authenticated: true, sessionToken: token }); });
 const chavruta = require('./chavruta').mountChavruta(app, verifySignalWireSignature);
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
 async function refreshHotlinePreparedAudio() {

@@ -19,7 +19,9 @@ function encodeSession(session: Session) {
 }
 
 function decodeSession(token: string): Session | null {
-  const [payload, signature] = token.split('.');
+  if (token.length > 2048 || configuredValue('ADMIN_SESSION_SECRET').length < 32) return null;
+  const [payload, signature, extra] = token.split('.');
+  if (extra !== undefined) return null;
   if (!payload || !signature || !configuredValue('ADMIN_SESSION_SECRET')) return null;
   const expected = sign(payload);
   const receivedBytes = Buffer.from(signature);
@@ -27,7 +29,7 @@ function decodeSession(token: string): Session | null {
   if (receivedBytes.length !== expectedBytes.length || !timingSafeEqual(receivedBytes, expectedBytes)) return null;
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Session;
-    return session.expiresAt > Math.floor(Date.now() / 1000) ? session : null;
+    return session.username === configuredValue('ADMIN_USERNAME') && Number.isSafeInteger(session.expiresAt) && session.expiresAt > Math.floor(Date.now() / 1000) ? session : null;
   } catch {
     return null;
   }
@@ -45,8 +47,9 @@ function bearerValue(request: Request) {
 export function authenticateAdmin(username: string, password: string) {
   const expectedUsername = configuredValue('ADMIN_USERNAME');
   const expectedPassword = configuredValue('ADMIN_PASSWORD');
-  if (!expectedUsername || !expectedPassword || !configuredValue('ADMIN_SESSION_SECRET')) return null;
-  if (username !== expectedUsername || password !== expectedPassword) return null;
+  if (!expectedUsername || !expectedPassword || configuredValue('ADMIN_SESSION_SECRET').length < 32) return null;
+  const equal = (a: string, b: string) => { const left = Buffer.from(a), right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); };
+  if (!equal(username, expectedUsername) || !equal(password, expectedPassword)) return null;
   return encodeSession({ username: expectedUsername, expiresAt: Math.floor(Date.now() / 1000) + sessionDurationSeconds });
 }
 
@@ -72,7 +75,23 @@ export function serverAuthUnavailableResponse() {
 }
 
 export function requireAdmin(request: Request) {
+  if (!adminRequestOriginAllowed(request)) return Response.json({ error: 'Untrusted admin origin' }, { status: 403 });
   return isAdmin(request) ? null : unauthorizedResponse();
 }
 
 export { cookieName, sessionDurationSeconds };
+
+export function adminRequestOriginAllowed(request: Request) {
+  const origin = request.headers.get('origin');
+  if (!origin) return request.headers.get('sec-fetch-site') !== 'cross-site';
+  return new Set([new URL(request.url).origin, 'https://shivtitorah.com', 'https://www.shivtitorah.com',
+    ...(process.env.ADMIN_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean)]).has(origin);
+}
+
+let loginWindowEnds = 0;
+let failedLogins = 0;
+export function loginAttemptAllowed() {
+  if (Date.now() >= loginWindowEnds) { failedLogins = 0; loginWindowEnds = Date.now() + 15 * 60 * 1000; }
+  return failedLogins < 50;
+}
+export function recordFailedLogin() { failedLogins += 1; }

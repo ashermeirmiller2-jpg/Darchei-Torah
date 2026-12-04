@@ -16,6 +16,7 @@ const originalGoogleAuth = google.auth.GoogleAuth;
 const originalDrive = google.drive;
 const driveFile = {
   id: 'drive-recording-1',
+  parents: ['root-folder-123'],
   name: 'Drive Shiur 2026-11-03.mp3',
   mimeType: 'audio/mpeg',
   size: '1234',
@@ -80,6 +81,7 @@ async function request(pathname, options) {
           return { status: 206, headers: { 'content-range': `bytes ${start}-${end}/${wrappedFile.size}` },
             data: fsSync.createReadStream(wrappedPath, { start, end }) };
         }
+        if (request.fileId === 'outside-library-file') return { data: { ...driveFile, id: 'outside-library-file', parents: [] } };
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
         if (request.fileId === slowFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: Readable.from((async function* () {
@@ -174,6 +176,17 @@ async function request(pathname, options) {
   assert.match(alternateIntroResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await alternateIntroResponse.arrayBuffer()).byteLength > 0);
 
+  const outsideStream = await request('/api/recordings/outside-library-file');
+  assert.equal(outsideStream.response.status, 404);
+  const outsideDownload = await request('/api/recordings/outside-library-file/download');
+  assert.equal(outsideDownload.response.status, 404);
+  const evilAdmin = await request('/api/admin/content', { headers: { Origin: 'https://evil.example' } });
+  assert.equal(evilAdmin.response.status, 403);
+  assert.equal(evilAdmin.response.headers.get('access-control-allow-credentials'), null);
+  const trustedPublic = await request('/health', { headers: { Origin: 'https://shivtitorah.com', 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(trustedPublic.response.headers.get('access-control-allow-origin'), 'https://shivtitorah.com');
+  assert.equal(trustedPublic.response.headers.get('access-control-allow-credentials'), 'true');
+  assert.equal(trustedPublic.response.headers.get('x-content-type-options'), 'nosniff');
   process.env.ADMIN_USERNAME = 'test-admin';
   process.env.ADMIN_PASSWORD = 'test-password';
   process.env.ADMIN_SESSION_SECRET = 'category-cover-test-session-secret';
@@ -528,7 +541,7 @@ assert.equal((await health.json()).version, 41);
   let result = await request('/api/home');
   assert.equal(result.response.status, 200);
   assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
-  assert.ok(!result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'));
+  assert.ok(result.body.recordings.some((recording) => recording.id === 'torahanytime-1210'), 'Cached external recordings remain available during an upstream outage');
   result = await request('/api/recordings');
   assert.equal(result.response.status, 200);
   assert.ok(result.body.recordings.some((recording) => recording.id === 'drive-recording-1'));
