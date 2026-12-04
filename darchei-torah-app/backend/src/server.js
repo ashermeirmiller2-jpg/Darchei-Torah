@@ -1,3 +1,4 @@
+const bornsteinChanukahRecordings = require('./bornstein-chanukah.json');
 const { kestenbaumProfile } = require('./kestenbaum');
 const { rabbiArtworkUrl, applyRabbiArtwork } = require('./rabbi-artwork');
 const { createShiurNumbers } = require('./hotline-shiur-numbers');
@@ -812,7 +813,7 @@ async function getTorahAnytimeRecordings() {
     const speakerIds = [...new Set([String(torahAnytimeSpeakerId), '414', '657'])];
     torahAnytimePromise = Promise.allSettled(speakerIds.map((speakerId) => fetchTorahAnytimeRecordings({ speakerId })))
       .then((results) => {
-        const recordings = [];
+        const recordings = [...bornsteinChanukahRecordings];
         let failed = false;
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') recordings.push(...result.value);
@@ -1133,7 +1134,8 @@ function topicTree(base) {
 function importedMetadata(content, recordings, includeHidden = false) {
   return recordings.map(recording => {
     const saved = content.recordings?.[recording.id] || {};
-    const category = findCategoryForFolderPath(content.categories || [], recording.folderPath, saved.categoryId);
+    const category = findCategoryForFolderPath(content.categories || [], recording.folderPath, saved.categoryId)
+      || (recording.source === 'lakewood' ? topicTree(content.categories || []).all.find(item => item.enabled !== false && /^chanukah$/i.test(item.name)) : null);
     return { ...recording, ...saved, title: saved.title || recording.title,
       rabbiId: saved.rabbiId || recording.rabbiId,
       rabbiName: saved.rabbiName || recording.rabbiName,
@@ -1913,6 +1915,11 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
 app.get('/api/recordings', async (_req, res) => { try { const [content, contents, externalRecordings] = await Promise.all([readContent(), listDriveContents(folderId), getTorahAnytimeRecordings()]); res.json({ recordings: buildHome(content,contents.recordings,{},contents.folders,externalRecordings).recordings, folders: contents.folders.map((folder) => publicFolder(folder, folderId)) }); } catch (error) { logDriveError('list recordings', error); console.error('recordings failed', safeErrorCode(error)); res.status(500).json({ error: 'Unable to load recordings', code: safeErrorCode(error) }); } });
 app.get('/api/recordings/folder/:folderId', async (req, res) => { if (!validId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder ID' }); try {
   const requestedFolderId = req.params.folderId;
+  if (requestedFolderId === 'bornstein-chanukah') {
+    const content = await readContent();
+    const recordings = applyRabbiArtwork(importedMetadata(content, bornsteinChanukahRecordings), mergeRabbis(content));
+    return res.json({ folder: { id: requestedFolderId, name: 'Chanukah' }, folders: [], recordings });
+  }
   const importedProfile = [breitowitzProfile, kestenbaumProfile].find((profile) => requestedFolderId === profile.id
     || requestedFolderId.startsWith(profile.id === breitowitzProfile.id ? 'breitowitz-' : 'kestenbaum-'));
   if (importedProfile) {
