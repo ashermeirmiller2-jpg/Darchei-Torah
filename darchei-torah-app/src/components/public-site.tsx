@@ -10,7 +10,8 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
-import { apiUrl, recordingFolderLabel, toListenerRecording } from '@/lib/public-recordings';
+import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
 import { publicDesign as design } from '@/constants/public-design';
@@ -228,8 +229,10 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
             <Text style={styles.cardTitle}>{title}</Text>
           </Pressable>
         </Link>
-        <Text style={styles.cardCategory}>{recordingFolderLabel(recording)}</Text>
-        <Text numberOfLines={1} style={styles.cardMeta}>{compact ? (recording.durationSeconds ? formatDuration(recording.durationSeconds) : '') : `${recording.rabbiName || 'Shivti'}${recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}`}</Text>
+        <RecordingTopicLabel recording={recording} style={styles.cardCategory} onNavigate={onOpen} />
+        {compact && Platform.OS !== 'web'
+          ? <Text numberOfLines={1} style={styles.cardMeta}>{recording.durationSeconds ? formatDuration(recording.durationSeconds) : ''}</Text>
+          : <RecordingRabbiLabel recording={recording} style={styles.cardMeta} onNavigate={onOpen} suffix={recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />}
         {recording.hotlineId && <Text selectable style={styles.hotlineCode}>Hotline ID · {recording.hotlineId}#</Text>}
         <View style={styles.cardActions}>
           <Pressable
@@ -350,13 +353,15 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
   const [expanded, setExpanded] = useState(false);
   const first = recordings[0];
   const rabbiName = first.rabbiName || 'this Rabbi';
+  const portraitHref = Platform.OS === 'web' && first.rabbiName && first.rabbiPhotoUrl ? recordingBrowseHref('rabbis', first.rabbiId) : undefined;
+  const portrait = <Cover recording={{...first, coverUrl:first.rabbiPhotoUrl || first.coverUrl}} />;
   return <View style={styles.parshaStack}>
     <View style={styles.stackContent}>
       <View style={styles.stackHeading}>
-        <Text style={styles.stackRabbiName}>{rabbiName}</Text>
+        <RecordingRabbiLabel recording={first} style={styles.stackRabbiName} fallback="this Rabbi" />
         <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
       </View>
-      <Cover recording={{...first, coverUrl:first.rabbiPhotoUrl || first.coverUrl}} />
+      {portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${rabbiName}`}>{portrait}</Pressable></Link> : portrait}
       <RecordingCard recording={first} compact />
 
       <Pressable
