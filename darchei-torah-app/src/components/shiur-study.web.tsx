@@ -1,140 +1,143 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
-type Source = { label: string; url?: string; verified?: boolean };
-type Word = { text: string; startOffsetMs: number; endOffsetMs: number };
-type Cue = { startMs: number; endMs: number; text: string; words?: Word[]; source?: Source };
-type Edition = { title: string; sections: { heading?: string; body: string }[]; sources?: Source[]; pdf?: string };
-type Packet = { status: 'ready' | 'excerpt'; recordingId: string; cues: Cue[]; written?: Partial<Record<'en'|'he',Edition>> };
-type Props = { recordingId: string; position: () => number; playing: boolean; seek: (seconds: number) => void };
-type TimedWord = Word & { left: number; right: number };
-
-function locate<T>(items:T[],ms:number,start:(row:T)=>number,end:(row:T)=>number) {
-  let l=0,r=items.length;
-  while(l<r){const mid=(l+r)>>>1;if(start(items[mid])<=ms)l=mid+1;else r=mid;}
-  return l>0&&ms<end(items[l-1])?l-1:-1;
+type Source = {label: string; href?: string};
+type Section = {heading?: string; paragraphs: string[]};
+type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
+type Packet = {status: 'ready'|'excerpt'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
+type Props = {recordingId: string; title: string; rabbi?: string};
+type Mode = 'transcript'|'written';
+type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
+const isRecord=(v: unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
+const txt=(v: unknown, n=12000): v is string => typeof v==='string' && v.trim().length>0 && v.length<=n;
+const paragraphs=(p:unknown): p is string[] => Array.isArray(p)&&p.length>0&&p.length<=2000&&p.every(t=>txt(t));
+function sourceHref(s:Record<string,unknown>) {
+  if(s.verified!==true||typeof s.url!=='string')return undefined;
+  try {
+    const u=new URL(s.url);
+    if(u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&['hebrewbooks.org','www.hebrewbooks.org','beta.hebrewbooks.org'].includes(u.hostname))return u.href;
+  } catch {}
+  return undefined;
 }
-function wordData(cue:Cue):TimedWord[] {
-  if(!Array.isArray(cue.words))return [];
-  const words:TimedWord[]=[];let cursor=0,previous=0;
-  for(const w of cue.words){
-    if(typeof w?.text!=='string'||!w.text||!Number.isSafeInteger(w.startOffsetMs)||!Number.isSafeInteger(w.endOffsetMs)||
-      w.startOffsetMs<previous||w.endOffsetMs<=w.startOffsetMs||w.endOffsetMs>cue.endMs-cue.startMs)return [];
-    const left=cue.text.indexOf(w.text,cursor);
-    if(left<0||/[\p{L}\p{N}]/u.test(cue.text.slice(cursor,left)))return [];
-    const right=left+w.text.length;words.push({...w,left,right});cursor=right;previous=w.endOffsetMs;
+function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
+  if(!isRecord(v)||v.reviewed!==true||!txt(v.title,350)||!Array.isArray(v.sections)||v.sections.length<1||v.sections.length>150)return undefined;
+  const sections:Section[]=[];
+  for(const s of v.sections){
+    if(!isRecord(s)||!paragraphs(s.paragraphs))return undefined;
+    sections.push({heading:txt(s.heading,200)?s.heading:undefined,paragraphs:s.paragraphs});
   }
-  return /[\p{L}\p{N}]/u.test(cue.text.slice(cursor))?[]:words;
-}
-function hebrewBooks(source:Source){
-  if(source.verified!==true||!source.url)return null;
-  try{
-    const u=new URL(source.url);
-    return u.protocol==='https:'&&['hebrewbooks.org','www.hebrewbooks.org','beta.hebrewbooks.org'].includes(u.hostname)&&!u.port&&!u.username&&!u.password?u.href:null;
-  } catch{return null;}
-}
-const searchKey=(value:string)=>value.normalize('NFKD').replace(/[\u0591-\u05C7\u0300-\u036F]/g,'').trim().toLowerCase();
-function validate(value:unknown,recordingId:string):Packet|null {
-  if(typeof value!=='object'||!value)return null;
-  const p=value as Packet;
-  if((p.status!=='ready'&&p.status!=='excerpt')||p.recordingId!==recordingId||!Array.isArray(p.cues)||!p.cues.length||p.cues.length>20000)return null;
-  if(p.status==='excerpt'&&(p.written||p.cues.length>20))return null;
-  let end=0;
-  for(const c of p.cues){
-    if(typeof c?.text!=='string'||!c.text.trim()||!Number.isSafeInteger(c.startMs)||!Number.isSafeInteger(c.endMs)||c.startMs<end||c.endMs<=c.startMs)return null;
-    end=c.endMs;
+  const sources:Source[]=[];
+  if(Array.isArray(v.sources))for(const s of v.sources.slice(0,200)){
+    if(isRecord(s)&&txt(s.label,350))sources.push({label:s.label,href:sourceHref(s)});
   }
-  return p;
+  const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-'+lang+'.pdf';
+  return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
-function MarkedSource({source}:{source:Source}){
-  const href=hebrewBooks(source);
-  return href?<a href={href} target="_blank" rel="noreferrer noopener">{source.label} · HebrewBooks ↗</a>:<span>{source.label}</span>;
+function parsePacket(v:unknown,id:string):Packet|null {
+  if(!isRecord(v)||v.version!==2||v.recordingId!==id||(v.status!=='ready'&&v.status!=='excerpt')||!paragraphs(v.paragraphs))return null;
+  if(v.status==='ready'&&v.reviewed!==true)return null;
+  const written:Packet['written']={};
+  if(v.status==='ready'&&isRecord(v.written))for(const lang of ['en','he'] as const){
+    const e=parseEdition(v.written[lang],id,lang);
+    if(e)written[lang]=e;
+  }
+  return {status:v.status,paragraphs:v.paragraphs,written};
 }
-export function ShiurStudy({recordingId,position,playing,seek}:Props){
-  const [packet,setPacket]=useState<Packet|null>(null),[loading,setLoading]=useState(false);
-  const [tab,setTab]=useState<'follow'|'written'|'closed'>('closed');
-  const [edition,setEdition]=useState<'en'|'he'>('en'),[query,setQuery]=useState(''),[follow,setFollow]=useState(true);
-  const [current,setCurrent]=useState({row:-1,word:-1});
-  const list=useRef<HTMLOListElement>(null),getPosition=useRef(position);
-  getPosition.current=position;
+const styles=`
+  .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin-block:12px 20px}
+  .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
+  .sh-drawer *{box-sizing:border-box}
+  .sh-head{padding:calc(15px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid #dce4eb;background:#f8fbfb}
+  .sh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .sh-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:#086368}
+  .sh-title{font-family:Georgia,serif;font-size:24px;margin:4px 0 0;line-height:1.2;overflow-wrap:anywhere}
+  .sh-byline{margin:5px 0 0;color:#526479;font-size:13px}
+  .sh-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .sh-control,.sh-close{min-height:44px;border:1px solid #dce4eb;border-radius:9px;background:#fff;color:#086368;font:700 14px system-ui;padding:.4rem .85rem;cursor:pointer}
+  .sh-close{min-width:44px;padding:.35rem;font-size:22px;line-height:1;flex:none}
+  .sh-control[aria-pressed=true]{background:#086368;border-color:#086368;color:white}
+  .sh-drawer :focus-visible,.sh-launch:focus-visible{outline:3px solid #097a83;outline-offset:2px}
+  .sh-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px calc(24px + env(safe-area-inset-bottom));font-size:16px;line-height:1.75}
+  .sh-body p{margin:0 0 1em;overflow-wrap:anywhere}
+  .sh-note{background:#edf5f4;border-radius:10px;padding:.7rem .85rem;font-size:14px;line-height:1.5}
+  .sh-edition h2,.sh-edition h3{line-height:1.35;margin:.7em 0 .55em}
+  .sh-edition a{color:#086368;text-underline-offset:3px}
+  .sh-download{display:inline-flex;align-items:center;min-height:44px}
+  @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}}
+`;
+export function ShiurStudy({recordingId,title,rabbi}:Props){
+  const [open,setOpen]=useState(false),[mode,setMode]=useState<Mode>('transcript');
+  const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
+  const [progress,setProgress]=useState<Progress>('idle'),[retry,setRetry]=useState(0);
+  const launcher=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null),body=useRef<HTMLDivElement>(null);
+  useEffect(()=>{setOpen(false);setMode('transcript');setLang('en');setPacket(null);setProgress('idle');},[recordingId]);
   useEffect(()=>{
-    setPacket(null);setTab('closed');setQuery('');setEdition('en');
-  },[recordingId]);
-  useEffect(()=>{
-    if(tab==='closed'||!/^[-\w:]{1,180}$/.test(recordingId))return;
-    const abort=new AbortController();setLoading(true);
+    if(!open)return;
+    if(!/^[-A-Za-z0-9_:]{1,180}$/.test(recordingId)){setProgress('missing');return;}
+    const abort=new AbortController();
+    setProgress('loading');setPacket(null);
     fetch('/shivti-transcripts/'+encodeURIComponent(recordingId)+'.json',{signal:abort.signal})
-      .then(r=>r.ok&&r.headers.get('content-type')?.includes('application/json')?r.json():null)
-      .then(data=>{if(!abort.signal.aborted)setPacket(validate(data,recordingId))})
-      .catch(()=>{if(!abort.signal.aborted)setPacket(null)})
-      .finally(()=>{if(!abort.signal.aborted)setLoading(false)});
+      .then(async r=>{
+        if(r.status===404||(r.ok&&!r.headers.get('content-type')?.includes('application/json')))return null;
+        if(!r.ok)throw Error('Transcript fetch failed');
+        return parsePacket(await r.json(),recordingId);
+      })
+      .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');setLang(v?.written.en?'en':v?.written.he?'he':'en');}})
+      .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
     return ()=>abort.abort();
-  // Switching between tabs does not reload the same saved packet.
-  },[recordingId,tab==='closed']);
-  const cues=useMemo(()=>packet?.cues.map(c=>({...c,timed:wordData(c)}))??[],[packet]);
+  },[open,recordingId,retry]);
   useEffect(()=>{
-    if(tab!=='follow'||!cues.length)return;
-    let raf=0,prevRow=-2,prevWord=-2;
-    const tick=()=>{
-      const time=getPosition.current()*1000;
-      const row=Number.isFinite(time)?locate(cues,time,c=>c.startMs,c=>c.endMs):-1;
-      const word=row<0?-1:locate(cues[row].timed,time-cues[row].startMs,w=>w.startOffsetMs,w=>w.endOffsetMs);
-      if(row!==prevRow||word!==prevWord){prevRow=row;prevWord=word;setCurrent({row,word});}
-      if(playing)raf=requestAnimationFrame(tick);
-    };
-    tick();return ()=>cancelAnimationFrame(raf);
-  },[cues,tab,playing]);
-  useEffect(()=>{
-    if(!follow||query||tab!=='follow')return;
-    const pane=list.current, row=pane?.querySelector<HTMLElement>('[data-current=true]');
-    if(!pane||!row)return;
-    const p=pane.getBoundingClientRect(),r=row.getBoundingClientRect();
-    if(r.y<p.y||r.bottom>p.bottom){pane.scrollTop+=r.top-p.top-(pane.clientHeight-r.height)/2;}
-  },[current.row,follow,query,tab]);
-  const written=packet?.written?.[edition];
-  const q=searchKey(query);
-  const button={padding:'10px 14px',minHeight:44,borderRadius:10,border:'1px solid #dce4eb',color:'#086368',background:'white',cursor:'pointer',fontFamily:'inherit'} as const;
-  const chosen = { ...button, background:'#086368',color:'#fff',borderColor:'#086368',fontWeight:700 } as const;
-  return <section aria-label="Shivti study tools" style={{marginBlock:20,padding:16,border:'1px solid #dce4eb',borderRadius:16,color:'#172c44',background:'#fff',width:'100%',boxSizing:'border-box'}}>
-    <div style={{color:'#086368',fontSize:11,letterSpacing:1.4,fontWeight:800,marginBottom:9}}>SHIVTI STUDY</div>
-    <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-      <button style={tab==='follow'?chosen:button} aria-expanded={tab==='follow'} onClick={()=>setTab(tab==='follow'?'closed':'follow')}>Follow Along</button>
-      {!!packet?.written&&<button style={tab==='written'?chosen:button} aria-expanded={tab==='written'} onClick={()=>setTab(tab==='written'?'closed':'written')}>Written Shiur</button>}
-    </div>
-    {tab!=='closed'&&!packet&&<p role="status">{loading?'Loading transcript…':'This shiur’s transcript isn’t ready yet.'}</p>}
-    {tab==='follow'&&!!packet&&<>
-      {packet.status==='excerpt'&&<aside aria-label="Transcript preview" style={{background:'#edf5f4',padding:'10px 12px',borderRadius:8,marginTop:12,fontSize:14,lineHeight:1.5}}>
-        <strong>Transcript preview · 0:10–0:35</strong><br/>A short AI-assisted excerpt, not the complete shiur. Unclear words are marked. Select a line to listen from there.
-      </aside>}
-      <label style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8,marginBlock:12,fontSize:14}}>Find in transcript <input type="search" value={query} onChange={e=>setQuery(e.target.value)} dir="auto" style={{padding:8,minWidth:0,maxWidth:'100%',border:'1px solid #dce4eb',borderRadius:8}}/></label>
-      <label style={{fontSize:14}}><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Follow playback</label>
-      {!!q&&!cues.some(c=>searchKey(c.text+' '+(c.source?.label??'')).includes(q))&&<p role="status">No matching lines.</p>}
-      <ol ref={list} style={{listStyle:'none',marginBlock:10,padding:0,maxHeight:'45vh',overflowY:'auto'}}>
-        {cues.map((cue,idx)=>{
-          if(q&&!searchKey(cue.text+' '+(cue.source?.label??'')).includes(q))return null;
-          const active=current.row===idx;
-          let cursor=0;
-          return <li key={cue.startMs} data-current={active} style={{display:'flex',gap:6,alignItems:'center',padding:6,borderRadius:7,background:active?'#d9f0e7':'transparent'}}>
-            <button aria-current={active||undefined} style={{...button,textAlign:'start',border:0,background:'transparent',flex:1,minWidth:0,overflowWrap:'anywhere',lineHeight:1.65,fontSize:15,fontWeight:active&&cue.timed.length===0?700:400}} onClick={()=>seek(cue.startMs/1000)}>
-              <span dir="ltr" style={{marginInlineEnd:8,color:'#086368',fontVariantNumeric:'tabular-nums'}}>{Math.floor(cue.startMs/60000)}:{String(Math.floor(cue.startMs/1000)%60).padStart(2,'0')}</span>
-              <span dir="auto" style={{unicodeBidi:'isolate'}}>{cue.timed.map((word,index)=>{
-                const start=cursor;cursor=word.right;
-                return <span key={word.left}>{cue.text.slice(start,word.left)}<span
-                  style={active&&index===current.word?{fontWeight:850,background:'#aadbc7'}:undefined}>{cue.text.slice(word.left,word.right)}</span></span>;
-              })}{cue.text.slice(cursor)}</span>
-            </button>
-            {cue.source&&<div style={{fontSize:13}}><MarkedSource source={cue.source}/></div>}
-          </li>;
-        })}
-      </ol>
-    </>}
-    {tab==='written'&&!!packet?.written&&<>
-      {(['en','he'] as const).filter(l=>packet.written?.[l]).map(l=><button key={l} style={button} aria-pressed={edition===l} onClick={()=>setEdition(l)}>{l==='en'?'English':'עברית'}</button>)}
-      {written&&<article dir={edition==='he'?'rtl':'ltr'} lang={edition}>
-        <h2>{written.title}</h2><p>{edition==='he'?'מעובד מתוך השיעור המוקלט':'Adapted from the recorded shiur'}</p>
-        {written.sections.map((s,i)=><section key={i}>{s.heading&&<h3>{s.heading}</h3>}<p>{s.body}</p></section>)}
-        {written.sources?.map((source,i)=><p key={i}><MarkedSource source={source}/></p>)}
-        {typeof written.pdf==='string'&&/^\/shivti-transcripts\/[\w-]+\.pdf$/.test(written.pdf)&&<a download href={written.pdf}>{edition==='he'?'הורדת PDF בעברית':'Download English PDF'}</a>}
-      </article>}
-    </>}
-  </section>;
+    if(!open)return;
+    closeButton.current?.focus();
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();setOpen(false);launcher.current?.focus();}};
+    window.addEventListener('keydown',escape);
+    return ()=>window.removeEventListener('keydown',escape);
+  },[open]);
+  useEffect(()=>{body.current?.scrollTo(0,0)},[mode,lang]);
+  const close=()=>{setOpen(false);launcher.current?.focus();};
+  const display=packet?.written[lang];
+  return <>
+    <style>{styles}</style>
+    <button type="button" className="sh-launch" ref={launcher} aria-expanded={open} aria-controls={open?'shivti-study-drawer':undefined} onClick={()=>open?close():setOpen(true)}>
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
+    </button>
+    {open&&typeof document!=='undefined'&&createPortal(
+      <aside id="shivti-study-drawer" className="sh-drawer" aria-label="Shivti study sidebar">
+        <header className="sh-head">
+          <div className="sh-top"><div>
+            <div className="sh-kicker">SHIVTI STUDY</div>
+            <h2 className="sh-title" dir="auto">{title}</h2>
+            {rabbi&&<p className="sh-byline" dir="auto">{rabbi}</p>}
+          </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={close}>×</button></div>
+          <nav className="sh-controls" aria-label="Reading mode">
+            <button type="button" className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}>Transcript</button>
+            <button type="button" className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}>Written Shiur</button>
+          </nav>
+        </header>
+        <div className="sh-body" ref={body}>
+          {(progress==='idle'||progress==='loading')&&<p role="status">Loading study text…</p>}
+          {progress==='error'&&<div role="status"><p>Study text couldn’t load.</p><button type="button" className="sh-control" onClick={()=>setRetry(n=>n+1)}>Try again</button></div>}
+          {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
+          {mode==='transcript'&&packet&&<>
+            {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
+            <article aria-label="Spoken transcript">{packet.paragraphs.map((p,i)=><p key={i} dir="auto">{p}</p>)}</article>
+          </>}
+          {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
+            {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
+            {!!display&&<>
+              <div className="sh-controls" aria-label="Written Shiur language">
+                {(['en','he'] as const).filter(l=>packet?.written[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
+              </div>
+              <article className="sh-edition" dir={lang==='he'?'rtl':'ltr'} lang={lang}>
+                <h2>{display.title}</h2>
+                <p className="sh-note">{lang==='he'?'מעובד מתוך השיעור המוקלט':'Adapted from the recorded shiur'}</p>
+                {display.sections.map((s,i)=><section key={i}>{s.heading&&<h3>{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j} dir="auto">{p}</p>)}</section>)}
+                {!!display.sources.length&&<section><h3>{lang==='he'?'מראי מקומות':'Mareh mekomos'}</h3><ul>{display.sources.map((s,i)=><li key={i}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} · HebrewBooks ↗</a>:s.label}</li>)}</ul></section>}
+                {display.pdf&&<a className="sh-download" download href={display.pdf}>{lang==='he'?'הורדת PDF בעברית':'Download English PDF'}</a>}
+              </article>
+            </>}
+          </>}
+        </div>
+      </aside>,document.body)}
+  </>;
 }

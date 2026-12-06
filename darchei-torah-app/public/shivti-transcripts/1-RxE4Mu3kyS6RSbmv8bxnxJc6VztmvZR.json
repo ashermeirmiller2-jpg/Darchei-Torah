@@ -1,41 +1,10 @@
 {
+  "version": 2,
   "status": "excerpt",
   "recordingId": "1-RxE4Mu3kyS6RSbmv8bxnxJc6VztmvZR",
-  "cues": [
-    {
-      "startMs": 10000,
-      "endMs": 13060,
-      "text": "… ממש has the גאַנצע סוגיא all printed out."
-    },
-    {
-      "startMs": 13060,
-      "endMs": 18700,
-      "text": "So next year, if you want to sit down the first night of חנוכה, learn חנוכה [unclear],"
-    },
-    {
-      "startMs": 18700,
-      "endMs": 20950,
-      "text": "you ממש have a whole סוגיא here."
-    },
-    {
-      "startMs": 21000,
-      "endMs": 28150,
-      "text": "So [unclear] this שיעור, סתם ממש, it’s ממש אַ גאַנצע סוגיא, it’s ממש a [unclear] of the whole סוגיא."
-    },
-    {
-      "startMs": 28250,
-      "endMs": 29570,
-      "text": "זאָגט די הייליגע גמרא:"
-    },
-    {
-      "startMs": 29600,
-      "endMs": 32100,
-      "text": "תנו רבנן, גמרא אין שבת שטייט,"
-    },
-    {
-      "startMs": 32200,
-      "endMs": 35000,
-      "text": "מצות חנוכה נר איש וביתו, והמה…"
-    }
+  "paragraphs": [
+    "… ממש has the גאַנצע סוגיא all printed out. So next year, if you want to sit down the first night of חנוכה, learn חנוכה [unclear], you ממש have a whole סוגיא here.",
+    "So [unclear] this שיעור, סתם ממש, it’s ממש אַ גאַנצע סוגיא, it’s ממש a [unclear] of the whole סוגיא.",
+    "זאָגט די הייליגע גמרא: תנו רבנן, גמרא אין שבת שטייט, מצות חנוכה נר איש וביתו, והמה…"
   ]
 }

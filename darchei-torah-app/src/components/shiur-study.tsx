@@ -1,6 +1,1 @@
-export function ShiurStudy(_props: {
-  recordingId: string;
-  position: () => number;
-  playing: boolean;
-  seek: (seconds: number) => void;
-}) { return null; }
+export function ShiurStudy(_props: {recordingId: string; title: string; rabbi?: string}) { return null; }
