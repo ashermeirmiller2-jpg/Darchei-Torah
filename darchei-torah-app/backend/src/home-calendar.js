@@ -179,11 +179,32 @@ function isRecordingNearCalendarDate(recording, now = new Date(), timeZone = def
   return hebrewDateWithinWindow(recording, currentHebrewDate, days, timeZone);
 }
 
+function parshaSunset(hebrewDate, timeZone) {
+  const location = new hebcal.GeoLocation('Great Neck', 40.8007, -73.7285, 0, timeZone);
+  return new hebcal.Zmanim(location, hebrewDate, false).sunset();
+}
+
+function getNextParshaChange(now = new Date(), timeZone = defaultTimeZone) {
+  if (!hebcal) throw new Error('Hebrew calendar is not initialized');
+  const parts = localDateParts(now, timeZone);
+  const date = new hebcal.HDate(new Date(Date.UTC(parts.year, parts.month - 1, parts.day, 12)));
+  let shabbat = date.onOrAfter(6);
+  let sunset = parshaSunset(shabbat, timeZone);
+  if (now >= sunset) {
+    shabbat = shabbat.next().onOrAfter(6);
+    sunset = parshaSunset(shabbat, timeZone);
+  }
+  return sunset.toISOString();
+}
+
 function getThisWeekParsha(now = new Date(), timeZone = defaultTimeZone, israel = false) {
   if (!hebcal) throw new Error('Hebrew calendar is not initialized');
   const parts = localDateParts(now, timeZone);
   const currentDate = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, 12));
-  const hebrewDate = new hebcal.HDate(currentDate);
+  let hebrewDate = new hebcal.HDate(currentDate);
+  if (currentDate.getUTCDay() === 6 && now >= parshaSunset(hebrewDate, timeZone)) {
+    hebrewDate = hebrewDate.next();
+  }
   const shabbat = hebrewDate.onOrAfter(6);
   const reading = hebcal.getSedra(shabbat.getFullYear(), israel).lookup(shabbat);
   if (!reading || reading.chag || !Array.isArray(reading.parsha) || reading.parsha.some((name) => !hebcal.parshiot.includes(name))) return null;
@@ -358,6 +379,7 @@ module.exports = {
   getHolidayShelves,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
+  getNextParshaChange,
   hasParshaTitleMatch,
   initializeHomeCalendar,
   isRecordingNearCalendarDate,

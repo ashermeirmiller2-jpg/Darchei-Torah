@@ -57,7 +57,7 @@ type DriveFolder = { id: string; name: string; parentId: string };
 type Rabbi = { id: string; name: string; description?: string; photoUrl?: string | null; featured?: boolean };
 type Category = { id: string; name: string; imageUrl?: string | null; description?: string; parentId?: string | null; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string };
 type CarouselItem = { id: string; kind: string; title: string; altText?: string; subtitle?: string; coverUrl?: string | null; recordingId?: string | null; countdownAt?: string | null; link?: string | null };
-type HomePayload = { holidayShelves?: { name: string; recordings: Recording[] }[]; recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
+type HomePayload = { nextParshaChangeAt?: string; holidayShelves?: { name: string; recordings: Recording[] }[]; recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
 function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
@@ -683,6 +683,25 @@ export function PublicHome() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [folderId, retryToken]));
+  useEffect(() => {
+    if (folderId || !payload?.nextParshaChangeAt) return;
+    const changeAt = Date.parse(payload.nextParshaChangeAt);
+    if (!Number.isFinite(changeAt)) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      void fetchPublicJson<HomePayload>(`/api/home?summary=1&parshaAfter=${changeAt}`)
+        .then(value => {
+          if (!active) return;
+          if (Date.parse(value.nextParshaChangeAt || '') <= Date.now()) {
+            timer = setTimeout(refresh, 60000);
+          } else setPayload(value);
+        })
+        .catch(() => { if (active) timer = setTimeout(refresh, 60000); });
+    };
+    timer = setTimeout(refresh, Math.max(0, changeAt - Date.now() + 1000));
+    return () => { active = false; clearTimeout(timer); };
+  }, [folderId, payload?.nextParshaChangeAt]);
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recent, recordings]);

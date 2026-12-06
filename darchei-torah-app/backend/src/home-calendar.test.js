@@ -5,6 +5,7 @@ const {
   getHolidayShelves,
   getRecordingsForThisWeekParsha,
   getThisWeekParsha,
+  getNextParshaChange,
   getWeeklyParshaSourceCategoryId,
   hasParshaTitleMatch,
   initializeHomeCalendar,
@@ -16,6 +17,17 @@ async function run() {
   await initializeHomeCalendar();
   const timeZone = 'America/New_York';
   const now = new Date('2026-10-15T16:00:00.000Z');
+  for (const saturday of ['2026-12-05', '2026-06-20', '2026-03-07', '2026-10-31']) {
+    const noon = new Date(saturday + 'T16:00:00Z');
+    const change = new Date(getNextParshaChange(noon, timeZone));
+    const before = new Date(change.getTime() - 1);
+    const sunday = new Date(noon.getTime() + 86400000);
+    assert.deepEqual(getThisWeekParsha(before, timeZone), getThisWeekParsha(noon, timeZone));
+    assert.deepEqual(getThisWeekParsha(change, timeZone), getThisWeekParsha(sunday, timeZone));
+    assert.notDeepEqual(getThisWeekParsha(before, timeZone), getThisWeekParsha(change, timeZone));
+    assert.ok(new Date(getNextParshaChange(change, timeZone)) > change);
+  }
+
 
   for (const offset of [-3, 0]) {
     const date = new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
