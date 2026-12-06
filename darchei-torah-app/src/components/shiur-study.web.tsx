@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -5,7 +6,7 @@ type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
 type Packet = {status: 'ready'|'excerpt'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
-type Props = {recordingId: string; title: string; rabbi?: string};
+type Props = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
 type Mode = 'transcript'|'written';
 type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
 const isRecord=(v: unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
@@ -51,7 +52,7 @@ const styles=`
   .sh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .sh-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:#086368}
   .sh-title{font-family:Georgia,serif;font-size:24px;margin:4px 0 0;line-height:1.2;overflow-wrap:anywhere}
-  .sh-byline{margin:5px 0 0;color:#526479;font-size:13px}
+  .sh-byline{margin:5px 0 0;color:#526479;font-size:13px}.sh-byline a{color:#086368;text-underline-offset:3px}
   .sh-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
   .sh-control,.sh-close{min-height:44px;border:1px solid #dce4eb;border-radius:9px;background:#fff;color:#086368;font:700 14px system-ui;padding:.4rem .85rem;cursor:pointer}
   .sh-close{min-width:44px;padding:.35rem;font-size:22px;line-height:1;flex:none}
@@ -60,12 +61,35 @@ const styles=`
   .sh-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px calc(24px + env(safe-area-inset-bottom));font-size:16px;line-height:1.75}
   .sh-body p{margin:0 0 1em;overflow-wrap:anywhere}
   .sh-note{background:#edf5f4;border-radius:10px;padding:.7rem .85rem;font-size:14px;line-height:1.5}
-  .sh-edition h2,.sh-edition h3{line-height:1.35;margin:.7em 0 .55em}
-  .sh-edition a{color:#086368;text-underline-offset:3px}
-  .sh-download{display:inline-flex;align-items:center;min-height:44px}
-  @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}}
+
+  .sh-drawer[data-reading-mode=written]{width:min(690px,100vw)}
+  .sh-body[data-written-ready=true]{background:#f5f8f8;padding:0 0 calc(22px + env(safe-area-inset-bottom));scroll-padding-top:68px}
+  .sh-edition-tools{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding:9px clamp(14px,4vw,27px);background:#f8fbfb;border-bottom:1px solid #dce4eb}
+  .sh-edition-languages{display:flex;align-items:center;gap:4px;padding:2px;background:#edf3f3;border-radius:11px}
+  .sh-edition-languages .sh-control{border-color:transparent;padding-inline:.7rem}
+  .sh-edition-languages .sh-control:not([aria-pressed=true]){background:transparent}
+  .sh-download{display:inline-flex;align-items:center;gap:6px;min-height:44px;border:1px solid #bad0d0;border-radius:9px;padding:.3rem .65rem;background:#fff;color:#086368;font:700 .87rem system-ui;text-decoration:none}
+  .sh-download:hover{background:#edf5f4;text-decoration:underline;text-underline-offset:3px}
+  .sh-edition{max-width:64ch;margin:18px auto 0;width:calc(100% - 32px);background:#fff;border:1px solid #dce4eb;border-radius:14px;box-shadow:0 3px 14px #172c4409;padding:clamp(18px,4vw,32px);font-family:Georgia,"Noto Serif Hebrew",serif;color:#172c44;text-align:start}
+  .sh-edition[lang=he]{font-family:"Noto Serif Hebrew","David","Times New Roman",serif;font-size:1.16rem;line-height:1.8}
+  .sh-edition-header{border-block-end:1px solid #dce4eb;padding-block-end:14px;margin-block-end:20px}
+  .sh-edition-kicker{font:800 .76rem system-ui;color:#086368;letter-spacing:.08em}
+  .sh-edition[lang=he] .sh-edition-kicker{letter-spacing:normal}
+  .sh-edition-header h2{font-size:clamp(1.58rem,4vw,2.15rem);line-height:1.22;margin:6px 0 8px;overflow-wrap:anywhere}
+  .sh-edition-header .sh-edition-credit{font:400 .85rem/1.5 system-ui;color:#526479;margin:0}
+  .sh-edition-chapter + .sh-edition-chapter{border-block-start:1px solid #e4ebef;padding-block-start:16px;margin-block-start:20px}
+  .sh-edition-chapter h3,.sh-edition-sources h3{font-size:1.18em;line-height:1.35;margin:0 0 .55em}
+  .sh-edition-chapter p:last-child{margin-block-end:0}
+  .sh-edition-sources{background:#edf5f4;border-radius:10px;padding:.8rem 1rem;margin-block-start:24px}
+  .sh-edition-source-list{list-style:none;padding:0;margin:0;font:400 .92rem/1.55 system-ui}
+  .sh-edition-source-list li+li{border-block-start:1px solid #d4e2e2}
+  .sh-edition-source-list li>span,.sh-edition-source-list a{display:block;padding:.65rem 0;overflow-wrap:anywhere}
+  .sh-edition-source-list a{color:#086368;text-underline-offset:3px}
+  .sh-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  .sh-source-site{white-space:nowrap}
+  @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}.sh-body[data-written-ready=true]{padding-inline:0}.sh-edition{width:calc(100% - 22px);margin-block-start:12px}}
 `;
-export function ShiurStudy({recordingId,title,rabbi}:Props){
+export function ShiurStudy({recordingId,title,rabbi,rabbiHref}:Props){
   const [open,setOpen]=useState(false),[mode,setMode]=useState<Mode>('transcript');
   const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
   const [progress,setProgress]=useState<Progress>('idle'),[retry,setRetry]=useState(0);
@@ -102,19 +126,19 @@ export function ShiurStudy({recordingId,title,rabbi}:Props){
       <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
     </button>
     {open&&typeof document!=='undefined'&&createPortal(
-      <aside id="shivti-study-drawer" className="sh-drawer" aria-label="Shivti study sidebar">
+      <aside id="shivti-study-drawer" className="sh-drawer" data-reading-mode={mode} aria-label="Shivti study sidebar">
         <header className="sh-head">
           <div className="sh-top"><div>
             <div className="sh-kicker">SHIVTI STUDY</div>
             <h2 className="sh-title" dir="auto">{title}</h2>
-            {rabbi&&<p className="sh-byline" dir="auto">{rabbi}</p>}
+            {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link href={rabbiHref as never}>{rabbi}</Link>:rabbi}</p>}
           </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={close}>×</button></div>
           <nav className="sh-controls" aria-label="Reading mode">
             <button type="button" className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}>Transcript</button>
             <button type="button" className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}>Written Shiur</button>
           </nav>
         </header>
-        <div className="sh-body" ref={body}>
+        <div className="sh-body" data-written-ready={mode==='written'&&!!display} ref={body}>
           {(progress==='idle'||progress==='loading')&&<p role="status">Loading study text…</p>}
           {progress==='error'&&<div role="status"><p>Study text couldn’t load.</p><button type="button" className="sh-control" onClick={()=>setRetry(n=>n+1)}>Try again</button></div>}
           {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
@@ -125,15 +149,26 @@ export function ShiurStudy({recordingId,title,rabbi}:Props){
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
             {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
             {!!display&&<>
-              <div className="sh-controls" aria-label="Written Shiur language">
-                {(['en','he'] as const).filter(l=>packet?.written[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
+              <div className="sh-edition-tools">
+                <div className="sh-edition-languages" role="group" aria-label="Written Shiur language">
+                  {(['en','he'] as const).filter(l=>packet?.written[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
+                </div>
+                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?'הורדת PDF בעברית':'Download English PDF'} lang={lang} dir={lang==='he'?'rtl':'ltr'} download href={display.pdf}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                  {lang==='he'?'הורדת PDF':'Download PDF'}
+                </a>}
               </div>
-              <article className="sh-edition" dir={lang==='he'?'rtl':'ltr'} lang={lang}>
-                <h2>{display.title}</h2>
-                <p className="sh-note">{lang==='he'?'מעובד מתוך השיעור המוקלט':'Adapted from the recorded shiur'}</p>
-                {display.sections.map((s,i)=><section key={i}>{s.heading&&<h3>{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j} dir="auto">{p}</p>)}</section>)}
-                {!!display.sources.length&&<section><h3>{lang==='he'?'מראי מקומות':'Mareh mekomos'}</h3><ul>{display.sources.map((s,i)=><li key={i}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} · HebrewBooks ↗</a>:s.label}</li>)}</ul></section>}
-                {display.pdf&&<a className="sh-download" download href={display.pdf}>{lang==='he'?'הורדת PDF בעברית':'Download English PDF'}</a>}
+              <article className="sh-edition" aria-labelledby="shivti-written-title" dir={lang==='he'?'rtl':'ltr'} lang={lang}>
+                <header className="sh-edition-header">
+                  <div className="sh-edition-kicker">{lang==='he'?'שיעור כתוב':'WRITTEN SHIUR'}</div>
+                  <h2 id="shivti-written-title" dir="auto">{display.title}</h2>
+                  <p className="sh-edition-credit">{lang==='he'?'עיבוד מתוך השיעור המוקלט, לא תמלול מילה במילה':'Adapted from the recorded shiur, not a word-for-word transcript.'}</p>
+                </header>
+                {display.sections.map((s,i)=><section className="sh-edition-chapter" key={i}>{s.heading&&<h3 dir="auto">{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j}>{p}</p>)}</section>)}
+                {!!display.sources.length&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
+                  <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות':'Mareh mekomos'}</h3>
+                  <ul className="sh-edition-source-list">{display.sources.map((s,i)=><li key={i}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer"><bdi>{s.label}</bdi>{' '}<bdi className="sh-source-site" lang="en">HebrewBooks ↗</bdi><span className="sh-visually-hidden"> {lang==='he'?'נפתח בכרטיסייה חדשה':'opens in a new tab'}</span></a>:<span><bdi>{s.label}</bdi></span>}</li>)}</ul>
+                </section>}
               </article>
             </>}
           </>}
