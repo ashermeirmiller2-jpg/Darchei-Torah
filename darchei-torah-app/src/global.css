@@ -75,3 +75,13 @@ a:focus-visible, button:focus-visible, input:focus-visible,
 }
 
 
+
+/* Browse metadata keeps the exact typography of its surrounding label. */
+a[data-testid="recording-metadata-link"],
+a[data-testid="recording-metadata-link"]:visited {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: none;
+}

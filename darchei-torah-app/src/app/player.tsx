@@ -1,3 +1,4 @@
+import { RecordingRabbiLabel } from '@/components/recording-browse-metadata';
 import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -80,7 +81,7 @@ export default function FullPlayer() {
         </View>
 
         <Text style={styles.title}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-        <Text style={styles.speaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''}</Text>
+        <RecordingRabbiLabel recording={{ rabbiId: activeRecording.rabbiId, rabbiName: activeRecording.speaker }} style={styles.speaker} suffix={activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${format(activeRecording.durationSeconds)}` : ''} />
 
         <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void seekTo(seconds)} style={styles.track} />
 
@@ -152,7 +153,7 @@ export default function FullPlayer() {
           <View key={recording.id} style={styles.queueItem}>
             <Pressable onPress={() => play(recording, queue)} style={styles.queueCopy}>
               <Text style={styles.queueText}>{normalizeRecordingTitle(recording.title)}</Text>
-              <Text style={styles.queueSpeaker}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${format(recording.durationSeconds)}` : ''}</Text>
+              <RecordingRabbiLabel recording={{ rabbiId: recording.rabbiId, rabbiName: recording.speaker }} style={styles.queueSpeaker} suffix={recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${format(recording.durationSeconds)}` : ''} />
             </Pressable>
             <Pressable accessibilityLabel={`Remove ${recording.title} from queue`} onPress={() => removeFromQueue(recording.id)}>
               <Text style={styles.action}>×</Text>

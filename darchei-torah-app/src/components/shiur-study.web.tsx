@@ -52,7 +52,7 @@ const styles=`
   .sh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .sh-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:#086368}
   .sh-title{font-family:Georgia,serif;font-size:24px;margin:4px 0 0;line-height:1.2;overflow-wrap:anywhere}
-  .sh-byline{margin:5px 0 0;color:#526479;font-size:13px}.sh-byline a{color:#086368;text-underline-offset:3px}
+  .sh-byline{margin:5px 0 0;color:#526479;font-size:13px}.sh-byline a{color:inherit;font:inherit;text-decoration:none}
   .sh-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
   .sh-control,.sh-close{min-height:44px;border:1px solid #dce4eb;border-radius:9px;background:#fff;color:#086368;font:700 14px system-ui;padding:.4rem .85rem;cursor:pointer}
   .sh-close{min-width:44px;padding:.35rem;font-size:22px;line-height:1;flex:none}
@@ -131,7 +131,7 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref}:Props){
           <div className="sh-top"><div>
             <div className="sh-kicker">SHIVTI STUDY</div>
             <h2 className="sh-title" dir="auto">{title}</h2>
-            {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link href={rabbiHref as never}>{rabbi}</Link>:rabbi}</p>}
+            {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link testID="recording-metadata-link" href={rabbiHref as never} style={{ textDecorationLine: 'none' }}>{rabbi}</Link>:rabbi}</p>}
           </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={close}>×</button></div>
           <nav className="sh-controls" aria-label="Reading mode">
             <button type="button" className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}>Transcript</button>

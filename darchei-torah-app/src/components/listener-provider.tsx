@@ -8,6 +8,7 @@ export type ListenerRecording = {
   id: string;
   title: string;
   speaker: string;
+  rabbiId?: string | null;
   category: string;
   source: AudioSource;
   coverUrl: string | null;

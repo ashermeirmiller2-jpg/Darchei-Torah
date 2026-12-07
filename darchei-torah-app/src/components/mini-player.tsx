@@ -1,3 +1,4 @@
+import { RecordingRabbiLabel } from '@/components/recording-browse-metadata';
 import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
@@ -112,7 +113,7 @@ export function MiniPlayer() {
             <View style={styles.copy}>
               <Text style={styles.dockEyebrow}>SHIVTI · {status.playing ? 'LISTENING' : 'PAUSED'}</Text>
               <Text style={styles.title} numberOfLines={1}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-              <Text style={styles.speaker} numberOfLines={1}>{activeRecording.speaker}</Text>
+              <RecordingRabbiLabel recording={{ rabbiId: activeRecording.rabbiId, rabbiName: activeRecording.speaker }} style={styles.speaker} numberOfLines={1} />
             </View>
           </Pressable>
           <View style={styles.rightControls}>
@@ -157,7 +158,7 @@ export function MiniPlayer() {
             </View>
 
             <Text style={styles.panelRecordingTitle}>{normalizeRecordingTitle(activeRecording.title)}</Text>
-            <Text style={styles.panelSpeaker}>{activeRecording.speaker}{activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}</Text>
+            <RecordingRabbiLabel recording={{ rabbiId: activeRecording.rabbiId, rabbiName: activeRecording.speaker }} style={styles.panelSpeaker} suffix={activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''} onNavigate={() => setExpanded(false)} />
 
             <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
 
@@ -210,7 +211,7 @@ export function MiniPlayer() {
                   <View key={recording.id} style={styles.queueItem}>
                     <Pressable accessibilityRole="button" onPress={() => play(recording, queue)} style={styles.queueInfo}>
                       <Text style={styles.queueTitle}>{normalizeRecordingTitle(recording.title)}</Text>
-                      <Text style={styles.queueSpeaker} numberOfLines={1}>{recording.speaker}</Text>
+                      <RecordingRabbiLabel recording={{ rabbiId: recording.rabbiId, rabbiName: recording.speaker }} style={styles.queueSpeaker} numberOfLines={1} />
                     </Pressable>
                     <Pressable accessibilityRole="button" onPress={() => removeFromQueue(recording.id)} style={styles.queueRemove}><Text style={styles.queueRemoveText}>×</Text></Pressable>
                   </View>
