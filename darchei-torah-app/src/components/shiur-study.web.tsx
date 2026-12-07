@@ -255,7 +255,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
           {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
-            {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>AI-generated transcript · Not reviewed</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
+            {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
             <article aria-label="Spoken transcript">{packet.turns
               ? packet.turns.map((turn,i)=><div key={i}>
                   {packet.turns?.[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
@@ -268,8 +268,8 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
             {!!display&&<>
               <div className="sh-edition-tools">
                 {draftEdition&&<p className="sh-written-draft" role="note" dir={lang==='he'?'rtl':'ltr'} lang={lang}>{lang==='he'
-                  ? 'טיוטה בעריכת בינה מלאכותית. הנוסח לא עבר ביקורת אנושית ואינו ציטוט מפי הרב.'
-                  : 'Unreviewed AI-written draft. This is an adaptation, not the Rabbi’s exact words.'}</p>}
+                  ? 'עיבוד כתוב שטרם נבדק. זהו עיבוד של השיעור, לא ציטוט מילה במילה מפי הרב.'
+                  : 'Written adaptation · Not reviewed. This is not a word-for-word transcript of the Rabbi’s shiur.'}</p>}
                 <div className="sh-edition-languages" role="group" aria-label="Written Shiur language">
                   {(['en','he'] as const).filter(l=>availableEditions?.[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
                 </div>
