@@ -7,8 +7,8 @@ const sourceURL = value => {
   catch { return ''; }
 };
 const labels = {
-  en: {brand:'Shivti Torah',kind:'Written Shiur', demo:'Design sample · Not a rabbi’s shiur', credit:'Adapted from the recorded shiur', sources:'Mareh Mekomos', phone:'Shivti hotline', enter:'Enter shiur ID', page:'Page'},
-  he: {brand:'שבתי תורה',kind:'שיעור בכתב', demo:'דוגמת עיצוב בלבד · לא שיעור של רב', credit:'מעובד מתוך השיעור המוקלט', sources:'מראי מקומות', phone:'קו שבתי', enter:'הקלידו קוד שיעור', page:'עמוד'}
+  en: {brand:'Shivti Torah',kind:'Written Shiur', demo:'Design sample · Not a rabbi’s shiur', credit:'Adapted from the recorded shiur', sources:'Mareh Mekomos', phone:'Shivti hotline', enter:'Enter shiur ID', page:'Page',online:'Listen on Shivti'},
+  he: {brand:'שבתי תורה',kind:'שיעור בכתב', demo:'דוגמת עיצוב בלבד · לא שיעור של רב', credit:'מעובד מתוך השיעור המוקלט', sources:'מראי מקומות', phone:'קו שבתי', enter:'הקלידו קוד שיעור', page:'עמוד',online:'להאזנה באתר שבתי'}
 };
 const css = `
 :root { color-scheme: light; --navy:#18366c; --ink:#182638; --muted:#4d5d70; --hair:#b2bdcb; }
@@ -53,6 +53,8 @@ export function renderWrittenShiur(data, language='en', options={}) {
   const l=labels[language], rtl=language==='he', photo=sameOriginAsset(data.portrait), logo=sameOriginAsset(options.logoPath || './shivti-logo.png');
   const number=text(data.hotline?.number), id=text(data.hotline?.shiurId);
   const hotline=data.hotline?.verified===true && /^[+()0-9 .-]{7,24}$/.test(number) && /^\d{1,16}$/.test(id);
+  const recordingID=text(data.recordingId);
+  const online=/^[-A-Za-z0-9_:]{1,180}$/.test(recordingID)?'https://shivtitorah.com/recordings/'+encodeURIComponent(recordingID):'';
   const meta=[text(edition.rabbi ?? data.rabbi),text(edition.series ?? data.series),text(edition.date ?? data.date)].filter(Boolean);
   const sections=edition.sections.map(s=>`<section>${text(s.heading)?`<h2>${escape(s.heading)}</h2>`:''}${(s.paragraphs || []).map(p=>`<p>${escape(p)}</p>`).join('')}</section>`).join('');
   const sources=(edition.sources||[]).map(s=>{
@@ -71,6 +73,6 @@ ${data.demo?`<div class="notice">${l.demo}</div>`:`<div class="credit">${l.credi
 ${photo?`<img class="portrait" src="${escape(photo)}" alt="${escape(edition.rabbi ?? data.rabbi)}">`:''}</div>
 </header>
 <main aria-label="${l.kind}">${sections}${sources?`<section class="sources"><h2>${l.sources}</h2><ul>${sources}</ul></section>`:''}</main>
-${hotline?`<footer class="hotline">${l.phone}: <bdi dir="ltr">${escape(number)}</bdi> · ${l.enter}: <bdi dir="ltr">${escape(id)}</bdi></footer>`:''}
+${(hotline||online)?`<footer class="hotline">${hotline?`${l.phone}: <bdi dir="ltr">${escape(number)}</bdi> · ${l.enter}: <bdi dir="ltr">${escape(id)}</bdi>`:''}${hotline&&online?' · ':''}${online?`<a href="${escape(online)}">${l.online}</a>`:''}</footer>`:''}
 </body></html>`;
 }
