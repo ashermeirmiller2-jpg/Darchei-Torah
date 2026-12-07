@@ -8,6 +8,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
 import { ListenerProvider } from '@/components/listener-provider';
 import { MiniPlayer } from '@/components/mini-player';
+import { ShiurStudyProvider } from '@/components/shiur-study';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -18,7 +19,7 @@ export default function TabLayout() {
       <Head><title>Shivti | Torah listening</title><meta name="description" content="Listen to shiurim and Torah recordings from Shivti." /></Head>
       <ListenerProvider>
         <AnimatedSplashOverlay />
-        {Platform.OS !== 'web' ? <AppTabs /> : <Stack screenOptions={{ headerShown: false }} />}
+        {Platform.OS !== 'web' ? <AppTabs /> : <ShiurStudyProvider><Stack screenOptions={{ headerShown: false }} /></ShiurStudyProvider>}
         <MiniPlayer />
       </ListenerProvider>
     </ThemeProvider>
