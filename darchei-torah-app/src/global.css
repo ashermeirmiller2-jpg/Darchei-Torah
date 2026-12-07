@@ -85,3 +85,43 @@ a[data-testid="recording-metadata-link"]:visited {
   text-transform: inherit;
   text-decoration: none;
 }
+
+
+/* Public search stays unboxed, including its keyboard-visible focus state. */
+input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
+  [aria-label="Find rabbis"], [aria-label="Find categories"], [aria-label="Find collections"],
+  [aria-label="Find a folder or shiur on this page"]) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
+  [aria-label="Find rabbis"], [aria-label="Find categories"], [aria-label="Find collections"],
+  [aria-label="Find a folder or shiur on this page"]):focus,
+[data-testid="public-search-action"]:focus-visible,
+:has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]):focus-visible {
+  outline: 0;
+  outline-offset: 0;
+  box-shadow: inset 0 -2px #087f83;
+}
+:is(button, [role="button"])[data-testid="public-search-action"],
+:has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+[data-testid="public-search-action"] [data-testid="public-search-action-text"],
+:has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]) > * {
+  color: #075f62;
+}
+@media (forced-colors: active) {
+  input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
+    [aria-label="Find rabbis"], [aria-label="Find categories"], [aria-label="Find collections"],
+    [aria-label="Find a folder or shiur on this page"]):focus,
+  [data-testid="public-search-action"]:focus-visible,
+  :has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]):focus-visible {
+    box-shadow: none;
+    border-bottom: 2px solid Highlight;
+  }
+}
