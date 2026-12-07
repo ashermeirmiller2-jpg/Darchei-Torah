@@ -6,7 +6,7 @@ type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
 type Packet = {status: 'ready'|'excerpt'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
-type Props = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
+type Props = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; startOpen?: boolean};
 type Mode = 'transcript'|'written';
 type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
 const isRecord=(v: unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
@@ -89,12 +89,12 @@ const styles=`
   .sh-source-site{white-space:nowrap}
   @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}.sh-body[data-written-ready=true]{padding-inline:0}.sh-edition{width:calc(100% - 22px);margin-block-start:12px}}
 `;
-export function ShiurStudy({recordingId,title,rabbi,rabbiHref}:Props){
-  const [open,setOpen]=useState(false),[mode,setMode]=useState<Mode>('transcript');
+export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:Props){
+  const [open,setOpen]=useState(startOpen),[mode,setMode]=useState<Mode>('transcript');
   const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
   const [progress,setProgress]=useState<Progress>('idle'),[retry,setRetry]=useState(0);
   const launcher=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null),body=useRef<HTMLDivElement>(null);
-  useEffect(()=>{setOpen(false);setMode('transcript');setLang('en');setPacket(null);setProgress('idle');},[recordingId]);
+  useEffect(()=>{setOpen(startOpen);setMode('transcript');setLang('en');setPacket(null);setProgress('idle');},[recordingId,startOpen]);
   useEffect(()=>{
     if(!open)return;
     if(!/^[-A-Za-z0-9_:]{1,180}$/.test(recordingId)){setProgress('missing');return;}

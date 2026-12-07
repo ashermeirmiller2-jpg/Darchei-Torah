@@ -258,6 +258,11 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
+          {Platform.OS === 'web' && <Link href={`/recordings/${encodeURIComponent(recording.id)}?study=transcript` as never} asChild>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Transcript for ${title || 'recording'}`} onPress={onOpen} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
+              <PublicIcon name="transcript" size={18} />
+            </Pressable>
+          </Link>}
         </View>
       </View>
     </View>
