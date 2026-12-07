@@ -2,13 +2,14 @@ import { useRecordingSort } from '@/components/recording-sort';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useListener } from '@/components/listener-provider';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { PublicIcon } from '@/components/public-icon';
 import { publicDesign as design } from '@/constants/public-design';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { getSavedCatalogFolder, getSavedRabbiOverview } from '@/lib/public-catalog-fallback';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
@@ -34,8 +35,8 @@ export default function RabbiProfile() {
   const overviewPath = `/api/rabbis/${encodeURIComponent(id || '')}?overview=1`;
   const levelPath = `/api/recordings/folder/${encodeURIComponent(currentFolderId || '')}`;
   const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
-  const [overview, setOverview] = useState<Overview | null>(() => getCachedPublicJson<Overview>(overviewPath, true) || null);
-  const [level, setLevel] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(levelPath, true) || null);
+  const [overview, setOverview] = useState<Overview | null>(() => getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null);
+  const [level, setLevel] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(levelPath, true) || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
   const [error, setError] = useState<string | null>(null);
   const [levelError, setLevelError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -50,7 +51,7 @@ export default function RabbiProfile() {
   useEffect(() => {
     let active = true;
     setRabbi(getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
-    setOverview(getCachedPublicJson<Overview>(overviewPath, true) || null);
+    setOverview(getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null);
     setError(null);
     fetchPublicJson<{ rabbi: Rabbi }>(profilePath)
       .then((payload) => { if (active) setRabbi(payload.rabbi); })
@@ -59,10 +60,10 @@ export default function RabbiProfile() {
       .then((payload) => { if (active) setOverview(payload); })
       .catch(() => { /* The folder library remains independently available. */ });
     return () => { active = false; };
-  }, [profilePath, overviewPath, retry]);
+  }, [id, profilePath, overviewPath, retry]);
   useEffect(() => {
     let active = true;
-    setLevel(getCachedPublicJson<FolderPayload>(levelPath, true) || null);
+    setLevel(getCachedPublicJson<FolderPayload>(levelPath, true) || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
     setLevelError(null);
     setFolderQuery('');
     setVisibleCount(24);
@@ -70,7 +71,7 @@ export default function RabbiProfile() {
       .then((payload) => { if (active) setLevel(payload); })
       .catch(() => { if (active) setLevelError('This folder could not refresh. Please try again.'); });
     return () => { active = false; };
-  }, [levelPath, retry]);
+  }, [currentFolderId, levelPath, retry]);
 
   const navigate = (next: Folder[]) => router.push({ pathname: '/rabbis/[id]', params: { id, path: JSON.stringify(next) } });
   const resumeId = recent.find((recordingId) => positions[recordingId] > 5 && overview?.recordingIds.includes(recordingId)
@@ -123,9 +124,9 @@ export default function RabbiProfile() {
       </View>}
       <View style={styles.section}>
         <View style={styles.sectionHeading}><View style={styles.sectionCopy}><Text accessibilityRole="header" style={styles.heading}>{trail.at(-1)?.name || 'Browse the library'}</Text><Text style={styles.body}>{trail.length ? 'Choose a folder or listen below.' : 'Explore topics, series, and years.'}</Text></View>
-          <View style={styles.searchBox}><PublicIcon name="search" size={18} /><TextInput accessibilityLabel="Find a folder or shiur on this page" placeholder="Find a folder or shiur…" placeholderTextColor={design.colors.muted} value={folderQuery} onChangeText={(value) => { setFolderQuery(value); setVisibleCount(24); }} style={styles.searchInput} /></View>
+          <View style={[styles.searchBox, Platform.OS === 'web' && styles.searchBoxUnboxed]}><PublicIcon name="search" size={18} /><TextInput accessibilityLabel="Find a folder or shiur on this page" placeholder="Find a folder or shiur…" placeholderTextColor={design.colors.muted} value={folderQuery} onChangeText={(value) => { setFolderQuery(value); setVisibleCount(24); }} style={styles.searchInput} /></View>
         </View>
-        {levelError && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{levelError}</Text>{retryButton}</View>}
+        {levelError && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{level ? 'Showing saved recordings. This folder could not refresh.' : levelError}</Text>{retryButton}</View>}
         {!level && !levelError && <View style={styles.loading}><ActivityIndicator color={design.colors.accent} /><Text style={styles.body}>Loading the library…</Text></View>}
         {folders.length > 0 && <View style={styles.folderGrid}>{folders.map((folder) => <Pressable key={folder.id} accessibilityRole="link" onPress={() => navigate([...trail, folder])} style={({ pressed }) => [styles.folderCard, narrow && styles.folderNarrow, pressed && styles.pressed]}>
           <View style={styles.folderTop}><View style={styles.folderBadge}><Text style={styles.folderBadgeText}>{/^57\d{2}$/.test(folder.name) ? 'YEAR' : 'FOLDER'}</Text></View><PublicIcon name="right" size={18} /></View><Text numberOfLines={2} style={styles.folderName}>{folder.name}</Text>{folder.hotlineId && <Text selectable style={styles.hotlineId}>Hotline ID · {folder.hotlineId}#</Text>}<Text style={styles.folderCount}>{typeof folder.recordingCount === 'number' ? `${folder.recordingCount.toLocaleString()} ${folder.recordingCount === 1 ? 'shiur' : 'shiurim'}` : 'Explore shiurim'}</Text>
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
   eyebrow: { fontSize: 11, letterSpacing: 1.8, color: design.colors.onNavy, fontWeight: '700' }, title: { color: design.colors.surface, fontFamily: design.editorialFont, fontSize: 40, lineHeight: 48 }, titleNarrow: { fontSize: 32, lineHeight: 39 }, heroDescription: { color: design.colors.onNavy, fontSize: 15, lineHeight: 23, maxWidth: 680 }, heroMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginTop: 2 }, countPill: { color: design.colors.mint, backgroundColor: design.colors.navyRaised, fontSize: 13, fontWeight: '600', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }, bioButton: { flexDirection: 'row', gap: 5, alignItems: 'center', minHeight: 44 }, bioLink: { fontSize: 14, color: design.colors.onNavy }, biography: { backgroundColor: design.colors.surface, borderRadius: 16, padding: 22, marginTop: 12 },
   section: { marginTop: 38 }, sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginBottom: 18 }, sectionCopy: { gap: 5 }, heading: { fontSize: 24, lineHeight: 31, color: design.colors.ink, fontFamily: design.editorialFont }, body: { color: design.colors.muted, fontSize: 14, lineHeight: 22 }, muted: { fontSize: 13, color: design.colors.muted }, latestShelf: { gap: 16, paddingBottom: 6 },
   resumeCard: { padding: 22, marginTop: 22, borderRadius: 18, borderColor: design.colors.border, borderWidth: 1, backgroundColor: design.colors.surface, flexDirection: 'row', alignItems: 'center', gap: 20 }, resumeNarrow: { flexDirection: 'column', alignItems: 'stretch' }, resumeCopy: { flex: 1, gap: 6 }, eyebrowAccent: { fontSize: 11, fontWeight: '700', color: design.colors.accentInk, letterSpacing: 1.4 }, resumeTitle: { fontSize: 18, color: design.colors.ink, fontWeight: '600', lineHeight: 25 }, primaryButton: { minHeight: 46, borderRadius: 12, backgroundColor: design.colors.accent, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }, primaryText: { fontSize: 14, fontWeight: '700', color: design.colors.surface },
-  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: design.colors.surface, borderColor: design.colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 46, maxWidth: 340, flexGrow: 1 }, searchInput: { minWidth: 0, flex: 1, minHeight: 44, color: design.colors.ink, fontSize: 14 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: design.colors.surface, borderColor: design.colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 46, maxWidth: 340, flexGrow: 1 }, searchBoxUnboxed: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingHorizontal: 0 }, searchInput: { minWidth: 0, flex: 1, minHeight: 44, color: design.colors.ink, fontSize: 14 },
   folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 }, folderCard: { flexBasis: 245, flexGrow: 1, maxWidth: 360, minHeight: 152, borderRadius: 18, borderWidth: 1, borderColor: design.colors.border, padding: 20, backgroundColor: design.colors.surface }, folderNarrow: { flexBasis: '45%', padding: 16 }, folderTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }, folderBadge: { borderRadius: 6, backgroundColor: design.colors.tint, paddingHorizontal: 8, paddingVertical: 5 }, folderBadgeText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '700', letterSpacing: 1 }, folderName: { color: design.colors.ink, fontSize: 17, lineHeight: 23, fontWeight: '600' }, folderCount: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, pressed: { backgroundColor: design.colors.tint }, recordings: { gap: 12, marginTop: 22 }, resultsCount: { fontSize: 14, color: design.colors.muted, marginBottom: 2 },
   loading: { alignItems: 'center', gap: 12, paddingVertical: 36 }, notice: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between', marginVertical: 14, padding: 16, borderRadius: 12, backgroundColor: design.colors.tint }, outlineButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 18, paddingVertical: 10, borderColor: design.colors.border, borderWidth: 1, borderRadius: 10, backgroundColor: design.colors.surface }, outlineText: { color: design.colors.accentInk, fontSize: 14, fontWeight: '600' }, empty: { paddingVertical: 36, gap: 12, alignItems: 'center' },
 });
