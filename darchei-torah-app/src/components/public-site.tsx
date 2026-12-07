@@ -12,6 +12,7 @@ import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
+import { usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
@@ -207,6 +208,8 @@ export function LibraryLoadingState() {
 
 export function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
   const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
+  const study = useShiurStudy();
+  const playForStudy = usePlayShiurForStudy();
   const active = activeRecording?.id === recording.id;
   const title = normalizeRecordingTitle(recording.title);
   const recordingListener = toListenerRecording(recording);
@@ -258,11 +261,17 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
-          {Platform.OS === 'web' && <Link href={`/recordings/${encodeURIComponent(recording.id)}?study=transcript` as never} asChild>
-            <Pressable accessibilityRole="link" accessibilityLabel={`Transcript for ${title || 'recording'}`} onPress={onOpen} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
-              <PublicIcon name="transcript" size={18} />
-            </Pressable>
-          </Link>}
+          {Platform.OS === 'web' && <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Transcript for ${title || 'recording'}`}
+            accessibilityState={{ expanded: study.selectedId === recording.id }}
+            onPress={event => {
+              event.stopPropagation();
+              playForStudy(recordingListener);
+              study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
+            }}
+            style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}
+          ><PublicIcon name="transcript" size={18} /></Pressable>}
         </View>
       </View>
     </View>
