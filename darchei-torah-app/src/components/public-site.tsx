@@ -12,6 +12,7 @@ import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
+import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
@@ -261,7 +262,7 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
-          {Platform.OS === 'web' && <Pressable
+          {Platform.OS === 'web' && hasFullTranscript(recording.id) && <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Transcript for ${title || 'recording'}`}
             accessibilityState={{ expanded: study.selectedId === recording.id }}
