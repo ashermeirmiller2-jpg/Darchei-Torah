@@ -8,7 +8,7 @@ const { pipeline } = require('node:stream/promises');
 const { createMp3Index } = require('./hotline-mp3');
 const { withDeadline } = require('./hotline-reliability');
 
-function createHotlineAudioCache(directory, { indexedPlayback = false, maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
+function createHotlineAudioCache(directory, { indexedPlayback = false, maxBytes = 256 * 1024 * 1024, maxEntries = 6, maxFileBytes = Math.min(maxBytes, 96 * 1024 * 1024), loadTimeoutMs = 6000, firstByteTimeoutMs = 2000, maxPending = 3, lifetimeMs = 6 * 60 * 60 * 1000 } = {}) {
   const entries = new Map();
   const pending = new Map();
   const writing = new Map();
@@ -37,13 +37,12 @@ function createHotlineAudioCache(directory, { indexedPlayback = false, maxBytes 
       if (!entry?.path) throw new Error('Audio could not be cached');
       return entry;
     }
-    if (pending.size >= 3) throw new Error('Audio is busy. Please retry.');
+    if (pending.size >= maxPending) throw new Error('Audio is busy. Please retry.');
     const download = (async () => {
       // Entries are process-local. On a persistent disk an old generation would
       // otherwise survive every deploy, outside both the byte and entry limits.
       initialized ||= (async () => {
         await fsp.mkdir(directory, { recursive: true });
-        if (!indexedPlayback) return;
         const files = await fsp.readdir(directory);
         await Promise.all(files.filter(name => /^[a-f0-9]{64}-\d+\.audio$/.test(name))
           .map(name => fsp.unlink(path.join(directory, name)).catch(() => {})));
@@ -56,20 +55,25 @@ function createHotlineAudioCache(directory, { indexedPlayback = false, maxBytes 
       try {
         source = await openSource(token);
         // Do not send an empty or stalled source to SignalWire as if it were valid audio.
-        await withDeadline(new Promise((resolve, reject) => {
+        await new Promise((resolve, reject) => {
           if (source.stream.readableLength > 0) return resolve();
           const cleanup = () => {
+            clearTimeout(timer);
             source.stream.removeListener('readable', ready);
             source.stream.removeListener('end', empty);
             source.stream.removeListener('error', failed);
+            source.stream.removeListener('close', empty);
           };
           const ready = () => { cleanup(); source.stream.readableLength ? resolve() : reject(new Error('Audio source is empty')); };
           const empty = () => { cleanup(); reject(new Error('Audio source is empty')); };
           const failed = (error) => { cleanup(); reject(error); };
+          const timer = setTimeout(() => failed(new Error('Audio source did not send data')), firstByteTimeoutMs);
           source.stream.once('readable', ready);
           source.stream.once('end', empty);
           source.stream.once('error', failed);
-        }), 2000, 'Audio source did not send data');
+          source.stream.once('close', empty);
+          if (source.stream.destroyed || source.stream.readableEnded) empty();
+        });
         // Oversized audio is streamed without keeping an unbounded temporary copy.
         if (Number(source.size) > maxFileBytes) {
           if (!response) { source.stream.destroy(); throw new Error('Audio is too large to cache'); }

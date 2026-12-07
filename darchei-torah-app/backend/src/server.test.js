@@ -65,6 +65,9 @@ async function request(pathname, options) {
   const wrappedFile = { ...driveFile, size: String(fsSync.statSync(wrappedPath).size), id: 'wrapped-aac-1', name: 'Shmuz.aac', mimeType: 'audio/aac' };
   const aacFile = { ...driveFile, id: 'aac-recording-1', name: 'Nov 5 2026.aac', mimeType: 'audio/aac' };
 
+  const lateFile = { ...aacFile, id: 'late-aac-recording' };
+  const directFile = { ...driveFile, id: 'direct-range-recording', size: '10' };
+  const unavailableFile = { ...directFile, id: 'unavailable-recording' };
   const slowFile = { ...aacFile, id: 'slow-aac-recording' };
   const slowBytes = await fs.readFile(aacPath);
   let releaseAudio;
@@ -83,6 +86,21 @@ async function request(pathname, options) {
         }
         if (request.fileId === 'outside-library-file') return { data: { ...driveFile, id: 'outside-library-file', parents: [] } };
         if (request.fileId === 'missing-recording') throw new Error('Audio source unavailable');
+        if (request.fileId === unavailableFile.id) {
+          if (request.alt === 'media') throw Object.assign(new Error('Temporary media failure'), { response: { status: 503 } });
+          return { data: unavailableFile };
+        }
+        if (request.fileId === directFile.id) {
+          if (request.alt !== 'media') return { data: directFile };
+          const honored = options.headers?.Range === 'bytes=0-2';
+          return { status: honored ? 206 : 200, headers: { 'content-length': honored ? '3' : '10' },
+            data: Readable.from([Buffer.from(honored ? '012' : '0123456789')]) };
+        }
+        if (request.fileId === lateFile.id) return request.alt === 'media'
+          ? { status: 200, headers: {}, data: Readable.from((async function* () {
+            await new Promise(resolve => setTimeout(resolve, 2200));
+            yield slowBytes;
+          })()) } : { data: lateFile };
         if (request.fileId === slowFile.id) return request.alt === 'media'
           ? { status: 200, headers: {}, data: Readable.from((async function* () {
             const split = Math.floor(slowBytes.length * 0.85);
@@ -176,6 +194,22 @@ async function request(pathname, options) {
   assert.match(alternateIntroResponse.headers.get('content-type') || '', /^audio\/mpeg/);
   assert.ok((await alternateIntroResponse.arrayBuffer()).byteLength > 0);
 
+  const directUrl = serverUrl(appServer) + '/api/recordings/' + directFile.id;
+  const partial = await fetch(directUrl, { headers: { Range: 'bytes=0-2' } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 0-2/10');
+  assert.equal(await partial.text(), '012');
+  const ignoredRange = await fetch(directUrl, { headers: { Range: 'bytes=5-8' } });
+  assert.equal(ignoredRange.status, 200);
+  assert.equal(ignoredRange.headers.get('content-range'), null);
+  assert.equal(await ignoredRange.text(), '0123456789');
+  const unavailable = await request('/api/recordings/' + unavailableFile.id);
+  assert.equal(unavailable.response.status, 503);
+  assert.equal(unavailable.response.headers.get('retry-after'), '5');
+  const late = await fetch(serverUrl(appServer) + '/api/recordings/' + lateFile.id,
+    { headers: { Range: 'bytes=0-2047' } });
+  assert.equal(late.status, 206, 'A valid transcoder that takes over 2 seconds must not look missing');
+  assert.equal((await late.arrayBuffer()).byteLength, 2048);
   const outsideStream = await request('/api/recordings/outside-library-file');
   assert.equal(outsideStream.response.status, 404);
   const outsideDownload = await request('/api/recordings/outside-library-file/download');

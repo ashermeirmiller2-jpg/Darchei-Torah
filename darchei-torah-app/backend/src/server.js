@@ -280,7 +280,7 @@ const persistentCache = new Map();
 const persistentCacheTtlMs = 30 * 1000;
 const maxPersistentCacheEntries = 64;
 const maxPersistentCacheBytes = 20 * 1024 * 1024;
-const maintenanceMemoryReserve = 128 * 1024 * 1024;
+const maintenanceMemoryReserve = 192 * 1024 * 1024;
 let contentMutationTail = Promise.resolve();
 let analyticsMutationTail = Promise.resolve();
 let torahAnytimeCache = null;
@@ -665,6 +665,8 @@ async function listRecordingEntries(parentId, ownerFolder = null, visited = new 
 }
 
 let durationHydrationInFlight = false;
+let hotlinePreparationInFlight = false;
+let websiteAudioConversionsInFlight = 0;
 async function scheduleDurationHydration(discovery) {
   if (durationHydrationInFlight || !hasMaintenanceHeadroom()) return;
   const missing = discovery.entries.filter(({ file }) => !Number.isFinite(Number(file.videoMediaMetadata?.durationMillis)));
@@ -2480,34 +2482,70 @@ async function getRecordingMetadata(drive, recordingId, options = {}) {
     supportsAllDrives: false,
   }, options);
   const file = response.data;
-  if (file.trashed || !isAudioFile(file)) throw new Error('Recording not available');
+  if (file.trashed || !isAudioFile(file)) throw Object.assign(new Error('Recording not available'), { code: 'RECORDING_UNAVAILABLE' });
   const known = discoveryCache && Date.now() - discoveryCache.createdAt < discoveryCacheTtlMs && discoveryCache.entries.some(entry => entry.file.id === recordingId);
   if (!known && !file.parents?.includes(folderId)) {
     let allowed = false;
     for (const parent of (file.parents || []).slice(0, 10)) {
       try { await assertFolderUnderRoot(parent); allowed = true; break; } catch {}
     }
-    if (!allowed) throw new Error('Recording outside published library');
+    if (!allowed) throw Object.assign(new Error('Recording outside published library'), { code: 'RECORDING_UNAVAILABLE' });
   }
   return file;
 }
-const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs:120000 });
+const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs: 120000, firstByteTimeoutMs: 20000, maxPending: 1, maxBytes: 96 * 1024 * 1024 });
+function audioRequest(res) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timer = setTimeout(cancel, 20000);
+  res.once('close', cancel);
+  return {
+    signal: controller.signal,
+    connected: () => clearTimeout(timer),
+    cleanup() { clearTimeout(timer); res.removeListener('close', cancel); },
+  };
+}
+function recordingAudioError(error, res, message) {
+  if (res.destroyed || res.writableEnded) return;
+  if (res.headersSent) { res.destroy(); return; }
+  const status = error?.response?.status ?? error?.status;
+  if (status === 416) {
+    const contentRange = error.response?.headers?.['content-range'] ?? error.headers?.['content-range'];
+    if (contentRange) res.set('Content-Range', contentRange);
+    return res.status(416).json({ error: message });
+  }
+  if (status === 404 || error?.code === 'RECORDING_UNAVAILABLE') return res.status(404).json({ error: message });
+  return res.status(503).set({ 'Retry-After': '5', 'Cache-Control': 'no-store' })
+    .json({ error: 'Audio could not load. Please retry.' });
+}
 app.get('/api/recordings/:id', async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
+  const request = audioRequest(res);
   try {
     const drive = await getDrive();
     const range = req.get('range');
-    const metadata = await getRecordingMetadata(drive, req.params.id);
+    const metadata = await getRecordingMetadata(drive, req.params.id, { signal: request.signal });
     if (['aac','m4a','m4b'].includes(fileExtension(metadata.name))) {
+      request.connected(); // The shared conversion has its own bounded deadline.
       const token = {kind:'drive',id:req.params.id};
       const cached = await websiteAudioCache.open(token, async () => {
-        await fsp.mkdir(dataDirectory, {recursive:true});
-        const source = await openHotlineAudioSource(token, AbortSignal.timeout(120000));
-        return hotlineCompatibleAudio(source);
+        websiteAudioConversionsInFlight++;
+        try {
+          await fsp.mkdir(dataDirectory, {recursive:true});
+          const signal = AbortSignal.timeout(120000);
+          const source = await openHotlineAudioSource(token, signal);
+          const audio = await hotlineCompatibleAudio(source, 0, 1, signal);
+          audio.stream.once('close', () => websiteAudioConversionsInFlight--);
+          return audio;
+        } catch (error) {
+          websiteAudioConversionsInFlight--;
+          throw error;
+        }
       });
       if (!cached?.path) throw new Error('Audio conversion unavailable');
+      if (res.destroyed) return;
       return res.type('audio/mpeg').sendFile(cached.path, {acceptRanges:true,cacheControl:false}, error=>{
-        if(error && !res.headersSent)res.status(503).json({error:'Audio could not load. Please retry.'});
+        if (error) recordingAudioError(error, res, 'Unable to stream recording');
       });
     }
     const contentType = audioContentType(metadata);
@@ -2515,8 +2553,9 @@ app.get('/api/recordings/:id', async (req, res) => {
 
     const response = await drive.files.get(
       { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
-      { responseType: 'stream', headers: range ? { Range: range } : undefined },
+      { responseType: 'stream', signal: request.signal, headers: range ? { Range: range } : undefined },
     );
+    request.connected();
     const headers = {
       'Accept-Ranges': response.headers['accept-ranges'] || 'bytes',
       'Cache-Control': 'private, max-age=300',
@@ -2524,7 +2563,9 @@ app.get('/api/recordings/:id', async (req, res) => {
       'Content-Disposition': 'inline',
     };
     const length = response.headers['content-length'];
-    const contentRange = response.headers['content-range'] ?? requestedContentRange(range, Number(metadata.size))?.value;
+    const contentRange = response.status === 206
+      ? response.headers['content-range'] ?? requestedContentRange(range, Number(metadata.size))?.value
+      : null;
     if (length) headers['Content-Length'] = String(length);
     else if (!range && metadata.size) headers['Content-Length'] = String(metadata.size);
     else if (response.status === 206) {
@@ -2533,25 +2574,29 @@ app.get('/api/recordings/:id', async (req, res) => {
     }
     if (contentRange) headers['Content-Range'] = contentRange;
     res.status(response.status === 206 ? 206 : 200).set(headers);
-    response.data.pipe(res);
+    if (req.method === 'HEAD') { response.data.destroy(); return res.end(); }
+    await pipeline(response.data, res);
   } catch (error) {
+    if (res.destroyed && (error.code === 'ERR_STREAM_PREMATURE_CLOSE' || request.signal.aborted)) return;
     console.error('recording stream failed', driveErrorDetails(error));
-    res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to stream recording' });
-  }
+    recordingAudioError(error, res, 'Unable to stream recording');
+  } finally { request.cleanup(); }
 });
 app.get('/api/recordings/:id/download', async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
+  const request = audioRequest(res);
   try {
     const drive = await getDrive();
-    const metadata = await getRecordingMetadata(drive, req.params.id);
+    const metadata = await getRecordingMetadata(drive, req.params.id, { signal: request.signal });
     if (!isAudioFile(metadata)) return res.status(404).json({ error: 'Recording not found' });
     const contentType = audioContentType(metadata) || 'application/octet-stream';
     const fileName = (metadata.name || 'shivti-recording').replace(/[\\/]+/g, '_');
     const response = await drive.files.get(
       { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
-      { responseType: 'stream' },
+      { responseType: 'stream', signal: request.signal },
     );
 
+    request.connected();
     res.set({
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, max-age=300',
@@ -2559,11 +2604,13 @@ app.get('/api/recordings/:id/download', async (req, res) => {
       'Content-Disposition': `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     });
     if (metadata.size) res.set('Content-Length', String(metadata.size));
-    response.data.pipe(res);
+    if (req.method === 'HEAD') { response.data.destroy(); return res.end(); }
+    await pipeline(response.data, res);
   } catch (error) {
+    if (res.destroyed && (error.code === 'ERR_STREAM_PREMATURE_CLOSE' || request.signal.aborted)) return;
     console.error('recording download failed', driveErrorDetails(error));
-    res.status(error?.response?.status === 416 ? 416 : 404).json({ error: 'Unable to download recording' });
-  }
+    recordingAudioError(error, res, 'Unable to download recording');
+  } finally { request.cleanup(); }
 });
 app.get('/api/covers', async (_req, res) => { try { res.json(await readMapping()); } catch { res.status(500).json({ error: 'Unable to load Shiur covers' }); } });
 app.get('/api/covers/:id', async (req, res) => { if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid Shiur ID' }); try { const mapping = await readMapping(); const cover = mapping[req.params.id]; if (req.query.format === 'image') { if (!cover) return res.status(404).end(); const bytes = await readStoredFile(`covers/${req.params.id}.${extension(cover.mimeType)}`); if (!bytes) return res.status(404).end(); return res.type(cover.mimeType).set('Cache-Control', 'private, max-age=300').send(bytes); } res.json({ cover: cover || null, fallback: !cover }); } catch (error) { console.error('cover load failed', error.code || error.message); res.status(500).json({ error: 'Unable to load Shiur cover', fallback: true }); } });
@@ -2574,11 +2621,13 @@ const chavruta = require('./chavruta').mountChavruta(app, verifySignalWireSignat
 app.use((error, _req, res, _next) => { if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image must be smaller than 5 MB' }); console.error('backend request failed'); res.status(500).json({ error: 'Server error' }); });
 async function refreshHotlinePreparedAudio() {
   const catalog = hotlineCatalogCache?.value;
-  if (!catalog || hotlineSeeksInFlight || durationHydrationInFlight || !hasMaintenanceHeadroom()) return;
+  if (!catalog || hotlineSeeksInFlight || durationHydrationInFlight || hotlinePreparationInFlight
+      || websiteAudioConversionsInFlight || !hasMaintenanceHeadroom()) return;
   const candidates = hotlinePreparationQueue(catalog).map(({ recording, shelf }) => {
     const token = decodeToken(audioTokenFor(recording, hotlineSecret()), hotlineSecret());
     return { token, shelf, key: hotlineAudioCache.keyFor(token), duration: Number(recording.durationSeconds) || 0 };
   });
+  hotlinePreparationInFlight = true;
   try {
     const prepared = await hotlinePreparedAudio.prepareNext(candidates, async (token, signal) => {
       const source = await openHotlineAudioSource(token, signal, true);
@@ -2598,18 +2647,18 @@ async function refreshHotlinePreparedAudio() {
     console.warn('hotline audio preparation deferred', {
       source: error.preparationSource, duration: error.preparationSeconds, reason,
     });
-  }
+  } finally { hotlinePreparationInFlight = false; }
 }
 
 function startMediaMaintenance() {
   let coversMigrated = false;
   let running = false;
   const refresh = async () => {
-    if (running || !hasMaintenanceHeadroom()) return;
+    if (running || hotlinePreparationInFlight || websiteAudioConversionsInFlight || !hasMaintenanceHeadroom()) return;
     running = true;
     try {
       await scheduleDurationHydration(await getRecordingDiscovery());
-      if (!coversMigrated && hasMaintenanceHeadroom()) coversMigrated = await convertExistingRabbiCovers();
+      if (!coversMigrated && !hotlinePreparationInFlight && !websiteAudioConversionsInFlight && hasMaintenanceHeadroom()) coversMigrated = await convertExistingRabbiCovers();
     } catch (error) {
       console.error('media maintenance failed', safeErrorCode(error));
     } finally {
