@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 import { Text, type StyleProp, type TextStyle } from 'react-native';
 import { recordingFolderLabel, type RecordingFolderMetadata } from '@/lib/public-recordings';
+import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 
 export type RecordingBrowseMetadata = RecordingFolderMetadata & {
   rabbiId?: string | null;
@@ -31,6 +32,7 @@ export function RecordingTopicLabel({ recording, style, onNavigate, numberOfLine
   const tree = recording.folderPath;
   const folderId = tree && tree.length > 1 ? tree[tree.length - 1].id : undefined;
   const folderHref = folderId && /^[a-zA-Z0-9_-]+$/.test(folderId) ? `/?folder=${encodeURIComponent(folderId)}` : undefined;
-  const href = categoryHref || folderHref;
+  const href = isChanukahLabel(label) || isChanukahLabel(recording.category) || isChanukahLabel(leaf?.name)
+    ? CHANUKAH_CATEGORY_HREF : (categoryHref || folderHref);
   return <Text style={style} numberOfLines={numberOfLines}>{href ? <Link testID="recording-metadata-link" href={href as never} onPress={event => { event.stopPropagation(); onNavigate?.(); }} style={{ textDecorationLine: 'none' }}>{label}</Link> : label}</Text>;
 }
