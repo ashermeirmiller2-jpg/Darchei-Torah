@@ -1,12 +1,58 @@
-import { Link } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { Link, usePathname } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useListener, type ListenerRecording } from '@/components/listener-provider';
 
 type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
-type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
-type Props = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; startOpen?: boolean};
+type Speaker = 'rabbi'|'audience'|'unclear';
+type Turn = {speaker: Speaker; text: string};
+type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>};
+type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
+type Props = StudyInfo & {startOpen?: boolean; onPlay?: () => void};
+type Request = StudyInfo & {pathname: string; revision: number; trigger: HTMLElement|null};
+type StudyController = {
+  selectedId?: string;
+  open: (info: StudyInfo, trigger?: unknown) => void;
+  refresh: (info: StudyInfo) => void;
+};
+const StudyContext = createContext<StudyController>({open:()=>{},refresh:()=>{}});
+export const useShiurStudy = () => useContext(StudyContext);
+export function usePlayShiurForStudy() {
+  const {activeRecording,status,player,play}=useListener();
+  return (recording: ListenerRecording, queue: ListenerRecording[] = [recording]) => {
+    if(activeRecording?.id===recording.id) {
+      if(!status.playing) player.play();
+    } else play(recording,queue);
+  };
+}
+export function ShiurStudyProvider({children}: {children: ReactNode}) {
+  const pathname=usePathname();
+  const [request,setRequest]=useState<Request|null>(null);
+  const nextRevision=useRef(0);
+  const open=useCallback((info:StudyInfo, trigger?:unknown)=>{
+    const element=typeof HTMLElement!=='undefined'&&trigger instanceof HTMLElement?trigger:
+      typeof document!=='undefined'&&typeof HTMLElement!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
+    setRequest({...info,pathname,revision:++nextRevision.current,trigger:element});
+  },[pathname]);
+  const refresh=useCallback((info:StudyInfo)=>{
+    setRequest(current=>current?.recordingId===info.recordingId&&current.pathname===pathname&&
+      (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref)
+      ? {...current,...info}:current);
+  },[pathname]);
+  useEffect(()=>{setRequest(current=>current&&current.pathname!==pathname?null:current)},[pathname]);
+  const selected=request?.pathname===pathname?request:null;
+  const close=useCallback(()=>{
+    setRequest(null);
+    if(selected?.trigger?.isConnected)selected.trigger.focus();
+  },[selected]);
+  return <StudyContext.Provider value={{selectedId:selected?.recordingId,open,refresh}}>
+    {children}
+    <style>{styles}</style>
+    {selected&&typeof document!=='undefined'&&createPortal(<ShiurStudyDrawer key={selected.revision} {...selected} onClose={close}/>,document.body)}
+  </StudyContext.Provider>;
+}
 type Mode = 'transcript'|'written';
 type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
 const isRecord=(v: unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
@@ -34,6 +80,17 @@ function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
   const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-'+lang+'.pdf';
   return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
+function parseTurns(value:unknown,spoken:string[]):Turn[]|undefined {
+  if(!Array.isArray(value)||!value.length||value.length>2000)return undefined;
+  const turns:Turn[]=[];
+  for(const item of value) {
+    if(!isRecord(item)||(item.speaker!=='rabbi'&&item.speaker!=='audience'&&item.speaker!=='unclear')||!txt(item.text))return undefined;
+    turns.push({speaker:item.speaker,text:item.text});
+  }
+  const normalized=(text:string)=>text.replace(/\s+/gu,' ').trim();
+  // Optional labels cannot add, omit, or reorder any of the transcript words.
+  return normalized(turns.map(item=>item.text).join(' '))===normalized(spoken.join(' '))?turns:undefined;
+}
 function parsePacket(v:unknown,id:string):Packet|null {
   if(!isRecord(v)||v.version!==2||v.recordingId!==id||(v.status!=='ready'&&v.status!=='excerpt'&&v.status!=='draft')||!paragraphs(v.paragraphs))return null;
   if(v.status==='ready'&&v.reviewed!==true)return null;
@@ -43,12 +100,14 @@ function parsePacket(v:unknown,id:string):Packet|null {
     const e=parseEdition(v.written[lang],id,lang);
     if(e)written[lang]=e;
   }
-  return {status:v.status,paragraphs:v.paragraphs,written};
+  return {status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written};
 }
 const styles=`
   .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin:0}
-  .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
+  .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:auto;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
   .sh-drawer *{box-sizing:border-box}
+  .sh-speaker{display:inline-block;border-radius:999px;background:#edf3f7;color:#274159;padding:2px 8px;margin-top:6px;font-size:12px;font-weight:700}
+  .sh-speaker[data-audience=true]{background:#dcefeb;color:#12473f}
   .sh-head{padding:calc(15px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid #dce4eb;background:#f8fbfb}
   .sh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .sh-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:#086368}
@@ -92,14 +151,32 @@ const styles=`
   .sh-source-site{white-space:nowrap}
   @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}.sh-body[data-written-ready=true]{padding-inline:0}.sh-edition{width:calc(100% - 22px);margin-block-start:12px}}
 `;
-export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:Props){
-  const [open,setOpen]=useState(startOpen),[mode,setMode]=useState<Mode>('transcript');
+export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
+  const {selectedId,open,refresh}=useShiurStudy();
+  const launcher=useRef<HTMLButtonElement>(null);
+  const launchedFromLink=useRef<string|null>(null);
+  useEffect(()=>{
+    const info={recordingId,title,rabbi,rabbiHref};
+    if(startOpen&&launchedFromLink.current!==recordingId){
+      launchedFromLink.current=recordingId;
+      open(info,launcher.current);
+    } else refresh(info);
+  },[startOpen,recordingId,title,rabbi,rabbiHref,open,refresh]);
+  const expanded=selectedId===recordingId;
+  return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onClick={event=>{
+    onPlay?.();
+    open({recordingId,title,rabbi,rabbiHref},event.currentTarget);
+  }}>
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
+  </button>;
+}
+
+function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo & {onClose:()=>void}){
+  const [mode,setMode]=useState<Mode>('transcript');
   const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
   const [progress,setProgress]=useState<Progress>('idle'),[retry,setRetry]=useState(0);
-  const launcher=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null),body=useRef<HTMLDivElement>(null);
-  useEffect(()=>{setOpen(startOpen);setMode('transcript');setLang('en');setPacket(null);setProgress('idle');},[recordingId,startOpen]);
+  const closeButton=useRef<HTMLButtonElement>(null),body=useRef<HTMLDivElement>(null),drawer=useRef<HTMLElement>(null);
   useEffect(()=>{
-    if(!open)return;
     if(!/^[-A-Za-z0-9_:]{1,180}$/.test(recordingId)){setProgress('missing');return;}
     const abort=new AbortController();
     setProgress('loading');setPacket(null);
@@ -112,30 +189,41 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:P
       .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');setLang(v?.written.en?'en':v?.written.he?'he':'en');}})
       .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
     return ()=>abort.abort();
-  },[open,recordingId,retry]);
+  },[recordingId,retry]);
+  useEffect(()=>{closeButton.current?.focus()},[]);
   useEffect(()=>{
-    if(!open)return;
-    closeButton.current?.focus();
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();setOpen(false);launcher.current?.focus();}};
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();onClose();}};
     window.addEventListener('keydown',escape);
     return ()=>window.removeEventListener('keydown',escape);
-  },[open]);
+  },[onClose]);
+  useEffect(()=>{
+    let dock:Element|null=null;
+    const reserve=()=>{if(drawer.current)drawer.current.style.bottom=dock?Math.max(0,window.innerHeight-dock.getBoundingClientRect().top+8)+'px':'0';};
+    const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(reserve);
+    const locateDock=()=>{
+      const next=document.querySelector('[data-testid="listening-dock"]');
+      if(next===dock)return;
+      resize?.disconnect();
+      dock=next;
+      if(dock)resize?.observe(dock);
+      reserve();
+    };
+    locateDock();
+    const changes=new MutationObserver(locateDock);
+    changes.observe(document.body,{subtree:true,childList:true});
+    window.addEventListener('resize',reserve);
+    return ()=>{changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
+  },[]);
   useEffect(()=>{body.current?.scrollTo(0,0)},[mode,lang]);
-  const close=()=>{setOpen(false);launcher.current?.focus();};
   const display=packet?.written[lang];
-  return <>
-    <style>{styles}</style>
-    <button type="button" className="sh-launch" ref={launcher} aria-expanded={open} aria-controls={open?'shivti-study-drawer':undefined} onClick={()=>open?close():setOpen(true)}>
-      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
-    </button>
-    {open&&typeof document!=='undefined'&&createPortal(
-      <aside id="shivti-study-drawer" className="sh-drawer" data-reading-mode={mode} aria-label="Shivti study sidebar">
+  const speakerLabel:Record<Speaker,string>={rabbi:'Rabbi',audience:'Audience question',unclear:'Speaker unclear'};
+  return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} aria-label="Shivti study sidebar">
         <header className="sh-head">
           <div className="sh-top"><div>
             <div className="sh-kicker">SHIVTI STUDY</div>
             <h2 className="sh-title" dir="auto">{title}</h2>
             {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link testID="recording-metadata-link" href={rabbiHref as never} style={{ textDecorationLine: 'none' }}>{rabbi}</Link>:rabbi}</p>}
-          </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={close}>×</button></div>
+          </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={onClose}>×</button></div>
           <nav className="sh-controls" aria-label="Reading mode">
             <button type="button" className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}>Transcript</button>
             <button type="button" className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}>Written Shiur</button>
@@ -148,7 +236,12 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:P
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>AI-generated transcript · Not reviewed</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet.paragraphs.map((p,i)=><p key={i} dir="auto">{p}</p>)}</article>
+            <article aria-label="Spoken transcript">{packet.turns
+              ? packet.turns.map((turn,i)=><div key={i}>
+                  {packet.turns?.[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
+                  {turn.text.split(/\n\s*\n/u).map((p,j)=><p key={j} dir="auto">{p}</p>)}
+                </div>)
+              : packet.paragraphs.map((p,i)=><p key={i} dir="auto">{p}</p>)}</article>
           </>}
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
             {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
@@ -177,6 +270,5 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:P
             </>}
           </>}
         </div>
-      </aside>,document.body)}
-  </>;
+      </aside>;
 }
