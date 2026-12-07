@@ -268,6 +268,8 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
             onPress={event => {
               event.stopPropagation();
               playForStudy(recordingListener);
+              // Reveal the non-modal study drawer behind compact collection pickers.
+              if (collection) onOpen?.();
               study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
             }}
             style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}
