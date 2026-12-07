@@ -8,7 +8,7 @@ type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
 type Speaker = 'rabbi'|'audience'|'unclear';
 type Turn = {speaker: Speaker; text: string};
-type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>};
+type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
 type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
 type Props = StudyInfo & {startOpen?: boolean; onPlay?: () => void};
 type Request = StudyInfo & {pathname: string; revision: number; trigger: HTMLElement|null};
@@ -80,6 +80,18 @@ function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
   const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-'+lang+'.pdf';
   return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
+function parseWrittenDraft(v:unknown,id:string,lang:'en'|'he'):Edition|undefined {
+  // This separate field is publisher opt-in. It cannot grant reviewed status
+  // or use reviewed-edition PDF URLs. Draft source links are never rendered.
+  if(!isRecord(v)||v.reviewed!==false||!txt(v.title,350)||!Array.isArray(v.sections)||v.sections.length<1||v.sections.length>150)return undefined;
+  const sections:Section[]=[];
+  for(const s of v.sections) {
+    if(!isRecord(s)||!paragraphs(s.paragraphs))return undefined;
+    sections.push({heading:txt(s.heading,200)?s.heading:undefined,paragraphs:s.paragraphs});
+  }
+  const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-draft-'+lang+'.pdf';
+  return {title:v.title,sections,sources:[],pdf:v.pdf===pdf?pdf:undefined};
+}
 function parseTurns(value:unknown,spoken:string[]):Turn[]|undefined {
   if(!Array.isArray(value)||!value.length||value.length>2000)return undefined;
   const turns:Turn[]=[];
@@ -100,7 +112,12 @@ function parsePacket(v:unknown,id:string):Packet|null {
     const e=parseEdition(v.written[lang],id,lang);
     if(e)written[lang]=e;
   }
-  return {status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written};
+  const writtenDraft:NonNullable<Packet['writtenDraft']>={};
+  if(v.status==='draft'&&isRecord(v.writtenDraft))for(const lang of ['en','he'] as const) {
+    const e=parseWrittenDraft(v.writtenDraft[lang],id,lang);
+    if(e)writtenDraft[lang]=e;
+  }
+  return {status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
 }
 const styles=`
   .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin:0}
@@ -108,6 +125,7 @@ const styles=`
   .sh-drawer *{box-sizing:border-box}
   .sh-speaker{display:inline-block;border-radius:999px;background:#edf3f7;color:#274159;padding:2px 8px;margin-top:6px;font-size:12px;font-weight:700}
   .sh-speaker[data-audience=true]{background:#dcefeb;color:#12473f}
+  .sh-written-draft{flex-basis:100%;margin:0;padding:8px 11px;background:#fff3d8;color:#614004;border-radius:6px;font-size:13px;font-weight:650;line-height:1.45}
   .sh-head{padding:calc(15px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid #dce4eb;background:#f8fbfb}
   .sh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .sh-kicker{font-size:11px;letter-spacing:.14em;font-weight:800;color:#086368}
@@ -186,7 +204,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
         if(!r.ok)throw Error('Transcript fetch failed');
         return parsePacket(await r.json(),recordingId);
       })
-      .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');setLang(v?.written.en?'en':v?.written.he?'he':'en');}})
+      .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');const options=v?.status==='draft'?v.writtenDraft:v?.written;setLang(options?.en?'en':options?.he?'he':'en');}})
       .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
     return ()=>abort.abort();
   },[recordingId,retry]);
@@ -215,7 +233,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     return ()=>{changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
   },[]);
   useEffect(()=>{body.current?.scrollTo(0,0)},[mode,lang]);
-  const display=packet?.written[lang];
+  const draftEdition=packet?.status==='draft';
+  const availableEditions=draftEdition?packet?.writtenDraft:packet?.written;
+  const display=availableEditions?.[lang];
   const speakerLabel:Record<Speaker,string>={rabbi:'Rabbi',audience:'Audience question',unclear:'Speaker unclear'};
   return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} aria-label="Shivti study sidebar">
         <header className="sh-head">
@@ -247,12 +267,15 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
             {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
             {!!display&&<>
               <div className="sh-edition-tools">
+                {draftEdition&&<p className="sh-written-draft" role="note" dir={lang==='he'?'rtl':'ltr'} lang={lang}>{lang==='he'
+                  ? 'טיוטה בעריכת בינה מלאכותית. הנוסח לא עבר ביקורת אנושית ואינו ציטוט מפי הרב.'
+                  : 'Unreviewed AI-written draft. This is an adaptation, not the Rabbi’s exact words.'}</p>}
                 <div className="sh-edition-languages" role="group" aria-label="Written Shiur language">
-                  {(['en','he'] as const).filter(l=>packet?.written[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
+                  {(['en','he'] as const).filter(l=>availableEditions?.[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
                 </div>
-                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?'הורדת PDF בעברית':'Download English PDF'} lang={lang} dir={lang==='he'?'rtl':'ltr'} download href={display.pdf}>
+                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?(draftEdition?'הורדת טיוטת PDF בעברית':'הורדת PDF בעברית'):(draftEdition?'Download English draft PDF':'Download English PDF')} lang={lang} dir={lang==='he'?'rtl':'ltr'} download href={display.pdf}>
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-                  {lang==='he'?'הורדת PDF':'Download PDF'}
+                  {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת PDF'):(draftEdition?'Download draft PDF':'Download PDF')}
                 </a>}
               </div>
               <article className="sh-edition" aria-labelledby="shivti-written-title" dir={lang==='he'?'rtl':'ltr'} lang={lang}>
