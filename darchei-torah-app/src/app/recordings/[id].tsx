@@ -8,7 +8,8 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { recordingFolderLabel, toListenerRecording } from '@/lib/public-recordings';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel, type RecordingBrowseMetadata } from '@/components/recording-browse-metadata';
 import { apiUrl } from '@/lib/api';
-import { ShiurStudy } from '@/components/shiur-study';
+import { ShiurStudy, usePlayShiurForStudy } from '@/components/shiur-study';
+import { getCachedPublicJson } from '@/lib/public-api-cache';
 
 type Recording = RecordingBrowseMetadata & {
   id: string;
@@ -46,6 +47,7 @@ export default function RecordingDetailsPage() {
   const validId = typeof id === 'string' && /^[-A-Za-z0-9_:]{1,180}$/.test(id) ? id : null;
   const router = useRouter();
   const { play, isFavorite, toggleFavorite, addToQueue, activeRecording, status, seekTo, player } = useListener();
+  const playForStudy = usePlayShiurForStudy();
   const [details, setDetails] = useState<{recording:Recording;related:Recording[]} | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +72,17 @@ export default function RecordingDetailsPage() {
   }, [validId, attempt]);
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
   const queuedSet = recording ? [toListenerRecording(recording), ...related.map(toListenerRecording)] : [];
+  const startStudyAudio = () => {
+    if (!validId) return;
+    if (queuedSet[0]) { playForStudy(queuedSet[0], queuedSet); return; }
+    const saved = getCachedPublicJson<{recordings?:Recording[]}>('/api/home?summary=1',true)?.recordings?.find(item=>item.id===validId);
+    if (saved) { playForStudy(toListenerRecording(saved)); return; }
+    const known = activeRecording?.id===validId ? activeRecording : toListenerRecording({
+      id: validId, name: 'Recording', title: 'Recording',
+      streamUrl: `/api/recordings/${encodeURIComponent(validId)}`,
+    });
+    playForStudy(known);
+  };
   const skipSeconds = recording && typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0 && recording.shiurSkipEnabled !== false ? recording.shiurStartSeconds : null;
   const showSkipButton = skipSeconds !== null && status.currentTime < skipSeconds - 1 && (status.duration <= 0 || status.duration > skipSeconds);
   const coverUrl = recording?.coverUrl || recording?.rabbiPhotoUrl;
@@ -88,7 +101,7 @@ export default function RecordingDetailsPage() {
       </> : <View accessibilityRole="progressbar" accessibilityLabel="Loading recording details" style={styles.detailLoader}><ActivityIndicator color="#2d6cdf" /><Text style={styles.meta}>Loading recording details…</Text></View>}
     </View>}
     <View style={styles.actions}>{recording && <><Pressable onPress={() => play(toListenerRecording(recording), queuedSet)} style={styles.primary}><Text style={styles.primaryText}>▶  Play recording</Text></Pressable><Pressable onPress={() => toggleFavorite(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>{isFavorite(recording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable onPress={() => addToQueue(toListenerRecording(recording))} style={styles.secondary}><Text style={styles.secondaryText}>＋ Queue</Text></Pressable><Pressable onPress={() => triggerDownload(recording.id, title)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download</Text></Pressable></>}
-      {Platform.OS === 'web' && validId && <ShiurStudy key={validId} recordingId={validId} title={title} rabbi={recording?.rabbiName || undefined} rabbiHref={recordingBrowseHref('rabbis', recording?.rabbiId)} startOpen={study === 'transcript'} />}
+      {Platform.OS === 'web' && validId && <ShiurStudy key={validId} recordingId={validId} title={title} rabbi={recording?.rabbiName || undefined} rabbiHref={recordingBrowseHref('rabbis', recording?.rabbiId)} startOpen={study === 'transcript'} onPlay={startStudyAudio} />}
     </View>{recording && showSkipButton && <Pressable accessibilityLabel={`Skip to shiur at ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`} onPress={() => { if (activeRecording?.id === recording.id) { seekTo(skipSeconds); if (!status.playing) player.play(); } else { play(toListenerRecording(recording), queuedSet, skipSeconds); } }} style={styles.skipButton}><Text style={styles.skipButtonText}>{`Skip to Shiur · ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`}</Text></Pressable>}{related.length > 0 && <><Text style={styles.heading}>Related recordings</Text>{related.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>)}</>}</ScrollView></SafeAreaView>;}
   function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
   const styles = StyleSheet.create({ hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 880, padding: 24, paddingTop: 44, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginBottom: 24, maxWidth: 360, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 } });
