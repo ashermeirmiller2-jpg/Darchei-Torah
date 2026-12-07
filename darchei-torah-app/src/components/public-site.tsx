@@ -12,6 +12,7 @@ import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
+import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
@@ -614,7 +615,7 @@ export function CategoryShelf({ categories }: { categories: Category[] }) {
 
 function HolidayShelves({ shelves }: { shelves?: HomePayload['holidayShelves'] }) {
   return <>{shelves?.map(({ name, recordings }) => recordings.length
-    ? <Shelf key={name} title={`Explore ${name}`} recordings={recordings} groupByRabbi />
+    ? <Shelf key={name} title={`Explore ${name}`} link={isChanukahLabel(name) ? CHANUKAH_CATEGORY_HREF : undefined} recordings={recordings} groupByRabbi />
     : <View key={name} style={styles.section}><SectionTitle title={`Explore ${name}`} /><Text style={styles.stateText}>No matching shiurim yet.</Text></View>)}</>;
 }
 
