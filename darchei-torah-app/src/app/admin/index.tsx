@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { AdminLogin, AdminShell, useAdminSession } from '@/components/admin-shell';
 
 const groups=[
-  {label:'Library',links:[['Recordings','Edit titles, playback details and visibility.','recordings'],['Rabbis','Manage profiles and shared covers.','rabbis']]},
-  {label:'Home screen',links:[['Featured','Choose the shiurim listeners see first.','featured'],['Carousel','Arrange the home screen highlights.','carousel'],['Covers','Manage library artwork.','covers']]},
+  {label:'Library',links:[['Recordings','Edit titles, playback details and visibility.','recordings'],['Upload recording','Choose a recording from this device and send it to Drive.','recording-upload'],['Rabbis','Manage profiles and shared covers.','rabbis']]},
+  {label:'Home screen',links:[['Featured','Choose the shiurim listeners see first.','featured'],['Carousel','Arrange the home screen highlights.','carousel'],['Covers','Manage library artwork.','covers'],['Contributors','Edit the names shown in the website footer.','contributors']]},
   {label:'Operations',links:[['Analytics','Review listening activity.','analytics'],['Hotline greetings','Manage recognized callers.','hotline-contacts']]}
 ];
 export default function AdminDashboard(){

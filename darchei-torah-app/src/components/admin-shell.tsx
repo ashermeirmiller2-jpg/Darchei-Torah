@@ -7,9 +7,9 @@ import { apiUrl } from '@/lib/api';
 export const adminApiUrl = apiUrl;
 export type AdminHeaders = { Authorization: string };
 
-export async function adminFetch(token: string, path: string, init: RequestInit = {}) {
+export async function adminFetch(token: string, path: string, init: RequestInit = {}, timeoutMs = 30000) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(adminApiUrl(path), {
       ...init,
@@ -26,8 +26,8 @@ export async function adminFetch(token: string, path: string, init: RequestInit 
 
 const sections = [
   { name: 'Workspace', links: [['Overview', '/admin']] },
-  { name: 'Library', links: [['Recordings', '/admin/recordings'], ['Categories', '/admin/categories'], ['Rabbis', '/admin/rabbis'], ['Artwork', '/admin/covers']] },
-  { name: 'Homepage', links: [['Featured shiurim', '/admin/featured'], ['Carousel', '/admin/carousel']] },
+  { name: 'Library', links: [['Recordings', '/admin/recordings'], ['Upload recording', '/admin/recording-upload'], ['Categories', '/admin/categories'], ['Rabbis', '/admin/rabbis'], ['Artwork', '/admin/covers']] },
+  { name: 'Homepage', links: [['Featured shiurim', '/admin/featured'], ['Carousel', '/admin/carousel'], ['Contributors', '/admin/contributors']] },
   { name: 'Operations', links: [['Analytics', '/admin/analytics'], ['Hotline greetings', '/admin/hotline-contacts']] },
 ];
 const sessionListeners = new Set<(token:string|null)=>void>();

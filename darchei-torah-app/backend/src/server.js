@@ -18,6 +18,7 @@ const { PassThrough, Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const express = require('express');
 const multer = require('multer');
+const { registerRecordingAdmin } = require('./recording-admin');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
 const { categoryValidationError, compareCategories, deleteCategoryAndPromoteChildren, findCategoryForFolderPath, getCategoryPath, getDescendantCategoryIds, normalizeCategoryCalendarSettings, updateCategory, validateCategoryParent } = require('./category-tree');
 const { getDateAwareFeaturedRecordings, getHomepageFeaturedRecordings, getHolidayShelves, getRecordingsForThisWeekParsha, getThisWeekParsha, getNextParshaChange, getWeeklyParshaSourceCategoryId, initializeHomeCalendar } = require('./home-calendar');
@@ -909,6 +910,7 @@ const defaultContent = {
   announcements: [],
   collections: [],
   carousel: [],
+  contributors: [],
 };
 async function readContent() { const bytes = await readStoredFile('content.json'); return bytes ? { ...defaultContent, ...JSON.parse(bytes.toString('utf8')) } : { ...defaultContent }; }
 async function writeContentRaw(content) { await writeStoredFile('content.json', `${JSON.stringify(content, null, 2)}\n`, 'Update Shivti CMS content'); categorySnapshot=null; if (hotlineCatalogCache) hotlineCatalogCache.expiresAt = 0; }
@@ -2059,6 +2061,7 @@ app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
     const parentId = String(req.query.parentId || folderId);
     const imported = [breitowitzProfile,kestenbaumProfile].find(profile => parentId===profile.id || parentId.startsWith(profile===breitowitzProfile?'breitowitz-':'kestenbaum-'));
     if (imported) {
+      if (req.query.upload === '1') return res.status(404).json({error:'Choose a folder in Google Drive.'});
       const records=(await getTorahAnytimeRecordings()).filter(r=>r.rabbiId===imported.id);
       const library=folderLibrary(records,imported,parentId);
       if (!library) return res.status(404).json({error:'Folder not found'});
@@ -2066,7 +2069,7 @@ app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
     }
     const parent = await assertFolderUnderRoot(parentId);
     const contents = await listDriveContents(parentId);
-    res.json({ folder: parent, folders: [...contents.folders,...(parentId===folderId?[breitowitzProfile,kestenbaumProfile]:[])].map((child) => publicFolder(child, parentId)) });
+    res.json({ folder: parent, folders: [...contents.folders,...(parentId===folderId && req.query.upload!=='1'?[breitowitzProfile,kestenbaumProfile]:[])].map((child) => publicFolder(child, parentId)) });
   } catch (error) {
     console.error('admin drive folders failed', safeErrorCode(error));
     res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to browse Drive folders', code: safeErrorCode(error) });
@@ -2180,6 +2183,21 @@ app.get('/api/admin/featured', requireAdmin, async (_req, res) => {
       ({id, title, rabbiName, source, category, coverUrl:coverUrl || rabbiPhotoUrl, recordedDateLabel, featuredMode});
     res.json({ live: featuredShiurim.map(compact), library: recordings.filter(r => hasDisplayableRecordingTitle(r.title)).map(compact) });
   } catch { res.status(500).json({error:'Unable to load Featured Shiurim'}); }
+});
+registerRecordingAdmin(app,{
+  multer,google,requireAdmin,rootFolderId:folderId,readContent,mutateContent,
+  onUploaded(destination){
+    const invalidate=()=>{
+      driveContentsCache.delete(destination);
+      invalidateRecordingDiscovery();
+      categorySnapshot=null;
+      if(hotlineCatalogCache) hotlineCatalogCache.expiresAt=0;
+    };
+    invalidate();
+    // A listing started before the upload may still fill an older snapshot.
+    const pending=[driveContentsPromises.get(destination),discoveryPromise].filter(Boolean);
+    if(pending.length) void Promise.allSettled(pending).then(invalidate);
+  },
 });
 app.get('/api/admin/recordings', requireAdmin, async (_req, res) => { try { const [content, covers, discovery, imports] = await Promise.all([readContent(), readMapping(), getRecordingDiscovery(), getTorahAnytimeRecordings()]); const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath })); const recordings = buildHome(content, files, covers, discovery.rootContents.folders, imports, true).recordings.map((recording) => ({ ...recording, description: recording.description || '', visible: recording.visible !== false, featured: Boolean(recording.featured), trending: Boolean(recording.trending), new: Boolean(recording.new), sortOrder: Number(recording.sortOrder || 0) })); res.json({ recordings }); } catch { res.status(500).json({ error: 'Unable to load recordings' }); } });
 app.get('/api/admin/discovery-diagnostics', requireAdmin, async (_req, res) => {
