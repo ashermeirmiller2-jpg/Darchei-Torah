@@ -1,3 +1,4 @@
+import { ContributorFooter } from '@/components/contributor-footer';
 import { useRecordingSort } from '@/components/recording-sort';
 import { StackBrowser } from '@/components/stack-browser';
 import { Image } from 'expo-image';
@@ -10,6 +11,7 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
@@ -87,7 +89,10 @@ function BrandedCover({ style }: { style: object }) {
   return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={shivtiLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
-export function PublicHeader({ query, setQuery }: { query: string; setQuery: (value: string) => void }) {
+export function PublicHeader({ query: value, setQuery: update }: { query?: string; setQuery?: (value: string) => void } = {}) {
+  const [localQuery, setLocalQuery] = useState('');
+  const query = value ?? localQuery;
+  const setQuery = update ?? setLocalQuery;
   const router = useRouter();
   const pathname = usePathname();
   const { activeRecording } = useListener();
@@ -125,7 +130,7 @@ export function PublicHeader({ query, setQuery }: { query: string; setQuery: (va
         </Pressable>
       </Link>
 
-      <View style={[styles.search, isMobile && styles.searchMobile]}>
+      <View style={[styles.search, Platform.OS === 'web' && styles.wrapperUnboxed, isMobile && styles.searchMobile]}>
         <View style={styles.searchIcon}><PublicIcon name="search" size={18} color={design.colors.muted} /></View>
         <TextInput
           accessibilityLabel="Search shiurim"
@@ -615,12 +620,22 @@ function HolidayShelves({ shelves }: { shelves?: HomePayload['holidayShelves'] }
 
 function PublicFolderView({ folderId }: { folderId: string }) {
   const router = useRouter();
-  const [payload, setPayload] = useState<FolderPayload | null>(null);
+  const path = `/api/recordings/folder/${encodeURIComponent(folderId)}`;
+  const [payload, setPayload] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(path, true) || getSavedCatalogFolder<Recording>(folderId) || null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setPayload(null); setError(null); fetch(apiUrl(`/api/recordings/folder/${encodeURIComponent(folderId)}`)).then(async (response) => { const value = await response.json() as FolderPayload; if (!response.ok) throw new Error(value.error || 'Unable to load the folder'); setPayload(value); }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to load the folder')); }, [folderId]);
+  const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    void fetchPublicJson<FolderPayload>(path)
+      .then((value) => { if (active) setPayload(value); })
+      .catch(() => { if (active) setError('The folder could not refresh.'); });
+    return () => { active = false; };
+  }, [path, retry]);
   const folderSort=useRecordingSort(payload?.recordings || []);
   const openFolder = (folder: DriveFolder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never);
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color={design.colors.accent} size="large" /></View>}{error && <View style={styles.state}><Text style={styles.stateTitle}>The folder is unavailable</Text><Text style={styles.stateText}>{error}</Text></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" />{folderSort.control}<View style={styles.recordingGrid}>{folderSort.sorted.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query={query} setQuery={setQuery} /><Pressable accessibilityLabel="Back to recordings" onPress={() => router.back()} style={folderStyles.backButton}><Text style={folderStyles.backText}>← Back</Text></Pressable>{!payload && !error && <View style={styles.state}><ActivityIndicator color={design.colors.accent} size="large" /></View>}{error && <View style={styles.state}><Text accessibilityRole="alert" style={styles.stateText}>{payload ? 'Showing saved recordings. The folder could not refresh.' : error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable></View>}{payload && <><Text style={styles.pageEyebrow}>RECORDINGS</Text><Text style={styles.pageTitle}>{payload.folder?.name || 'Folder'}</Text>{Boolean(payload.folders?.length) && <View style={styles.section}><SectionTitle title="Folders" /><View style={folderStyles.folderGrid}>{payload.folders?.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => openFolder(folder)} />)}</View></View>}<View style={styles.section}><SectionTitle title="Recordings" />{folderSort.control}<View style={styles.recordingGrid}>{folderSort.sorted.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{!payload.recordings?.length && !payload.folders?.length && <Text style={styles.stateText}>This folder is empty.</Text>}</View></>}</View></ScrollView>;
 }
 
 const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700' }, folderGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 18 }, folderCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, minHeight: 118, padding: 16, width: 220 }, folderIcon: { color: design.colors.accent, fontSize: 22, fontWeight: '800' }, folderName: { color: design.colors.ink, fontSize: 18, fontWeight: '700', marginTop: 12 }, folderDescription: { color: design.colors.muted, fontSize: 12, marginTop: 6 } });
@@ -714,7 +729,7 @@ export function PublicHome() {
   const parshaRecordings = payload?.thisWeekParshaRecordings || [];
   const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
-  if (folderId) return <PublicFolderView folderId={folderId} />;
+  if (folderId) return <PublicFolderView key={folderId} folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
@@ -736,6 +751,7 @@ export function PublicHome() {
       {continueListening.length > 0 && <DeferredSection><Shelf title="Continue Where You Left Off" recordings={continueListening} /></DeferredSection>}
       {Boolean(payload?.trending?.length) && <DeferredSection><Shelf title="Trending" recordings={payload?.trending || []} /></DeferredSection>}
     </>}
+    <ContributorFooter />
   </View></ScrollView></HomeBackdrop>;
 }
 
@@ -761,7 +777,7 @@ function HomeBackdrop({ children }: { children: ReactNode }) {
   return <View style={styles.homeBackdrop}>{children}</View>;
 }
 
-export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone, pending=false }: { pending?:boolean; title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
+export function PublicRecordingList({ title, description, recordings, subcategories = [], calendarDate, calendarTime, timeZone, pending=false, incomplete=false }: { pending?:boolean; incomplete?:boolean; title: string; description?: string; recordings: Recording[]; subcategories?: Category[]; calendarDate?: string | null; calendarTime?: string | null; timeZone?: string }) {
   const [minutes, setMinutes] = useState(35);
   const [filterEnabled, setFilterEnabled] = useState(false);
   const [limit,setLimit]=useState(24);
@@ -774,7 +790,7 @@ export function PublicRecordingList({ title, description, recordings, subcategor
   }, [filterEnabled, minutes, recordings]);
   const categorySort=useRecordingSort(filteredRecordings);
   const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader query="" setQuery={() => {}} /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={60} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View>{categorySort.control}<View style={styles.recordingGrid}>{categorySort.sorted.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={60} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View>{categorySort.control}<View style={styles.recordingGrid}>{categorySort.sorted.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !incomplete && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
 }
 
 export function PublicDirectory({ title, description, items, kind, loading, status, onRetry }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection'; loading?: boolean; status?: string; onRetry?: () => void }) {
@@ -784,7 +800,7 @@ export function PublicDirectory({ title, description, items, kind, loading, stat
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}>
     <PublicHeader query={query} setQuery={setQuery} />
     <Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>
-    {items.length > 0 && <View style={styles.directoryTools}><View style={styles.directorySearch}><PublicIcon name="search" /><TextInput accessibilityLabel={`Find ${title.toLowerCase()}`} value={filter} onChangeText={setFilter} placeholder={kind === 'rabbi' ? 'Find a Rabbi…' : `Find ${title.toLowerCase()}…`} placeholderTextColor={design.colors.muted} style={styles.directoryInput} /></View><Text style={styles.stateText}>{matches.length} {kind === 'rabbi' ? 'Rabbis' : 'results'}</Text></View>}
+    {items.length > 0 && <View style={styles.directoryTools}><View style={[styles.directorySearch, Platform.OS === 'web' && styles.wrapperUnboxed]}><PublicIcon name="search" /><TextInput accessibilityLabel={`Find ${title.toLowerCase()}`} value={filter} onChangeText={setFilter} placeholder={kind === 'rabbi' ? 'Find a Rabbi…' : `Find ${title.toLowerCase()}…`} placeholderTextColor={design.colors.muted} style={styles.directoryInput} /></View><Text style={styles.stateText}>{matches.length} {kind === 'rabbi' ? 'Rabbis' : 'results'}</Text></View>}
     {loading && !items.length && <View style={styles.state}><ActivityIndicator color={design.colors.accent} /><Text style={styles.stateText}>Loading {title.toLowerCase()}…</Text></View>}
     {status && <View style={styles.refreshNotice}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}
     {kind === 'rabbi' ? <View style={styles.rabbiGrid}>{matches.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{matches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
@@ -951,6 +967,7 @@ const styles = StyleSheet.create({
   adminLinkButton: { paddingHorizontal: 12, paddingVertical: 8 },
   adminLinkText: { color: '#8598b8', fontSize: 12, fontWeight: '700' },
   search: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', minHeight: 48, paddingHorizontal: 12, maxWidth: '100%', width: 350 },
+  wrapperUnboxed: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingHorizontal: 0 },
   searchMobile: { flexBasis: '100%', width: '100%' },
   searchIcon: { justifyContent: 'center', marginRight: 9 },
   searchInput: { color: design.colors.ink, flex: 1, fontSize: 13, minWidth: 0, paddingVertical: 12 },
