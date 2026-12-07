@@ -1,11 +1,12 @@
 import { getCachedPublicJson } from '@/lib/public-api-cache';
+import { CHANUKAH_CATEGORY_ID, matchesChanukahCatalogRecording } from '@/lib/chanukah-topic';
 
 type CatalogCrumb = { id?: string; name: string; hotlineId?: string | null };
 type CatalogRecording = {
   id: string;
   rabbiId?: string | null;
   categoryId?: string | null;
-  categoryPath?: readonly { id?: string }[];
+  categoryPath?: readonly { id?: string; name?: string }[];
   folderPath?: readonly CatalogCrumb[];
   recordedAt?: string | null;
   createdTime?: string | null;
@@ -76,8 +77,9 @@ export function getSavedCatalogCategory<R extends CatalogRecording, C extends Ca
     }
     pending = next;
   }
-  // The live API can include more recordings through tag and calendar rules.
-  // Only show explicit category matches from the saved catalog, never name guesses.
-  const recordings = home?.recordings?.filter(r => (r.categoryId && known.has(r.categoryId)) || r.categoryPath?.some(c => c.id === id));
+  // The live API also has holiday rules. Mirror Chanukah's exact matching
+  // fields from the saved public catalog if the direct category API is down.
+  const recordings = home?.recordings?.filter(r => (r.categoryId && known.has(r.categoryId)) || r.categoryPath?.some(c => c.id === id)
+    || (id === CHANUKAH_CATEGORY_ID && matchesChanukahCatalogRecording(r)));
   return { category, subcategories, recordings: recordings?.length ? recordings : undefined };
 }
