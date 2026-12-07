@@ -1,3 +1,4 @@
+import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { Link, usePathname } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -32,6 +33,7 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
   const [request,setRequest]=useState<Request|null>(null);
   const nextRevision=useRef(0);
   const open=useCallback((info:StudyInfo, trigger?:unknown)=>{
+    if(!hasFullTranscript(info.recordingId))return;
     const element=typeof HTMLElement!=='undefined'&&trigger instanceof HTMLElement?trigger:
       typeof document!=='undefined'&&typeof HTMLElement!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
     setRequest({...info,pathname,revision:++nextRevision.current,trigger:element});
@@ -121,6 +123,7 @@ function parsePacket(v:unknown,id:string):Packet|null {
 }
 const styles=`
   .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin:0}
+  .sh-unavailable{font:15px system-ui;color:#526479;margin:0;padding:.66rem 0}
   .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:auto;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
   .sh-drawer *{box-sizing:border-box}
   .sh-speaker{display:inline-block;border-radius:999px;background:#edf3f7;color:#274159;padding:2px 8px;margin-top:6px;font-size:12px;font-weight:700}
@@ -173,13 +176,16 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,on
   const {selectedId,open,refresh}=useShiurStudy();
   const launcher=useRef<HTMLButtonElement>(null);
   const launchedFromLink=useRef<string|null>(null);
+  const available=hasFullTranscript(recordingId);
   useEffect(()=>{
+    if(!available)return;
     const info={recordingId,title,rabbi,rabbiHref};
     if(startOpen&&launchedFromLink.current!==recordingId){
       launchedFromLink.current=recordingId;
       open(info,launcher.current);
     } else refresh(info);
-  },[startOpen,recordingId,title,rabbi,rabbiHref,open,refresh]);
+  },[available,startOpen,recordingId,title,rabbi,rabbiHref,open,refresh]);
+  if(!available)return startOpen?<p role="status" className="sh-unavailable">This shiur’s full transcript isn’t available yet.</p>:null;
   const expanded=selectedId===recordingId;
   return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onClick={event=>{
     onPlay?.();
@@ -202,7 +208,8 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
       .then(async r=>{
         if(r.status===404||(r.ok&&!r.headers.get('content-type')?.includes('application/json')))return null;
         if(!r.ok)throw Error('Transcript fetch failed');
-        return parsePacket(await r.json(),recordingId);
+        const parsed=parsePacket(await r.json(),recordingId);
+        return parsed?.status==='excerpt'?null:parsed;
       })
       .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');const options=v?.status==='draft'?v.writtenDraft:v?.written;setLang(options?.en?'en':options?.he?'he':'en');}})
       .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
