@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
-type Packet = {status: 'ready'|'excerpt'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
+type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; written: Partial<Record<'en'|'he',Edition>>};
 type Props = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; startOpen?: boolean};
 type Mode = 'transcript'|'written';
 type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
@@ -35,8 +35,9 @@ function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
   return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
 function parsePacket(v:unknown,id:string):Packet|null {
-  if(!isRecord(v)||v.version!==2||v.recordingId!==id||(v.status!=='ready'&&v.status!=='excerpt')||!paragraphs(v.paragraphs))return null;
+  if(!isRecord(v)||v.version!==2||v.recordingId!==id||(v.status!=='ready'&&v.status!=='excerpt'&&v.status!=='draft')||!paragraphs(v.paragraphs))return null;
   if(v.status==='ready'&&v.reviewed!==true)return null;
+  if(v.status==='draft'&&v.reviewed!==false)return null;
   const written:Packet['written']={};
   if(v.status==='ready'&&isRecord(v.written))for(const lang of ['en','he'] as const){
     const e=parseEdition(v.written[lang],id,lang);
@@ -61,6 +62,8 @@ const styles=`
   .sh-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px calc(24px + env(safe-area-inset-bottom));font-size:16px;line-height:1.75}
   .sh-body p{margin:0 0 1em;overflow-wrap:anywhere}
   .sh-note{background:#edf5f4;border-radius:10px;padding:.7rem .85rem;font-size:14px;line-height:1.5}
+  .sh-draft-note{background:#fff6dd;color:#604505;border:1px solid #e2cc87;border-inline-start:4px solid #a87412}
+  .sh-draft-note strong{display:block;margin-block-end:2px}
 
   .sh-drawer[data-reading-mode=written]{width:min(690px,100vw)}
   .sh-body[data-written-ready=true]{background:#f5f8f8;padding:0 0 calc(22px + env(safe-area-inset-bottom));scroll-padding-top:68px}
@@ -144,6 +147,7 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false}:P
           {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
+            {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>AI-generated transcript · Not reviewed</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
             <article aria-label="Spoken transcript">{packet.paragraphs.map((p,i)=><p key={i} dir="auto">{p}</p>)}</article>
           </>}
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
