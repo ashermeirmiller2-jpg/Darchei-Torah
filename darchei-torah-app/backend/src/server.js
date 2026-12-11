@@ -168,8 +168,12 @@ async function streamGrowingMp3(progress, frame, res, onStart, deadline) {
 
 async function streamAudioFromOffset(entry, offsetSeconds, res, onStart, rate = 1, deadline = performance.now() + 3800, segmentEnd = 0) {
   const frame = rate === 1 && entry.index?.position(offsetSeconds, true);
-  if (frame) return streamCachedAudio(entry, res, frame.start, () =>
-    onStart({ offsetSeconds: frame.offsetSeconds, duration: entry.index.duration }));
+  if (frame) {
+    const next = segmentEnd && segmentEnd + 1 < entry.index.duration ? entry.index.position(segmentEnd) : null;
+    return streamCachedAudio(entry, res, frame.start, () =>
+      onStart({ offsetSeconds: frame.offsetSeconds, duration: entry.index.duration,
+        ...(next ? { segmentEnd: next.offsetSeconds } : {}) }), next ? next.start - 1 : entry.size - 1);
+  }
   if (hotlineSeeksInFlight >= 3) throw new Error('Audio seeking is busy. Please retry.');
   hotlineSeeksInFlight += 1;
   let transcoder;
@@ -189,9 +193,9 @@ async function streamAudioFromOffset(entry, offsetSeconds, res, onStart, rate = 
     transcoder = spawn(process.env.FFMPEG_PATH || 'ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-ss', String(offset), '-i', entry.path,
       '-map', '0:a:0', '-vn', '-map_metadata', '-1',
+      ...(segmentEnd ? ['-t', String((segmentEnd - offset) / rate)] : []),
       ...(copyMp3 ? ['-c:a', 'copy'] : [
         ...(rate !== 1 ? ['-af', `atempo=${rate}`] : []),
-        ...(segmentEnd ? ['-t', String((segmentEnd - offset) / rate)] : []),
         '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k',
       ]),
       '-f', 'mp3', 'pipe:1',
@@ -1828,6 +1832,16 @@ app.get(['/api/hotline/audio/:token', '/api/hotline/audio/:token/audio', '/api/h
     // a retry from the origin does not repeat the same oversized response.
     const segmentEnd = offset + hotlineSegmentSeconds * Math.min(rate, 1);
     if (token.playbackId && (token.unknownDuration || token.duration > segmentEnd + 1)) {
+      const cached = await hotlineAudioCache.get(token);
+      if (cached?.path) {
+        prepareStream(cached);
+        const duration = cached.index?.valid ? cached.index.duration : token.duration;
+        return await streamAudioFromOffset(cached, offset, res, onStart, rate, deadline,
+          duration > segmentEnd + 1 ? segmentEnd : 0);
+      }
+      // Build one shared seekable copy during playback, including bounded plays.
+      // Subsequent skips reuse it instead of reopening the upstream recording.
+      if (req.method !== 'HEAD') hotlineAudioCache.open(token, openHotlineCacheSource).then(prepareStream).catch(() => {});
       return await streamHotlineLiveSeek(token, offset, res, onStart, rate, deadline, segmentEnd);
     }
     const seek = offset || rate !== 1;
