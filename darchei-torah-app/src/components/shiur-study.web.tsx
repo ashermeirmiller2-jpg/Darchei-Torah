@@ -82,6 +82,16 @@ function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
   const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-'+lang+'.pdf';
   return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
+function writtenPdfFilename(title: string, lang: 'en'|'he') {
+  // Keep both scripts readable while avoiding characters rejected in filenames.
+  const clean = title.normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/gu, ' ')
+    .replace(/[\u202a-\u202e\u2066-\u2069]/gu, '')
+    .replace(/\s+/gu, ' ')
+    .replace(/^[ .]+|[ .]+$/gu, '');
+  const stem = Array.from(clean).slice(0, 65).join('').replace(/[ .]+$/gu, '') || 'Written Shiur';
+  return stem + ' (' + (lang === 'he' ? 'Hebrew' : 'English') + ').pdf';
+}
 function parseWrittenDraft(v:unknown,id:string,lang:'en'|'he'):Edition|undefined {
   // This separate field is publisher opt-in. It cannot grant reviewed status
   // or use reviewed-edition PDF URLs. Draft source links are never rendered.
@@ -280,7 +290,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
                 <div className="sh-edition-languages" role="group" aria-label="Written Shiur language">
                   {(['en','he'] as const).filter(l=>availableEditions?.[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
                 </div>
-                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?(draftEdition?'הורדת טיוטת PDF בעברית':'הורדת PDF בעברית'):(draftEdition?'Download English draft PDF':'Download English PDF')} lang={lang} dir={lang==='he'?'rtl':'ltr'} download href={display.pdf}>
+                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?(draftEdition?'הורדת טיוטת PDF בעברית':'הורדת PDF בעברית'):(draftEdition?'Download English draft PDF':'Download English PDF')} lang={lang} dir={lang==='he'?'rtl':'ltr'} download={writtenPdfFilename(display.title || title, lang)} href={display.pdf}>
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
                   {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת PDF'):(draftEdition?'Download draft PDF':'Download PDF')}
                 </a>}
