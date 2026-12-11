@@ -82,6 +82,36 @@ function parseEdition(v:unknown, id:string, lang:'en'|'he'): Edition|undefined {
   const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-'+lang+'.pdf';
   return {title:v.title,sections,sources,pdf:v.pdf===pdf?pdf:undefined};
 }
+function transcriptRuns(text: string) {
+  const rtlScript = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+  const spans: Array<{direction: 'ltr'|'rtl'; start: number; end: number}> = [];
+  for (const match of text.matchAll(/\p{L}/gu)) {
+    const start = match.index!;
+    const end = start + match[0].length;
+    const direction = rtlScript.test(match[0]) ? 'rtl' : 'ltr';
+    const prior = spans[spans.length - 1];
+    if (prior?.direction === direction && !/[\r\n]/u.test(text.slice(prior.end, start))) prior.end = end;
+    else spans.push({direction, start, end});
+  }
+  const first = text.replace(/^\s*(?:\[[^\]\r\n]{1,60}\]\s*)+/u, '').match(/\p{L}/u);
+  const base = first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
+  const mixed = spans.some(span => span.direction === 'rtl') && spans.some(span => span.direction === 'ltr');
+  return {base, spans: mixed ? spans : []};
+}
+function TranscriptParagraph({text}: {text: string}) {
+  const {base, spans} = transcriptRuns(text);
+  if (!spans.length) return <p dir="auto">{text}</p>;
+  let offset = 0;
+  const content: ReactNode[] = [];
+  for (const span of spans) {
+    // Keep neutral punctuation at a script boundary in the parent flow.
+    if (offset < span.start) content.push(text.slice(offset, span.start));
+    content.push(<bdi key={span.start} dir={span.direction}>{text.slice(span.start, span.end)}</bdi>);
+    offset = span.end;
+  }
+  if (offset < text.length) content.push(text.slice(offset));
+  return <p dir={base}>{content}</p>;
+}
 function writtenPdfFilename(title: string, lang: 'en'|'he') {
   // Keep both scripts readable while avoiding characters rejected in filenames.
   const clean = title.normalize('NFC')
@@ -276,9 +306,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
             <article aria-label="Spoken transcript">{packet.turns
               ? packet.turns.map((turn,i)=><div key={i}>
                   {packet.turns?.[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
-                  {turn.text.split(/\n\s*\n/u).map((p,j)=><p key={j} dir="auto">{p}</p>)}
+                  {turn.text.split(/\n\s*\n/u).map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
                 </div>)
-              : packet.paragraphs.map((p,i)=><p key={i} dir="auto">{p}</p>)}</article>
+              : packet.paragraphs.map((p,i)=><TranscriptParagraph key={i} text={p}/>)}</article>
           </>}
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
             {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
