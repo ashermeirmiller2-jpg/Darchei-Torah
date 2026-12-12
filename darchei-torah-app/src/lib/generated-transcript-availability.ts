@@ -46,7 +46,8 @@ const available = new Set<string>([
   "1GrOXOLoVv3_3bLWhrknbfqY5v34Kv7Gd",
   "1aYV_sXot7EIac5I_OptyVCJo_fEsg4Oy",
   "1osSDu5XOdcSV4N5-GbhxHXvvcm8glV31",
-  "1i8xn1GCVti9nwM1bDAGp_zkeGik3zDVb"
+  "1i8xn1GCVti9nwM1bDAGp_zkeGik3zDVb",
+  "1yH8S9eZTVVrF5HNOz-gjGt-6uKn-cOYb"
 ]);
 
 export function hasFullTranscript(recordingId: string) {
