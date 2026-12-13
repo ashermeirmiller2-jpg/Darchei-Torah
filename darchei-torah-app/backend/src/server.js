@@ -17,6 +17,7 @@ const path = require('node:path');
 const { PassThrough, Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const express = require('express');
+const {createStudyIndex} = require('./study-index');
 const uploadFolders = require('./upload-folders');
 const { createDriveUploads } = require('./drive-uploads');
 const multer = require('multer');
@@ -2195,6 +2196,11 @@ app.put('/api/admin/drive/uploads/:id', requireAdmin, requireUploadSameOrigin,
       res.set('Cache-Control', 'no-store').json(await driveUploads.chunk(req.params.id, Number(req.query.offset), req.body));
     } catch (error) { uploadFailure(res, error); }
   });
+const getStudyIndex = createStudyIndex(githubRequest);
+app.get('/api/device/study-index', async (_req, res) => {
+  try { res.set('Cache-Control', 'no-store').json(await getStudyIndex()); }
+  catch (error) { res.status(503).json({error:'Study texts are temporarily unavailable. Saved texts remain on your player.'}); }
+});
 app.get('/api/rabbis', async (_req, res) => {
   try {
     // Rabbi metadata already lives in the saved catalog and root Drive folders.
