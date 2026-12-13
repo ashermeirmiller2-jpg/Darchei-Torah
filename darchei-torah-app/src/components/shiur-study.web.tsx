@@ -6,7 +6,7 @@ import { useListener, type ListenerRecording } from '@/components/listener-provi
 
 type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
-type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string};
+type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string; seferStyle?: true};
 type Speaker = 'rabbi'|'audience'|'unclear';
 type Turn = {speaker: Speaker; text: string};
 type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
@@ -132,7 +132,12 @@ function parseWrittenDraft(v:unknown,id:string,lang:'en'|'he'):Edition|undefined
     sections.push({heading:txt(s.heading,200)?s.heading:undefined,paragraphs:s.paragraphs});
   }
   const pdf='/shivti-transcripts/'+encodeURIComponent(id)+'-written-draft-'+lang+'.pdf';
-  return {title:v.title,sections,sources:[],pdf:v.pdf===pdf?pdf:undefined};
+  return {title:v.title,sections,sources:[],pdf:v.pdf===pdf?pdf:undefined,seferStyle:lang==='he'&&v.seferStyle===true?true:undefined};
+}
+// Only opted-in Hebrew Written Shiur drafts use emphasis. React escapes all text.
+function writtenEmphasis(text: string) {
+  return text.split(/(\*\*[^*\r\n]+\*\*)/u)
+    .map((part,i)=>i%2===1?<strong key={i}>{part.slice(2,-2)}</strong>:part);
 }
 function parseTurns(value:unknown,spoken:string[]):Turn[]|undefined {
   if(!Array.isArray(value)||!value.length||value.length>2000)return undefined;
@@ -331,7 +336,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
                   <h2 id="shivti-written-title" dir="auto">{display.title}</h2>
                   <p className="sh-edition-credit">{lang==='he'?'עיבוד מתוך השיעור המוקלט, לא תמלול מילה במילה':'Adapted from the recorded shiur, not a word-for-word transcript.'}</p>
                 </header>
-                {display.sections.map((s,i)=><section className="sh-edition-chapter" key={i}>{s.heading&&<h3 dir="auto">{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j}>{p}</p>)}</section>)}
+                {display.sections.map((s,i)=><section className="sh-edition-chapter" key={i}>{s.heading&&<h3 dir="auto">{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j}>{display.seferStyle?writtenEmphasis(p):p}</p>)}</section>)}
                 {!!display.sources.length&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
                   <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות':'Mareh mekomos'}</h3>
                   <ul className="sh-edition-source-list">{display.sources.map((s,i)=><li key={i}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer"><bdi>{s.label}</bdi>{' '}<bdi className="sh-source-site" lang="en">HebrewBooks ↗</bdi><span className="sh-visually-hidden"> {lang==='he'?'נפתח בכרטיסייה חדשה':'opens in a new tab'}</span></a>:<span><bdi>{s.label}</bdi></span>}</li>)}</ul>
