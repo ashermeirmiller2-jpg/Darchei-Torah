@@ -78,8 +78,8 @@ export function AdminRecordingUpload({ token }: {token:string}) {
       </fieldset>
       <form onSubmit={upload} style={{marginTop:20,display:'grid',gap:10}}>
         <label htmlFor="shivti-recording-file" style={{fontWeight:700}}>2. Select an audio file</label>
-        <input id="shivti-recording-file" ref={input} type="file" disabled={busy||browsing} accept=".mp3,.m4a,.wav,.ogg,.opus,.flac" onChange={event=>{setFile(event.currentTarget.files?.[0]||null);setUploaded(null);setMessage('');}}/>
-        <small>MP3, M4A, WAV, OGG, Opus, or FLAC. Up to 100 MB.</small>
+        <input id="shivti-recording-file" ref={input} type="file" disabled={busy||browsing} accept=".mp3,.m4a,.wav,.oga,.ogg,.opus,.flac" onChange={event=>{setFile(event.currentTarget.files?.[0]||null);setUploaded(null);setMessage('');}}/>
+        <small>MP3, M4A, WAV, OGA, OGG, Opus, or FLAC. Up to 100 MB.</small>
         <button disabled={!listReady||!file} type="submit" style={{minHeight:44,justifySelf:'start',paddingInline:20}}>
           {busy?'Uploading…':'Upload to selected folder'}
         </button>

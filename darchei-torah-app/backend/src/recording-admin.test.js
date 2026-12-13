@@ -13,6 +13,9 @@ test('normalizes contributor names, deduplicates, and supports removing all',()=
 test('accepts Hebrew and mixed file names, rejects traversal and unsupported audio formats',()=>{
   assert.deepEqual(uploadMetadata('חנוכה   3.MP3'),{name:'חנוכה   3.MP3',mimeType:'audio/mpeg',demuxer:'mp3'});
   assert.equal(uploadMetadata('shiur.m4a').mimeType,'audio/mp4');
+  assert.deepEqual(uploadMetadata('שיעור.oga'),{name:'שיעור.oga',mimeType:'audio/ogg',demuxer:'ogg'});
+  assert.equal(uploadMetadata('shiur.OGA').demuxer,'ogg');
+  assert.throws(()=>uploadMetadata('clip.oga.exe'),{uploadStatus:415});
   assert.throws(()=>uploadMetadata('../clip.mp3'),{uploadStatus:400});
   assert.throws(()=>uploadMetadata('folder\\clip.mp3'),{uploadStatus:400});
   assert.throws(()=>uploadMetadata('clip.mp3.exe'),{uploadStatus:415});

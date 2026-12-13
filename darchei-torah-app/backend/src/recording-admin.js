@@ -13,7 +13,7 @@ const maxContributorChars = 80;
 const driveFolder = 'application/vnd.google-apps.folder';
 const fileTypes = {
   mp3: ['audio/mpeg','mp3'], m4a: ['audio/mp4','mov'], wav: ['audio/wav','wav'],
-  ogg: ['audio/ogg','ogg'], opus: ['audio/ogg','ogg'], flac: ['audio/flac','flac'],
+  oga: ['audio/ogg','ogg'], ogg: ['audio/ogg','ogg'], opus: ['audio/ogg','ogg'], flac: ['audio/flac','flac'],
 };
 const run = promisify(execFile);
 function idOk(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(id); }
@@ -23,7 +23,7 @@ function uploadMetadata(originalName) {
   if (!name || name.length > 180 || /[\/\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name))
     throw fail(400, 'Use a file name under 180 characters with no slashes or control characters.');
   const kind = extname(name).slice(1).toLowerCase();
-  if (!Object.hasOwn(fileTypes, kind)) throw fail(415, 'Choose an MP3, M4A, WAV, OGG, Opus, or FLAC audio file.');
+  if (!Object.hasOwn(fileTypes, kind)) throw fail(415, 'Choose an MP3, M4A, WAV, OGA, OGG, Opus, or FLAC audio file.');
   const [mimeType, demuxer] = fileTypes[kind];
   return { name, mimeType, demuxer };
 }
