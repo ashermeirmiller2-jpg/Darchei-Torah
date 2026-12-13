@@ -17,6 +17,8 @@ const path = require('node:path');
 const { PassThrough, Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const express = require('express');
+const uploadFolders = require('./upload-folders');
+const { createDriveUploads } = require('./drive-uploads');
 const multer = require('multer');
 const { registerRecordingAdmin } = require('./recording-admin');
 const { allowedMimeTypes, isValidImage, maxImageBytes } = require('./image-validation');
@@ -2110,6 +2112,89 @@ app.get('/api/admin/drive/folders', requireAdmin, async (req, res) => {
     res.status(safeErrorCode(error) === 'drive_folder_not_found' ? 404 : 500).json({ error: 'Unable to browse Drive folders', code: safeErrorCode(error) });
   }
 });
+let driveWriteClient;
+async function getDriveForWriting() {
+  if (driveWriteClient) return driveWriteClient;
+  const clientId = process.env.GOOGLE_DRIVE_UPLOAD_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_DRIVE_UPLOAD_CLIENT_SECRET;
+  const refreshToken = process.env.GOOGLE_DRIVE_UPLOAD_REFRESH_TOKEN;
+  let auth;
+  if (clientId && clientSecret && refreshToken) {
+    auth = new google.auth.OAuth2(clientId, clientSecret);
+    auth.setCredentials({ refresh_token: refreshToken });
+  } else {
+    auth = new google.auth.GoogleAuth({ credentials: getCredentials(), scopes: ['https://www.googleapis.com/auth/drive'], clientOptions: { transporterOptions: { timeout: 15000 } } });
+  }
+  await withDeadline(auth.getAccessToken(), 12000, 'Drive authorization timed out');
+  driveWriteClient = google.drive({ version: 'v3', auth, timeout: 15000 });
+  return driveWriteClient;
+}
+
+function requireUploadSameOrigin(req, res, next) {
+  const origin = req.get('origin');
+  if (!origin) return next();
+  try {
+    const parsed = new URL(origin);
+    const allowed = ['https://shivtitorah.com', 'https://www.shivtitorah.com', 'https://darchei-torah.onrender.com'];
+    if (parsed.host === req.get('host') || allowed.includes(parsed.origin)) return next();
+  } catch (error) {
+    return res.status(403).json({ error: 'Invalid request origin' });
+  }
+  return res.status(403).json({ error: 'Cross-origin upload access is not permitted' });
+}
+app.get('/api/admin/drive/upload-folders', requireAdmin, requireUploadSameOrigin, async (req, res) => {
+  try {
+    const id = req.query.parentId === undefined ? uploadFolders.ROOT_ID : req.query.parentId;
+    res.set('Cache-Control', 'no-store').json(await uploadFolders.browse(await getDriveForWriting(), id));
+  } catch (error) {
+    const status = error.uploadFolderError ? error.status : 500;
+    if (status === 500) console.error('upload folder browse failed', safeErrorCode(error));
+    res.status(status).json({ error: status === 500 ? 'Unable to browse upload folders' : error.message });
+  }
+});
+app.post('/api/admin/drive/upload-folders', requireAdmin, requireUploadSameOrigin, async (req, res) => {
+  try {
+    const parentId = req.body?.parentId;
+    const folder = await uploadFolders.create(await getDriveForWriting(), parentId, req.body?.name);
+    driveContentsCache.delete(parentId);
+    invalidateRecordingDiscovery();
+    res.status(201).json({ folder });
+  } catch (error) {
+    const status = error.uploadFolderError ? error.status : 500;
+    if (status === 500) console.error('upload folder creation failed', safeErrorCode(error));
+    res.status(status).json({ error: status === 500 ? 'Unable to create Drive folder' : error.message });
+  }
+});
+const driveUploads = createDriveUploads({
+  directory: path.join(dataDirectory, 'private-upload-sessions'),
+  getDrive: getDriveForWriting,
+  invalidate: (parentId) => { driveContentsCache.delete(parentId); invalidateRecordingDiscovery(); },
+});
+function uploadFailure(res, error) {
+  if (error.uploadError || error.uploadFolderError)
+    return res.status(error.status).json({ error: error.message, retryable: error.retryable === true });
+  const reason = error.response?.data?.error?.errors?.[0]?.reason;
+  if (reason === 'storageQuotaExceeded') return res.status(503).json({
+    error: 'Drive storage authorization is required. Configure a user upload account or a writable shared drive.', retryable: false,
+  });
+  console.error('Drive recording upload failed', safeErrorCode(error));
+  return res.status(502).json({ error: 'Drive upload paused. Check its status and retry on Wi-Fi.' });
+}
+app.post('/api/admin/drive/uploads', requireAdmin, requireUploadSameOrigin, async (req, res) => {
+  try { res.set('Cache-Control', 'no-store').json(await driveUploads.start(req.body)); }
+  catch (error) { uploadFailure(res, error); }
+});
+app.get('/api/admin/drive/uploads/:id', requireAdmin, requireUploadSameOrigin, async (req, res) => {
+  try { res.set('Cache-Control', 'no-store').json(await driveUploads.status(req.params.id)); }
+  catch (error) { uploadFailure(res, error); }
+});
+app.put('/api/admin/drive/uploads/:id', requireAdmin, requireUploadSameOrigin,
+  express.raw({ type: 'application/octet-stream', limit: '4mb' }), async (req, res) => {
+    try {
+      if (!/^\d+$/.test(String(req.query.offset ?? ''))) return res.status(400).json({ error: 'Upload offset is required' });
+      res.set('Cache-Control', 'no-store').json(await driveUploads.chunk(req.params.id, Number(req.query.offset), req.body));
+    } catch (error) { uploadFailure(res, error); }
+  });
 app.get('/api/rabbis', async (_req, res) => {
   try {
     // Rabbi metadata already lives in the saved catalog and root Drive folders.
