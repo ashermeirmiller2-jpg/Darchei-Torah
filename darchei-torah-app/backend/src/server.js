@@ -1937,6 +1937,7 @@ app.get('/api/admin/analytics', requireAdmin, async (req, res) => {
 });
 let directoryRefresh = null;
 let directoryLoadedAt = 0;
+let directoryPublicRecordingIds = new Set();
 async function refreshHotlineDirectory() {
   if (directoryLoadedAt && Date.now() - directoryLoadedAt < 5 * 60000) return;
   if (directoryRefresh) return directoryRefresh;
@@ -1945,10 +1946,28 @@ async function refreshHotlineDirectory() {
       const files = discovery.entries.map(({ file, folder, folderPath }) => ({ ...file, _folderContext: folder, _folderPath: folderPath }));
       const home = buildHome(content, files, {}, discovery.rootContents.folders, imports);
       await hotlineDirectory.assign(home.recordings);
+      directoryPublicRecordingIds = new Set(home.recordings.map(recording => recording.id));
       directoryLoadedAt = Date.now();
     }).finally(() => { directoryRefresh = null; });
   return directoryRefresh;
 }
+// Link resolution is independent of voice calls and uses only the public catalog.
+app.get('/api/shiur-link/:code', async (req, res) => {
+  const { code } = req.params;
+  res.set('Cache-Control', 'no-store');
+  if (!/^\d{4,32}$/.test(code)) return res.status(404).json({ error: 'Shiur not found' });
+  try {
+    await withDeadline(refreshHotlineDirectory(), 4500);
+  } catch {
+    return res.status(503).json({ error: 'Shiur lookup is temporarily unavailable' });
+  }
+  const node = hotlineDirectory.resolve(code);
+  if (node?.kind !== 'recording' || !validId(node.id) || !directoryPublicRecordingIds.has(node.id)) {
+    return res.status(404).json({ error: 'Shiur not found' });
+  }
+  return res.json({ recordingId: node.id });
+});
+
 app.use('/api', async (req, res, next) => {
   if (req.method !== 'GET' || !/^\/(?:home|rabbis(?:\/[^/]+)?|recording-details\/[^/]+|recordings\/folder\/[^/]+|categories(?:\/[^/]+)?|collections(?:\/[^/]+)?|search|time-frame)$/.test(req.path)) return next();
   try { await refreshHotlineDirectory(); }
