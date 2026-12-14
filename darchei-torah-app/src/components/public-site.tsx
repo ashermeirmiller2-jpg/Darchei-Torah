@@ -45,10 +45,10 @@ async function trackPublicPage(pathname: string) {
   }
 }
 
-function triggerDownload(recordingUrl: string, title: string) {
+function triggerDownload(recordingId: string, title: string) {
   if (typeof document === 'undefined') return;
   const anchor = document.createElement('a');
-  anchor.href = apiUrl(/^https?:\/\//i.test(recordingUrl) ? recordingUrl : `/api/recordings/${encodeURIComponent(recordingUrl)}/download`);
+  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
   anchor.target = '_blank';
   anchor.rel = 'noopener';
   anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
@@ -259,7 +259,7 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="plus" />
           </Pressable>
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.streamUrl, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
           {Platform.OS === 'web' && hasFullTranscript(recording.id) && <Pressable
