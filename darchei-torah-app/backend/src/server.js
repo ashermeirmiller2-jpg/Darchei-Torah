@@ -2708,25 +2708,52 @@ app.get('/api/recordings/:id', async (req, res) => {
   } finally { request.cleanup(); }
 });
 app.get('/api/recordings/:id/download', async (req, res) => {
-  if (!validId(req.params.id)) return res.status(400).json({ error: 'Invalid recording ID' });
+  // Older recording cards encoded the relative stream path as the ID.
+  const id = req.params.id.replace(/^\/api\/recordings\//, '');
+  if (!validId(id)) return res.status(400).json({ error: 'Invalid recording ID' });
   const request = audioRequest(res);
   try {
+    if (/^(?:torahanytime|lakewood-reid)-\d+$/.test(id)) {
+      // Only use an upstream URL from the server catalog, never from the client or CMS.
+      const [catalog, content] = await Promise.all([getTorahAnytimeRecordings(), readContent()]);
+      const item = catalog.find(recording => recording.id === id);
+      if (!item || !importedMetadata(content, [item]).length ||
+          content.rabbis.some(r => r.id === item.rabbiId && r.enabled === false)) {
+        return res.status(404).json({ error: 'Recording not found' });
+      }
+      const url = new URL(item.streamUrl);
+      if (url.protocol !== 'https:' || url.username || url.password) {
+        return res.status(503).json({ error: 'Audio source unavailable' });
+      }
+      const audio = await openHotlineAudioSource({ kind: 'external', url: url.href }, request.signal);
+      request.connected();
+      const type = audio.contentType.split(';')[0].trim().toLowerCase();
+      const extension = ({'audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg','audio/wav':'wav'})[type] || 'mp3';
+      const stem = Array.from(String(item.title || id).replace(/[\\/:"*?<>|\x00-\x1f\x7f]/g, '_').replace(/\.(mp3|m4a|ogg|wav)$/i, '')).slice(0,100).join('');
+      res.attachment(stem + '.' + extension).set({
+        'Content-Type': type.startsWith('audio/') ? type : 'application/octet-stream',
+        'Cache-Control': 'private, max-age=300',
+      });
+      if (req.method === 'HEAD') { audio.stream.destroy(); return res.end(); }
+      await pipeline(audio.stream, res);
+      return;
+    }
     const drive = await getDrive();
-    const metadata = await getRecordingMetadata(drive, req.params.id, { signal: request.signal });
+    const metadata = await getRecordingMetadata(drive, id, { signal: request.signal });
     if (!isAudioFile(metadata)) return res.status(404).json({ error: 'Recording not found' });
     const contentType = audioContentType(metadata) || 'application/octet-stream';
     const fileName = (metadata.name || 'shivti-recording').replace(/[\\/]+/g, '_');
     const response = await drive.files.get(
-      { fileId: req.params.id, alt: 'media', supportsAllDrives: false },
+      { fileId: id, alt: 'media', supportsAllDrives: false },
       { responseType: 'stream', signal: request.signal },
     );
 
     request.connected();
-    res.set({
-      'Accept-Ranges': 'bytes',
+    // Express encodes non-Latin filenames and quotes safely for Content-Disposition.
+    res.attachment(fileName).set({
       'Cache-Control': 'private, max-age=300',
       'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+
     });
     if (metadata.size) res.set('Content-Length', String(metadata.size));
     if (req.method === 'HEAD') { response.data.destroy(); return res.end(); }
