@@ -1,3 +1,4 @@
+import topicRules from '../src/lib/torah-topics.js';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -40,6 +41,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const directory = fileURLToPath(new URL('../public/shivti-transcripts/', import.meta.url));
   const target = new URL('../src/lib/generated-transcript-availability.ts', import.meta.url);
   const ids = await listFullTranscriptIds(directory);
-  await writeFile(target, renderTranscriptAvailability(ids), 'utf8');
+  const topics = {};
+  for (const id of ids) {
+    const packet = JSON.parse(await readFile(resolve(directory, id + '.json'), 'utf8'));
+    const tags = topicRules.classify(packet);
+    if (tags.theme || tags.festival || tags.portions.length) topics[id] = tags;
+  }
+  await writeFile(target, renderTranscriptAvailability(ids) +
+    '\nexport const transcriptSubjects: Record<string,{portions:number[];theme?:string;festival?:string}> = ' +
+    JSON.stringify(topics) + ';\n', 'utf8');
+  console.log('Transcript subjects indexed: ' + Object.keys(topics).length);
   console.log('Full public transcript controls: ' + ids.length);
 }

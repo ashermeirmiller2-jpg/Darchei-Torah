@@ -1,3 +1,5 @@
+import { CategoryBrowser } from '@/components/category-browser';
+import { Platform } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
@@ -25,4 +27,4 @@ function Contents({id}:{id:string}){
   },[path,attempt]);
   return <View style={{flex:1}}>{error && <Pressable onPress={()=>retry(n=>n+1)} style={{padding:16}}><Text>{data?.recordings ? 'Showing saved results. Tap to refresh.' : 'Couldn’t refresh these shiurim. Tap to retry.'}</Text></Pressable>}{data?<PublicRecordingList title={data.category.name} description={data.category.description} subcategories={data.subcategories} recordings={data.recordings||[]} pending={!data.recordings&&!error} incomplete={!data.recordings&&error} calendarDate={data.category.calendarDate} calendarTime={data.category.calendarTime} timeZone={data.category.timeZone}/>:!error&&<ActivityIndicator style={{marginTop:40}}/>}</View>;
 }
-export default function CategoryPage(){const {id}=useLocalSearchParams<{id:string}>();return <Contents key={id} id={id||''}/>}
+export default function CategoryPage(){const {id}=useLocalSearchParams<{id:string}>();if(Platform.OS==='web')return <CategoryBrowser id={id}/>;return <Contents key={id} id={id||''}/>}

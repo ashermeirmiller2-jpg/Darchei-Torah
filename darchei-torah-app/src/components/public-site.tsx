@@ -1,3 +1,4 @@
+import { TopicTiles } from './category-tiles';
 import { ContributorFooter } from '@/components/contributor-footer';
 import { useRecordingSort } from '@/components/recording-sort';
 import { StackBrowser } from '@/components/stack-browser';
@@ -614,6 +615,10 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
 export function CategoryShelf({ categories }: { categories: Category[] }) {
   const topLevelCategories = categories.filter((category) => !category.parentId);
   if (!topLevelCategories.length) return null;
+  if (Platform.OS==='web') return <View testID="home-category-shelf" style={styles.section}>
+    <SectionTitle title="Categories" link="/categories" />
+    <TopicTiles items={topLevelCategories.slice().sort((a,b)=>Number(b.name.toLowerCase()==='parsha')-Number(a.name.toLowerCase()==='parsha'))}/>
+  </View>;
   return <View testID="home-category-shelf" style={styles.section}>
     <SectionTitle title="Categories" link="/categories" />
     <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>

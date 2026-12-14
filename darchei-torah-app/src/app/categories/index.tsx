@@ -1,10 +1,15 @@
+import { CategoryBrowser } from '@/components/category-browser';
+import { Platform } from 'react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { PublicDirectory } from '@/components/public-site';
 import { apiUrl } from '@/lib/public-recordings';
 
 type Category = { id: string; name: string; description?: string };
-export default function CategoriesPage() {
+export default function CategoriesPage(){
+  return Platform.OS==='web'?<CategoryBrowser/>:<NativeCategories/>;
+}
+function NativeCategories() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
 
