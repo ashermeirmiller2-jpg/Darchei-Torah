@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'expo-router';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { getCachedPublicJson, fetchPublicJson } from '@/lib/public-api-cache';
-import { hasFullTranscript } from '@/lib/generated-transcript-availability';
-import { bookOf, directoryFor, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
+import { hasFullTranscript, transcriptSubjects } from '@/lib/generated-transcript-availability';
+import { bookOf, directoryFor, themeId, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
 import { books, clean, portions } from '@/lib/torah-topics';
 import { categoryHref, TopicTiles } from './category-tiles';
 import { categoryStyles } from './category-styles';
@@ -100,11 +100,11 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
     {!visible.length&&<p>No matching parsha. <button onClick={()=>setQuery('')}>Clear search</button></p>}
   </section>}
   {landing&&term&&<div className="ct-links">{c.categories.filter(t=>t.parentId&&t.parentId!==c.parsha?.id&&topicMatch(t)).map(t=><Link key={t.id} href={categoryHref(t.id)}>{t.name}<small>{count(t.id)}</small></Link>)}</div>}
-  {active&&<Results key={String(book)} recordings={filteredParsha||c.items(active.id)} title={label(active)}/>}
+  {active&&<Results catalog={c} activeId={active.id} key={String(book)} recordings={filteredParsha||c.items(active.id)} title={label(active)}/>}
  </>;
 }
 
-function Results({recordings,title}:{recordings:Recording[];title:string}){
+function Results({recordings,title,catalog,activeId}:{recordings:Recording[];title:string;catalog:Directory;activeId:string}){
  const [text,setText]=useState(''),[rabbi,setRabbi]=useState(''),[sort,setSort]=useState('recent');
  const [minutes,setMinutes]=useState(0),[exact,setExact]=useState(false),[written,setWritten]=useState(false),[limit,setLimit]=useState(24);
  const speakers=useMemo(()=>[...new Set(recordings.map(r=>r.rabbiName||'').filter(Boolean))].sort(alphabetical),[recordings]);
@@ -140,7 +140,17 @@ function Results({recordings,title}:{recordings:Recording[];title:string}){
    <button aria-pressed={written} onClick={()=>setWritten(!written)}>Has transcript</button>
    {!!(text||rabbi||minutes||written)&&<button onClick={reset}>Reset</button>}
   </div>
-  <div className="ct-grid">{list.slice(0,limit).map(r=><RecordingCard key={r.id} recording={r} collection/>)}</div>
+  <div className="ct-grid">{list.slice(0,limit).map(r=>{
+    const theme=transcriptSubjects[r.id]?.theme;
+    const topic=theme&&(catalog.byId.get(themeId(theme))||catalog.roots.find(c=>clean(c.name)===clean(theme)));
+    return <div key={r.id} style={{minWidth:0}}>
+      <RecordingCard recording={r} collection/>
+      {topic&&<div style={{margin:'9px 4px 4px',font:'600 13px system-ui',color:'#086864'}}>
+        <span style={{color:'#52667a'}}>Main topic · </span>
+        {activeId===topic.id?topic.name:<Link style={{color:'#086864',fontSize:13,fontWeight:'600'}} href={categoryHref(topic.id)}>{topic.name} ↗</Link>}
+      </div>}
+    </div>;
+  })}</div>
   {!list.length&&<p role="status">{recordings.length?'No shiurim match those filters.':'No shiurim listed here yet.'}</p>}
   {list.length>limit&&<button className="ct-more" onClick={()=>setLimit(limit+24)}>Show more shiurim · {list.length-limit} left</button>}
  </section>;

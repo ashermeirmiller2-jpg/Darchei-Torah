@@ -57,28 +57,32 @@ const portions = [
 ].map(row=>row.split('|'));
 const books=['Bereishis','Shemos','Vayikra','Bamidbar','Devarim'];
 const themes = {
+ 'Leadership & Responsibility':'leadership|what it takes to lead|leader|leaders|shepherd|shaliach|responsibility|מנהיג|מנהיגות|אחריות|שליחות|רועה צאן|מנהיג ישראל',
+ 'Making Good Decisions':'making decisions|decisions|taking advice|trust ourselves|ask for advice|seeking advice|good judgment|שואל עצה|לקבל עצה|להתייעץ|שיקול הדעת|בחירה חפשית|בחירה חופשית',
+ 'Using Time Well':'waste time|wasting time|waste your time|maximize the time|make time|use your time|time management|ביטול זמן|ביטול תורה|ניצול הזמן|לבטל את הזמן',
+
  'Matan Torah':'matan torah|mattan torah|aseres hadibros|aseret hadibrot|har sinai|at sinai|מתן תורה|הר סיני|מעמד הר סיני|עשרת הדברות|עשרת הדיברות',
  'Yetzias Mitzrayim':'yetzias mitzrayim|yetziat mitzrayim|the exodus|the plagues|kriyas yam suf|יציאת מצרים|עשר מכות|עשרת המכות|קריעת ים סוף|יצאו ממצרים',
  'Mishkan & Mikdash':'mishkan|mizbeach|mikdash|korbanos|korbanot|the altar|משכן|מזבח|בית המקדש|קרבנות',
  'Yosef & His Brothers':'yosef and his brothers|mechiras yosef|yosef hatzaddik|yosef hatzadik|יוסף הצדיק|מכירת יוסף|יוסף ואחיו|יוסף ואחים|יוסף ובנימין',
  'Elul':'elul|אלול|ימי הסליחות|selichos|selichot',
- 'Kavod & Respect':'kavod|respect|honoring|honour|כבוד|לכבד|כיבוד|מורא רבך',
+ 'Kavod & Respect':'kavod|showing respect|honoring|honour|כבוד הבריות|כבוד התורה|לכבד|כיבוד|מורא רבך',
  'Judging Favorably':'dan lekaf zechus|dan lkaf zechus|judging favorably|judging favourably|לכף זכות|דן לכף זכות|לדון לכף זכות',
- 'Emunah & Bitachon':'emunah|emuna|bitachon|bitochon|faith|belief|trust in hashem|hashgacha|אמונה|בטחון|ביטחון|השגחה פרטית',
+ 'Emunah & Bitachon':'emunah|emuna|bitachon|bitochon|faith|belief|everything is for our good|כל מה דעביד רחמנא|אמונה שלמה|הכל לטובה|השגחה|hishtadlus|השתדלות|trust in hashem|hashgacha|אמונה|בטחון|ביטחון|השגחה פרטית',
  'Tefillah':'tefillah|tefila|tefillos|davening|daven|shemoneh esrei|prayer|תפילה|תפלה|תפילות|שמונה עשרה|להתפלל',
- 'Torah Learning':'sugya|sugyos|סוגיא|סוגיות|לימוד תורה|talmud torah|limud hatorah|ameilus|learning torah|learning gemara|chavrusa|hasmadah|learning seder|learn torah|תלמוד תורה|לימוד התורה|עמלות|ללמוד תורה|התמדה|חברותא|עסק התורה|קביעות עתים',
+ 'Torah Learning':'sugya|sugyos|סוגיא|סוגיות|לימוד תורה|talmud torah|limud hatorah|ameilus|learning torah|learning gemara|learning in yeshiva|learn a sugya|סדרי הישיבה|סדרי לימוד|chavrusa|hasmadah|learning seder|learn torah|תלמוד תורה|לימוד התורה|עמלות|ללמוד תורה|התמדה|חברותא|עסק התורה|קביעות עתים',
  'Middos':'middos|middot|character traits|arrogance|humility|anger|jealousy|patience|מידות|מדות|ענוה|ענווה|גאוה|גאווה|קנאה|כעס|סבלנות',
  'Chesed & Giving':'chesed|chessed|kindness|giving to others|tzedakah|tzedaka|hospitality|חסד|צדקה|הכנסת אורחים|ביקור חולים|לעזור',
  'Gratitude':'hakaras hatov|hakarat hatov|gratitude|grateful|thankfulness|הכרת הטוב|להודות|כפוי טובה|הודאה',
  'Teshuvah':'teshuva|teshuvah|repentance|viduy|kapparah|תשובה|בעל תשובה|חרטה|וידוי|כפרה',
  'Shabbos':'shabbos|shabbat|shabbes|shabbas|melacha|שבת|לשבות|מלאכות שבת|קידוש היום',
  'Halacha':'halacha|halachic|halachos|halakha|halachot|psak|הלכה|הלכות|פסק הלכה|שו״ת|פוסקים|שולחן ערוך',
- 'Speech & Lashon Hara':'lashon hara|loshon hora|lashon hora|loshon hara|speech|gossip|shemiras halashon|לשון הרע|דיבור|שמירת הלשון|רכילות|כח הדיבור',
+ 'Speech & Lashon Hara':'lashon hara|loshon hora|lashon hora|loshon hara|power of speech|gossip|shemiras halashon|לשון הרע|דיבור|שמירת הלשון|רכילות|כח הדיבור',
  'Family & Chinuch':'chinuch|parenting|marriage|raising children|shalom bayis|shalom bayit|kibbud av|חינוך|שלום בית|כיבוד אב|כיבוד הורים|זוגיות',
  'Simcha':'simcha|simchah|happiness|joy|שמחה|לשמוח|בשמחה|שמח',
  'Ahavas Yisrael':'ahavas yisrael|ahavat yisrael|bein adam lachaveiro|unity|achdus|אהבת ישראל|אחדות|בין אדם לחבירו|בין אדם לחברו|שנאת חינם|ואהבת לרעך',
- 'Growth & Avodas Hashem':'avodas hashem|avodat hashem|personal growth|aspirations|שאיפות|שאיפה|self improvement|growing in torah|yetzer hara|עבודת השם|עבודת ה|יצר הרע|להתעלות|עלייה רוחנית|עבודת המידות',
- 'Geulah & Galus':'geulah|geula|galus|exile|redemption|mashiach|moshiach|גאולה|גלות|משיח',
+ 'Growth & Avodas Hashem':'avodas hashem|avodat hashem|personal growth|learning מוסר|learning mussar|לימוד המוסר|חשבון הנפש|aspirations|שאיפות|שאיפה|self improvement|growing in torah|yetzer hara|עבודת השם|עבודת ה|יצר הרע|להתעלות|עלייה רוחנית|עבודת המידות',
+ 'Geulah & Galus':'geulah|geula|galus|exile|into exile|redemption|mashiach|moshiach|גאולה|גלות|משיח',
  'Kiddushin':'kiddushin|kidushin|קידושין|האשה נקנית',
 };
 const festivals={
@@ -136,13 +140,30 @@ function classify(packet){
    const opening=portionNumbers(body.slice(0,450),true);
    if(opening.length){selected.add(opening[0]);if(opening[1]===opening[0]+1)selected.add(opening[1])}
  }
+ // Compare the opening, development and takeaway of the shiur. Cap
+ // repeated words in one passage so a digression cannot dominate by volume.
  const scores=[];
+ const takeaway=body.slice(-Math.max(280,Math.floor(body.length*.17)));
+ const lesson=/(?:lesson is|we learn from|take away|take out of|our avodah|the point is|what we learn|the לימוד|לומדים מזה|מה למדנו|צריכים ללמוד|יוצא מזה|we should)/gu;
+ const conclusions=Array.from(body.matchAll(lesson),m=>body.slice(m.index,m.index+225)).join(' ');
  for(const {name,re} of rules){
-   const matches=Array.from(body.matchAll(re));
-   const spread=new Set(matches.map(m=>Math.floor(6*m.index/Math.max(1,body.length)))).size;
+   const bins=Array(8).fill(0),variants=new Set();
+   for(const m of body.matchAll(re)){
+     bins[Math.floor(8*m.index/body.length)]++;
+     variants.add(m[0].trim());
+   }
+   const spread=bins.filter(Boolean).length;
+   const depth=bins.reduce((sum,n)=>sum+Math.min(n,2),0);
    const inTitle=!!title.match(re),sections=(headings.match(re)||[]).length;
-   if(!inTitle&&!(matches.length>=6&&spread>=3)&&!(sections&&matches.length>=2))continue;
-   scores.push({name,score:(inTitle?20:0)+Math.min(sections,3)*4+Math.min(matches.length,18)+spread*2});
+   const conclusion=!!conclusions.match(re),ending=!!takeaway.match(re);
+   // A single reference, including in a title, is not enough to
+   // establish the central lesson when there is a full transcript.
+   const supported=spread>=3&&depth>=6 || spread>=2&&(sections||inTitle||conclusion||ending&&depth>=4);
+   const editorial=inTitle&&(sections||depth>0);
+   if(!(ending&&conclusion&&depth>=2)&&!supported&&!editorial&&!(name in festivals&&inTitle))continue;
+   const score=spread*3+depth+Math.min(variants.size,4)*2+
+     (ending?5:0)+(conclusion?10:0)+(inTitle?12:0)+Math.min(sections,3)*3;
+   scores.push({name,score,supported});
  }
  scores.sort((a,b)=>b.score-a.score);
  const best=scores.find(x=>x.name in themes);
