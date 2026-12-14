@@ -1,6 +1,6 @@
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { Link, usePathname } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useListener, type ListenerRecording } from '@/components/listener-provider';
 
@@ -94,11 +94,14 @@ function transcriptRuns(text: string) {
     else spans.push({direction, start, end});
   }
   const first = text.replace(/^\s*(?:\[[^\]\r\n]{1,60}\]\s*)+/u, '').match(/\p{L}/u);
-  const base = first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
+  // A short opening quotation should not reverse the entire paragraph.
+  const latin=(text.match(/\p{Script=Latin}/gu)||[]).length;
+  const rtl=(text.match(/[\p{Script=Hebrew}\p{Script=Arabic}]/gu)||[]).length;
+  const base = latin>rtl*1.4?'ltr':rtl>latin*1.4?'rtl':first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
   const mixed = spans.some(span => span.direction === 'rtl') && spans.some(span => span.direction === 'ltr');
   return {base, spans: mixed ? spans : []};
 }
-function TranscriptParagraph({text}: {text: string}) {
+const TranscriptParagraph=memo(function TranscriptParagraph({text}: {text: string}) {
   const {base, spans} = transcriptRuns(text);
   if (!spans.length) return <p dir="auto">{text}</p>;
   let offset = 0;
@@ -111,7 +114,7 @@ function TranscriptParagraph({text}: {text: string}) {
   }
   if (offset < text.length) content.push(text.slice(offset));
   return <p dir={base}>{content}</p>;
-}
+});
 function writtenPdfFilename(title: string, lang: 'en'|'he') {
   // Keep both scripts readable while avoiding characters rejected in filenames.
   const clean = title.normalize('NFC')
@@ -216,6 +219,87 @@ const styles=`
   .sh-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
   .sh-source-site{white-space:nowrap}
   @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}.sh-body[data-written-ready=true]{padding-inline:0}.sh-edition{width:calc(100% - 22px);margin-block-start:12px}}
+.sh-drawer{
+ --ink:#183043;--muted:#52667a;--page:#fff;--soft:#f1f6f7;--line:#dae6ea;--accent:#006b67;--tint:#dff5ef;
+ background:var(--page);color:var(--ink);width:min(590px,100vw);container:study / inline-size;
+ border:0;box-shadow:-14px 0 60px #071f3a33;overflow:hidden;isolation:isolate
+}
+.sh-drawer[data-paper=paper]{--page:#fcf6e8;--soft:#f5ebd8;--line:#e4d9c2;--ink:#403224;--muted:#715d44;--accent:#765029;--tint:#f5e4c6}
+.sh-drawer[data-paper=night]{color-scheme:dark;--page:#101e2b;--soft:#192d3d;--line:#304757;--ink:#e3edf1;--muted:#afc2d2;--accent:#7ce3d0;--tint:#1c4047}
+.sh-drawer[data-wide=true]{width:100vw}
+.sh-drawer button{cursor:pointer;font-family:system-ui;touch-action:manipulation}
+.sh-drawer button:disabled{opacity:.4;cursor:default}
+.sh-drawer :focus-visible{outline:2px solid #40bebb;outline-offset:-2px}
+.sh-head{position:relative;background:radial-gradient(ellipse at 100% 0%,#177478,transparent 57%),linear-gradient(115deg,#0a1f36,#0e394a);color:#fff;padding:calc(12px + env(safe-area-inset-top)) clamp(16px,5cqw,38px) 16px;border:0;overflow:auto;flex:none;max-height:40%}
+.sh-head:before{content:"";pointer-events:none;position:absolute;inset:0;background:repeating-radial-gradient(ellipse at 108% 125%,transparent 0 13px,#acfff51f 14px,transparent 15px);mask-image:linear-gradient(105deg,transparent 42%,#000)}
+.sh-head>*{position:relative;max-width:850px;margin-inline:auto}
+.sh-top,.sh-kicker,.sh-controls,.sh-controls button,.sh-bar,.sh-bar button,.sh-pop button,.sh-foot div,.sh-foot button,.sh-find,.sh-type{display:flex;align-items:center;gap:8px}
+.sh-kicker{color:#f3fcff;letter-spacing:.19em;font-size:11px;margin-right:auto}
+.sh-kicker span{color:#92e6d3;font-weight:550}
+.sh-kicker svg{color:#88eed3;width:24px;height:24px;margin-right:3px}
+.sh-top button{display:grid;place-items:center;background:#ffffff10;border:1px solid #ffffff2b;color:white;min-width:38px;width:38px;height:38px;min-height:38px;border-radius:13px}
+.sh-top button:hover,.sh-controls button:hover{background:#ffffff25}
+.sh-title{font:500 clamp(23px,5cqw,34px)/1.17 Georgia,serif;margin-block:8px 4px;letter-spacing:-.02em}
+.sh-byline,.sh-byline a{font:500 14px/1.45 system-ui;color:#c9e7eb}
+.sh-controls{flex-wrap:nowrap;margin-top:16px;gap:4px;background:#00142859;border-radius:15px;padding:4px}
+.sh-controls button{flex:1;justify-content:center;border:0;min-height:41px;border-radius:11px;background:transparent;color:#ddedf2;padding:4px;font-size:14px;line-height:1.3}
+.sh-controls button[aria-pressed=true]{background:#f5ffff;color:#095556;box-shadow:0 2px 8px #00142855}
+.sh-bar,.sh-foot,.sh-pop{background:var(--page);border-bottom:1px solid var(--line);padding:5px max(14px,calc((100% - 840px)/2));gap:5px;flex:none}
+.sh-bar button,.sh-foot button,.sh-pop button{border:0;color:var(--muted);background:transparent;font-size:13px;font-weight:600;justify-content:center;padding:0 11px;min-height:39px;border-radius:10px}
+.sh-bar button:hover,.sh-pop button:hover,.sh-foot button:hover,.sh-bar button[aria-expanded=true],.sh-pop button[aria-pressed=true],.sh-save[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.sh-bar b{font: bold 19px Georgia}
+.sh-bar .sh-save{margin-left:auto}
+.sh-save[aria-pressed=true] svg{fill:currentColor}
+.sh-pop{background:var(--soft);overflow:auto;max-height:25%;overscroll-behavior:contain}
+.sh-find input{background:var(--page);color:var(--ink);font:16px system-ui;border-radius:10px;border:1px solid var(--line);padding:9px;min-width:0;flex:1}
+.sh-find small,.sh-type small,.sh-outline small,.sh-foot small{font:600 12px system-ui;color:var(--muted);font-variant-numeric:tabular-nums}
+.sh-find button{padding:0;min-width:32px}
+.sh-outline button{width:100%;justify-content:flex-start;text-align:start;color:var(--ink);gap:14px}
+.sh-outline span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-type{flex-wrap:wrap;justify-content:center}
+.sh-type button{text-transform:capitalize}
+.sh-body,.sh-body[data-written-ready=true]{flex:1;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--page);color:var(--ink);overflow-anchor:none;font:19px/1.77 Georgia,"Noto Serif Hebrew",serif;padding:0 0 20px;overscroll-behavior:contain}
+.sh-body>article,.sh-body>p,.sh-body>div[role=status]{width:calc(100% - clamp(36px,11cqw,96px));max-width:68ch;margin:22px auto}
+.sh-body>article{padding:0;box-shadow:none;border:none;background:none;color:inherit}
+.sh-body article p{text-align:start;margin-block:0 1.1em;white-space:pre-line}
+.sh-body article [dir=rtl],.sh-body .sh-edition[lang=he]{font-family:"Noto Serif Hebrew",David,"Times New Roman",serif;line-height:1.82}
+.sh-body .sh-edition[lang=he]{font-size:1.1em}
+.sh-body .sh-note,.sh-body .sh-written-draft{font:13px/1.48 system-ui;padding:10px 14px;border-radius:12px}
+.sh-body .sh-note strong{display:inline;margin-right:5px}
+.sh-question{padding:12px 18px;background:var(--soft);border-inline-start:3px solid var(--accent);border-radius:10px;margin-bottom:1em}
+.sh-question p:last-child{margin-bottom:0}
+.sh-speaker,.sh-speaker[data-audience=true]{font:700 12px system-ui;color:var(--accent);background:var(--tint);margin:0 0 8px;padding:4px 10px}
+.sh-edition-tools{position:static;background:var(--page);border-color:var(--line);padding-inline:5cqw}
+.sh-edition-languages,.sh-edition-sources{background:var(--soft)}
+.sh-edition-tools .sh-control:not([aria-pressed=true]),.sh-edition-header .sh-edition-credit,.sh-edition-source-list{color:var(--muted)}
+.sh-edition-kicker,.sh-edition-source-list a,.sh-body .sh-download{color:var(--accent)}
+.sh-body .sh-download{background:var(--soft);border-color:var(--line)}
+.sh-edition-header,.sh-edition-chapter+.sh-edition-chapter{border-color:var(--line)}
+.sh-body [data-match=true]{background:var(--tint);box-shadow:0 0 0 5px var(--tint);border-radius:4px}
+::highlight(shivti-hit){background:#ffda74;color:#202a36}
+.sh-foot{border:0;border-top:1px solid var(--line);padding-block:2px max(3px,env(safe-area-inset-bottom))}
+.sh-foot input{display:block;width:100%;margin:0;height:18px;accent-color:var(--accent);cursor:pointer}
+.sh-foot small{margin-right:auto}
+.sh-foot button{color:var(--accent);min-height:32px;padding:3px 7px}
+@container study (max-width:450px){
+ .sh-bar{gap:1px;padding-inline:8px}.sh-bar button,.sh-type button{padding-inline:7px;gap:5px}.sh-bar button span{display:none}
+ .sh-find{gap:2px;padding-inline:7px}.sh-find small{font-size:11px}
+ .sh-controls button{gap:5px;font-size:13px}.sh-controls button svg{width:16px}
+ .sh-type{gap:2px;padding-inline:4px}
+}
+@media(max-width:590px){.sh-expand{display:none!important}}
+@media(max-height:610px){
+ .sh-head{padding:4px 12px 6px;max-height:32%}.sh-title{font-size:18px;margin-block:3px}.sh-controls{margin-top:4px}.sh-top .sh-kicker,.sh-byline{display:none}
+ .sh-top{float:right;margin-left:6px}.sh-controls{clear:both}.sh-foot div{min-height:26px}.sh-foot button{min-height:26px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .sh-drawer{animation:sh-arrival .32s cubic-bezier(.22,.8,.3,1)}
+ @keyframes sh-arrival{from{transform:translateX(36px);opacity:0}to{transform:none;opacity:1}}
+}
+@media(max-height:510px){
+ .sh-head{max-height:27%}.sh-bar{padding-block:1px}.sh-bar button{min-height:32px}
+ .sh-foot div{display:none}.sh-pop{max-height:20%}
+}
 `;
 export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
@@ -240,6 +324,70 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,on
   </button>;
 }
 
+type ReaderTool='find'|'outline'|'type'|null;
+type Paper='day'|'paper'|'night';
+const glyphs={
+  expand:'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',
+  shrink:'M10 4v6H4M20 10h-6V4M14 20v-6h6M4 14h6v6',
+  close:'M6 6l12 12M6 18L18 6',find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  outline:'M3 6h1M3 12h1M3 18h1M8 6h13M8 12h13M8 18h13',
+  mark:'M6 3h12v18l-6-4-6 4Z',up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7',
+  wave:'M2 10v4m4-8v12m4-15v18m4-15v12m4-10v8m4-6v4',
+  book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  transcript:'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3'
+};
+function Glyph({name}:{name:keyof typeof glyphs}){
+  return <svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]}/></svg>;
+}
+
+// Split for presentation only. Concatenation always reproduces the input.
+function readingBlocks(text:string){
+  if(text.length<540)return [text];
+  const blocks:string[]=[];
+  let start=0;
+  for(const match of text.matchAll(/[.!?׃]["'’”»)]*\s+/gu)){
+    const end=match.index!+match[0].length;
+    if(end-start>=280&&text.length-end>100){
+      blocks.push(text.slice(start,end));start=end;
+    }
+  }
+  blocks.push(text.slice(start));
+  return blocks;
+}
+function getNumber(key:string, fallback=0){
+  try{const raw=localStorage.getItem(key);return raw!==null&&Number.isFinite(+raw)?+raw:fallback}catch{return fallback}
+}
+function saveNumber(key:string,value:number){
+  try{localStorage.setItem(key,String(value))}catch{/* Private browsing still supports this session. */}
+}
+type Match={range:Range;block:HTMLElement};
+function findText(root:HTMLElement,query:string){
+  const hits:Match[]=[];
+  const needle=query.trim().toLowerCase();
+  if(!needle)return hits;
+  for(const block of root.querySelectorAll<HTMLElement>('article p,article h3,article li,article h2')){
+    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+    const nodes:{node:Node;start:number;end:number}[]=[];
+    let text='';
+    for(let n=walker.nextNode();n;n=walker.nextNode()){
+      const start=text.length;text+=n.textContent||'';
+      nodes.push({node:n,start,end:text.length});
+    }
+    const lower=text.toLowerCase();
+    for(let i=lower.indexOf(needle);i>=0;i=lower.indexOf(needle,i+needle.length)){
+      const a=nodes.find(n=>n.end>i),b=nodes.find(n=>n.end>=i+needle.length);
+      if(!a||!b)continue;
+      const range=new Range();
+      range.setStart(a.node,i-a.start);range.setEnd(b.node,i+needle.length-b.start);
+      hits.push({range,block});
+      if(hits.length===1500)return hits;
+    }
+  }
+  return hits;
+}
+const papers:Paper[]=['day','paper','night'];
+const pref='shivti:reader:2:';
+
 function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo & {onClose:()=>void}){
   const [mode,setMode]=useState<Mode>('transcript');
   const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
@@ -260,12 +408,102 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
       .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
     return ()=>abort.abort();
   },[recordingId,retry]);
+  const [wide,setWide]=useState(false);
+  const [tool,setTool]=useState<ReaderTool>(null);
+  const [size,setSize]=useState(()=>Math.min(28,Math.max(15,getNumber(pref+'size',19))));
+  const [paper,setPaper]=useState<Paper>(()=>papers[getNumber(pref+'paper')]||'day');
+  const [query,setQuery]=useState('');
+  const [hits,setHits]=useState<Match[]>([]);
+  const [index,setIndex]=useState(0);
+  const [place,setPlace]=useState(0);
+  const [saved,setSaved]=useState<number|null>(null);
+  const [outline,setOutline]=useState<HTMLElement[]>([]);
+  const search=useRef<HTMLInputElement>(null);
+  const lastTool=useRef<HTMLButtonElement|null>(null);
+  const editionKey=pref+recordingId+':'+(mode==='written'?lang:'spoken');
+  const spoken=useMemo(()=>packet?.turns
+    ? packet.turns.map(turn=>({...turn,blocks:turn.text.split(/\n\s*\n/u).flatMap(readingBlocks)}))
+    : packet?[{speaker:null,blocks:packet.paragraphs.flatMap(readingBlocks)}]:[],[packet]);
+  const jump=useCallback((ratio:number)=>{
+    const el=body.current;
+    if(el)el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight)*ratio;
+  },[]);
+  const readPosition=useCallback(()=>{
+    const el=body.current;
+    if(!el)return 0;
+    return Math.min(1,Math.max(0,el.scrollTop/Math.max(1,el.scrollHeight-el.clientHeight)));
+  },[]);
+  useLayoutEffect(()=>{
+    setTool(null);setQuery('');setHits([]);setIndex(0);
+    const el=body.current;
+    if(!el||progress!=='loaded')return;
+    const mark=getNumber(editionKey+':bookmark',-1);
+    setSaved(mark<0?null:mark);
+    const positions=Array.from(el.querySelectorAll<HTMLElement>(mode==='written'?'article section':'article p'));
+    setOutline(mode==='written'?positions:positions.filter((p,i)=>i%4===0||p.previousElementSibling?.classList.contains('sh-speaker')));
+    const ratio=getNumber(editionKey);
+    jump(ratio);setPlace(readPosition());
+    let pending=readPosition(),timer:ReturnType<typeof setTimeout>|undefined;
+    function store(){saveNumber(editionKey,pending)}
+    function scroll(){pending=readPosition();setPlace(pending);clearTimeout(timer);timer=setTimeout(store,250)}
+    el.addEventListener('scroll',scroll);
+    return ()=>{el.removeEventListener('scroll',scroll);clearTimeout(timer);store()};
+  },[editionKey,progress,mode,jump,readPosition]);
+  useEffect(()=>{
+    if(tool!=='find'||!body.current)return;
+    search.current?.focus({preventScroll:true});
+    const timer=setTimeout(()=>{
+      if(!body.current)return;
+      const results=findText(body.current,query);
+      setIndex(0);setHits(results);
+    },120);
+    return ()=>clearTimeout(timer);
+  },[tool,query,editionKey]);
+  useEffect(()=>{
+    const hit=hits[index],el=body.current;
+    if(tool!=='find'||!hit||!el||!el.contains(hit.block))return;
+    hit.block.dataset.match='true';
+    if(typeof Highlight!=='undefined'&&CSS.highlights){
+      CSS.highlights.set('shivti-hit',new Highlight(hit.range));
+    }
+    const frame=requestAnimationFrame(()=>{
+      el.scrollTop+=hit.range.getBoundingClientRect().top-el.getBoundingClientRect().top-el.clientHeight*.36;
+    });
+    return ()=>{
+      cancelAnimationFrame(frame);
+      delete hit.block.dataset.match;
+      if(typeof CSS!=='undefined')CSS.highlights?.delete('shivti-hit');
+    };
+  },[tool,hits,index]);
+  function toggle(next:ReaderTool){
+    setTool(tool===next?null:next);
+    if(next!=='find'){setHits([]);setQuery('')}
+  }
+  function step(delta:number){if(hits.length)setIndex(i=>(i+delta+hits.length)%hits.length)}
+  function reposition(change:()=>void){
+    const el=body.current;
+    if(!el)return;
+    const top=el.getBoundingClientRect().top;
+    const anchor=Array.from(el.querySelectorAll('article p')).find(p=>p.getBoundingClientRect().bottom>top);
+    const offset=anchor?anchor.getBoundingClientRect().top-top:0;
+    change();
+    requestAnimationFrame(()=>{if(anchor?.isConnected)el.scrollTop+=anchor.getBoundingClientRect().top-el.getBoundingClientRect().top-offset});
+  }
+  function goTo(target:HTMLElement){
+    setTool(null);
+    requestAnimationFrame(()=>{
+      const el=body.current;if(!el)return;
+      el.scrollTop+=target.getBoundingClientRect().top-el.getBoundingClientRect().top-14;
+      el.focus({preventScroll:true});
+    });
+  }
+
   useEffect(()=>{closeButton.current?.focus()},[]);
   useEffect(()=>{
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();onClose();}};
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();if(tool){setTool(null);setHits([]);setQuery('');lastTool.current?.focus()}else onClose();}};
     window.addEventListener('keydown',escape);
     return ()=>window.removeEventListener('keydown',escape);
-  },[onClose]);
+  },[onClose,tool]);
   useEffect(()=>{
     let dock:Element|null=null;
     const reserve=()=>{if(drawer.current)drawer.current.style.bottom=dock?Math.max(0,window.innerHeight-dock.getBoundingClientRect().top+8)+'px':'0';};
@@ -284,39 +522,66 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     window.addEventListener('resize',reserve);
     return ()=>{changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
   },[]);
-  useEffect(()=>{body.current?.scrollTo(0,0)},[mode,lang]);
+
   const draftEdition=packet?.status==='draft';
   const availableEditions=draftEdition?packet?.writtenDraft:packet?.written;
   const display=availableEditions?.[lang];
   const speakerLabel:Record<Speaker,string>={rabbi:'Rabbi',audience:'Audience question',unclear:'Speaker unclear'};
-  return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} aria-label="Shivti study sidebar">
-        <header className="sh-head">
-          <div className="sh-top"><div>
-            <div className="sh-kicker">SHIVTI STUDY</div>
-            <h2 className="sh-title" dir="auto">{title}</h2>
-            {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link testID="recording-metadata-link" href={rabbiHref as never} style={{ textDecorationLine: 'none' }}>{rabbi}</Link>:rabbi}</p>}
-          </div><button type="button" className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={onClose}>×</button></div>
-          <nav className="sh-controls" aria-label="Reading mode">
-            <button type="button" className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}>Transcript</button>
-            <button type="button" className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}>Written Shiur</button>
-          </nav>
-        </header>
-        <div className="sh-body" data-written-ready={mode==='written'&&!!display} ref={body}>
+  return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} data-wide={wide} data-paper={paper} aria-label="Shivti study sidebar">
+    <header className="sh-head">
+      <div className="sh-top">
+        <div className="sh-kicker"><Glyph name="wave"/> SHIVTI <span>STUDY</span></div>
+        <button className="sh-expand" aria-label={wide?'Return to sidebar':'Expand reader'} title={wide?'Return to sidebar':'Expand reader'} onClick={()=>reposition(()=>setWide(!wide))}><Glyph name={wide?'shrink':'expand'}/></button>
+        <button className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={onClose}><Glyph name="close"/></button>
+      </div>
+      <h2 className="sh-title" title={title} dir="auto">{title}</h2>
+      {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link testID="recording-metadata-link" href={rabbiHref as never} style={{ textDecorationLine: 'none' }}>{rabbi}</Link>:rabbi}</p>}
+      <nav className="sh-controls" aria-label="Reading mode">
+        <button className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}><Glyph name="transcript"/>Transcript</button>
+        <button className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}><Glyph name="book"/>Written Shiur</button>
+      </nav>
+    </header>
+    {progress==='loaded'&&(mode==='transcript'||display)&&<>
+      <nav className="sh-bar" aria-label="Reading tools">
+        {(['find','outline','type'] as const).map(t=><button key={t} aria-expanded={tool===t} aria-label={t==='type'?'Text size and theme':t==='outline'?'Jump to passage':'Find in text'} onClick={e=>{lastTool.current=e.currentTarget;toggle(t)}}>
+          {t==='type'?<b>Aa</b>:<Glyph name={t}/>}{t==='find'?'Find':t==='outline'?'Jump to':<span>Display</span>}
+        </button>)}
+        <button className="sh-save" aria-label={saved===null?'Bookmark this position':'Move bookmark here'} title={saved===null?'Bookmark this position':'Move bookmark here'} aria-pressed={saved!==null} onClick={()=>{
+          const value=readPosition();saveNumber(editionKey+':bookmark',value);setSaved(value);
+        }}><Glyph name="mark"/></button>
+      </nav>
+      {tool==='find'&&<div className="sh-pop sh-find">
+        <input aria-label="Search this text" type="search" dir="auto" ref={search} placeholder="Find a word or phrase" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1)}}}/>
+        <small aria-live="polite">{query.trim()?(hits.length?(index+1)+' / '+hits.length+(hits.length===1500?'+':''):'No matches'):''}</small>
+        <button disabled={!hits.length} aria-label="Previous match" onClick={()=>step(-1)}><Glyph name="up"/></button>
+        <button disabled={!hits.length} aria-label="Next match" onClick={()=>step(1)}><Glyph name="down"/></button>
+        <button aria-label="Close search" onClick={()=>toggle(null)}><Glyph name="close"/></button>
+      </div>}
+      {tool==='outline'&&<div className="sh-pop sh-outline">
+        <button onClick={()=>{setTool(null);jump(0)}}><Glyph name="up"/>Beginning</button>
+        {outline.map((p,i)=><button key={i} onClick={()=>goTo(p)}><small>{String(i+1).padStart(2,'0')}</small><span dir="auto">{(p.querySelector('h3')||p).textContent?.slice(0,140)}</span></button>)}
+      </div>}
+      {tool==='type'&&<div className="sh-pop sh-type">
+        <button aria-label="Smaller text" disabled={size<=15} onClick={()=>reposition(()=>{setSize(size-1);saveNumber(pref+'size',size-1)})}>A−</button>
+        <small>{size}px</small>
+        <button aria-label="Larger text" disabled={size>=28} onClick={()=>reposition(()=>{setSize(size+1);saveNumber(pref+'size',size+1)})}>A+</button>
+        {papers.map((p,i)=><button key={p} aria-pressed={paper===p} onClick={()=>{setPaper(p);saveNumber(pref+'paper',i)}}>{p}</button>)}
+      </div>}
+    </>}
+        <div className="sh-body" tabIndex={0} aria-label="Reading area" style={{fontSize:size}} data-written-ready={mode==='written'&&!!display} ref={body}>
           {(progress==='idle'||progress==='loading')&&<p role="status">Loading study text…</p>}
           {progress==='error'&&<div role="status"><p>Study text couldn’t load.</p><button type="button" className="sh-control" onClick={()=>setRetry(n=>n+1)}>Try again</button></div>}
           {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet.turns
-              ? packet.turns.map((turn,i)=><div key={i}>
-                  {packet.turns?.[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
-                  {turn.text.split(/\n\s*\n/u).map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
-                </div>)
-              : packet.paragraphs.map((p,i)=><TranscriptParagraph key={i} text={p}/>)}</article>
+            <article aria-label="Spoken transcript">{spoken.map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+              {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
+              {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
+            </div>)}</article>
           </>}
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
-            {!display&&<p role="status">The Written Shiur isn’t ready yet.</p>}
+            {!display&&<div role="status"><p>The Written Shiur isn’t ready yet.</p><button className="sh-control" onClick={()=>setMode('transcript')}>Return to transcript</button></div>}
             {!!display&&<>
               <div className="sh-edition-tools">
                 {draftEdition&&<p className="sh-written-draft" role="note" dir={lang==='he'?'rtl':'ltr'} lang={lang}>{lang==='he'
@@ -345,5 +610,13 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
             </>}
           </>}
         </div>
-      </aside>;
+    {progress==='loaded'&&(mode==='transcript'||display)&&<footer className="sh-foot">
+      <input type="range" min={0} max={1000} value={Math.round(place*1000)} aria-label="Reading position" aria-valuetext={Math.round(place*100)+' percent'} onChange={e=>jump(Number(e.target.value)/1000)}/>
+      <div><small>{Math.round(place*100)}% read</small>
+        {saved!==null&&<><button onClick={()=>jump(saved)}><Glyph name="mark"/>Saved · {Math.round(saved*100)}%</button>
+          <button aria-label="Remove bookmark" onClick={()=>{setSaved(null);saveNumber(editionKey+':bookmark',-1)}}><Glyph name="close"/></button></>}
+        <button aria-label="Back to top" title="Back to top" onClick={()=>jump(0)}><Glyph name="up"/></button>
+      </div>
+    </footer>}
+  </aside>;
 }
