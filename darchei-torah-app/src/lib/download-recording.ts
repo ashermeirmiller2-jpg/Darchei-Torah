@@ -9,7 +9,6 @@ export function triggerDownload(recordingId: string) {
   anchor.href = apiUrl('/api/recordings/' + encodeURIComponent(id) + '/download');
   anchor.download = '';
   anchor.rel = 'noopener';
-  anchor.target = '_blank';
   document.body.appendChild(anchor);
   try {
     anchor.click();

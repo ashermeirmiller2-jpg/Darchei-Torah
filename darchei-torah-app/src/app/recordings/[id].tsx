@@ -39,6 +39,7 @@ export default function RecordingDetailsPage() {
   const playForStudy = usePlayShiurForStudy();
   const [details, setDetails] = useState<{recording:Recording;related:Recording[]} | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const [slowId, setSlowId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const recording = details && details.recording.id === validId ? details.recording : null;
   const related = recording ? details?.related ?? [] : [];
@@ -46,7 +47,8 @@ export default function RecordingDetailsPage() {
     if (!validId) return;
     let current = true;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    setSlowId(null);
+    const timeout = setTimeout(() => { if (current) setSlowId(validId); controller.abort(); }, 20000);
     setFailedId(null);
     fetch(apiUrl(`/api/recording-details/${encodeURIComponent(validId)}`), { signal: controller.signal })
       .then(async response => {
@@ -84,6 +86,7 @@ export default function RecordingDetailsPage() {
       {!validId || failedId === validId ? <>
         <Text accessibilityLiveRegion="polite" style={styles.description}>{validId ? 'Recording details are temporarily unavailable.' : 'This recording link isn’t valid.'}</Text>
         <View style={styles.stateActions}>
+          {Platform.OS === 'web' && validId && slowId === validId && <Pressable accessibilityRole="button" onPress={() => triggerDownload(validId)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download audio</Text></Pressable>}
           {!!validId && <Pressable accessibilityRole="button" onPress={() => { setFailedId(null); setAttempt(n => n + 1); }} style={styles.secondary}><Text style={styles.secondaryText}>Retry recording details</Text></Pressable>}
           <Link href="/" asChild><Pressable accessibilityRole="link" style={styles.secondary}><Text style={styles.secondaryText}>Back to Shivti</Text></Pressable></Link>
         </View>
