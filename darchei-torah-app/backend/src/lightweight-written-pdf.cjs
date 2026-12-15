@@ -12,7 +12,7 @@ const link = id => typeof id === 'string' && /^[0-9]{1,16}$/.test(id) ? `https:/
 function logicalHex(text) {
  const b=Buffer.from('\ufeff'+text,'utf16le'); b.swap16(); return b.toString('hex').toUpperCase();
 }
-function placements(doc, str, dir) {
+function placements(doc, str, dir, flags, font) {
  const embedding=bidi.getEmbeddingLevels(str,dir);
  const map=bidi.getMirroredCharactersMap(str,embedding);
  const glyphs=[...seg.segment(str)];
@@ -26,6 +26,8 @@ function placements(doc, str, dir) {
    const i=at.get(ch); if(sent.has(i))continue; sent.add(i);
    const obj=glyphs[i];
    obj.draw=(map.get(obj.index)||obj.segment[0])+obj.segment.slice(1);
+   obj.bold=!!flags?.[obj.index];
+   if(flags)doc.font(obj.bold?'bold':font);
    obj.x=width; width+=doc.widthOfString(obj.draw);
  }
  return {glyphs,width};
@@ -104,15 +106,46 @@ function renderLightPdf(data,lang,imgs) {
     }
     if(line)lines.push(line);return lines;
    }
-   function paragraph(str,{size=11,font='regular',color=colors.ink,d=dir,start=left,max=width,after=8,url}={}){
+   function richLines(str,max,font) {
+    if(!/\*\*[^*\r\n]+\*\*/u.test(str))return null;
+    let plain='',flags=[],end=0;
+    const put=(x,b)=>{plain+=x;for(let i=0;i<x.length;i++)flags.push(b);};
+    for(const m of str.matchAll(/\*\*([^*\r\n]+)\*\*/gu)){
+     put(str.slice(end,m.index),false);put(m[1],true);end=m.index+m[0].length;
+    }
+    put(str.slice(end),false);
+    const lines=[];let text='',mark=[],used=0;
+    doc.font(font);const gap=doc.widthOfString(' ');
+    const flush=()=>{if(text)lines.push({text,flags:mark});text='';mark=[];used=0;};
+    for(const m of plain.matchAll(/\S+/gu)){
+     const word=m[0],f=flags.slice(m.index,m.index+word.length);
+     const parts=[...seg.segment(word)].map(({segment,index})=>{
+      doc.font(f[index]?'bold':font);return {segment,index,w:doc.widthOfString(segment)};
+     });
+     const w=parts.reduce((total,g)=>total+g.w,0);
+     if(w<=max){
+      if(text&&used+gap+w>max)flush();
+      if(text){text+=' ';mark.push(false);used+=gap;}
+      text+=word;mark.push(...f);used+=w;
+     }else{
+      if(text)flush();
+      for(const g of parts){
+       if(text&&used+g.w>max)flush();
+       text+=g.segment;mark.push(...f.slice(g.index,g.index+g.segment.length));used+=g.w;
+      }
+     }
+    }
+    flush();return lines;
+   }
+   function paragraph(str,{size=11,font='regular',color=colors.ink,d=dir,start=left,max=width,after=8,url,emphasis=false}={}){
     str=clean(str);if(!str)return;
-    style(size,font,color); const lines=wrap(str,max,d), h=size*1.47;
-    for(const line of lines){
+    style(size,font,color); const lines=(emphasis&&richLines(str,max,font))||wrap(str,max).map(text=>({text})), h=size*1.47;
+    for(const {text:line,flags} of lines){
      if(y+h>bottom){page();style(size,font,color);}
-     if(d==='rtl'||rtlChars.test(line)){
-      const p=placements(doc,line,d), x=d==='rtl'?start+max-p.width:start;
+     if(d==='rtl'||rtlChars.test(line)||flags){
+      const p=placements(doc,line,d,flags,font), x=d==='rtl'?start+max-p.width:start;
       doc.addContent(`/Span << /ActualText <${logicalHex(line)}> >> BDC`);
-      for(const g of p.glyphs)doc.text(g.draw,x+g.x,y,{lineBreak:false});
+      for(const g of p.glyphs){if(flags)doc.font(g.bold?'bold':font);doc.text(g.draw,x+g.x,y,{lineBreak:false});}
       doc.addContent('EMC');
       if(url)doc.link(x,y,p.width,h,url);
      } else {
@@ -143,7 +176,7 @@ function renderLightPdf(data,lang,imgs) {
    for(const s of e.sections) {
     if(y+50>bottom)page();
     paragraph(s.heading,{size:13,font:'bold',color:colors.navy,after:4});
-    for(const p of s.paragraphs)paragraph(p);
+    for(const p of s.paragraphs)paragraph(p,{emphasis:he&&e.seferStyle===true});
    }
    if(Array.isArray(e.sources)&&e.sources.length){
     paragraph(he?'מראי מקומות':'Mareh Mekomos',{size:12,font:'bold',color:colors.navy});
