@@ -1300,6 +1300,20 @@ const { addWrittenEditRoutes } = require('./written-edit-routes');
 const { createLightWrittenPdf } = require('./lightweight-written-pdf.cjs');
 const renderCurrentWrittenPdf = createLightWrittenPdf();
 const writtenPdfLogo = fs.readFileSync(path.join(__dirname,'written-pdf-shivti-logo.png'));
+const writtenPdfPortraitCache=new Map();
+let writtenPortraitPending=null;
+async function writtenPdfPortrait(rabbiId,bytes) {
+  const key=crypto.createHash('sha256').update(bytes).digest('hex');
+  if(writtenPdfPortraitCache.has(key))return writtenPdfPortraitCache.get(key);
+  if(writtenPortraitPending)return writtenPortraitPending.key===key?writtenPortraitPending.promise:null;
+  const promise=rabbiJpeg(rabbiId,bytes,{thumbnail:true}).then(result=>{
+    if(result.length>450000||result[0]!==0xff||result[1]!==0xd8)return null;
+    setBoundedCache(writtenPdfPortraitCache,key,result,12);
+    return result;
+  }).catch(()=>null).finally(()=>{if(writtenPortraitPending?.promise===promise)writtenPortraitPending=null;});
+  writtenPortraitPending={key,promise};
+  return promise;
+}
 async function publicWrittenRecording(id) {
   const catalog = hotlineCatalogCache?.value || await withDeadline(getHotlineCatalog(), 4500);
   const recording = catalog.recordingsById?.get(id);
@@ -1313,13 +1327,12 @@ async function getWrittenPublicationMeta(id) {
   let portraitBytes;
   const rabbiId = recording.rabbiId;
   if (typeof rabbiId === 'string' && validId(rabbiId)) {
-    for (const ext of ['jpg','png']) {
+    for (const ext of ['jpg','png','webp']) {
       const b = await readStoredFile(`rabbis/${rabbiId}.${ext}`).catch(()=>null);
-      if (b && b.length > 0 && b.length <= 450000 &&
-        ((ext==='jpg' && b[0]===0xff && b[1]===0xd8 && b[2]===0xff) ||
-        (ext==='png' && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))))) {
-        portraitBytes=b;
-        break;
+      const mime=ext==='jpg'?'image/jpeg':'image/'+ext;
+      if (b && b.length > 0 && b.length <= 3*1024*1024 && isValidImage(b,mime)) {
+        portraitBytes=await writtenPdfPortrait(rabbiId,b);
+        if(portraitBytes)break;
       }
     }
   }
@@ -2461,8 +2474,8 @@ app.patch('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { con
 app.delete('/api/admin/rabbis/:id', requireAdmin, async (req, res) => { try { const [content, rootContents] = await Promise.all([readContent(), listDriveContents(folderId)]); const folder = rootContents.folders.find((item) => item.id === req.params.id); const rabbi = findEntity(content.rabbis, req.params.id) || (folder ? ensureDiscoveredRabbi(content, folder) : [breitowitzProfile, kestenbaumProfile].some((profile) => profile.id === req.params.id) ? ensureDiscoveredRabbi(content, [breitowitzProfile, kestenbaumProfile].find((profile) => profile.id === req.params.id)) : null); if (!rabbi) return res.status(404).json({ error: 'Rabbi not found' }); if (folder || [breitowitzProfile.id, kestenbaumProfile.id].includes(rabbi.id)) { rabbi.enabled = false; rabbi.updatedAt = new Date().toISOString(); } else content.rabbis = content.rabbis.filter((item) => item.id !== req.params.id); await writeContent(content); invalidateRecordingDiscovery(); res.json({ deleted: true }); } catch { res.status(500).json({ error: 'Unable to delete Rabbi' }); } });
 
 const jpegConversions = new Map();
-async function rabbiJpeg(id, bytes) {
-  const key = id + ':' + crypto.createHash('sha256').update(bytes).digest('hex');
+async function rabbiJpeg(id, bytes, {thumbnail=false}={}) {
+  const key = id + ':' + (thumbnail?'pdf:':'') + crypto.createHash('sha256').update(bytes).digest('hex');
   if (jpegConversions.has(key)) return jpegConversions.get(key);
   const pending = (async () => {
     const directory = await fsp.mkdtemp(path.join(require('node:os').tmpdir(), 'shivti-cover-'));
@@ -2470,7 +2483,7 @@ async function rabbiJpeg(id, bytes) {
       const input = path.join(directory, 'input');
       const output = path.join(directory, 'cover.jpg');
       await fsp.writeFile(input, bytes);
-      await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-max_pixels', '16777216', '-i', input, '-frames:v', '1', '-threads', '1', '-q:v', '2', output], { timeout:15000 });
+      await runCommand(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', '-max_pixels', '16777216', ...(thumbnail?['-xerror']:[]), '-i', input, ...(thumbnail?['-vf','scale=360:360:force_original_aspect_ratio=decrease:force_divisible_by=2']:[]), '-frames:v', '1', '-threads', '1', '-q:v', thumbnail?'4':'2', output], { timeout:thumbnail?4500:15000 });
       return await fsp.readFile(output);
     } finally { await fsp.rm(directory, {recursive:true,force:true}); }
   })();
