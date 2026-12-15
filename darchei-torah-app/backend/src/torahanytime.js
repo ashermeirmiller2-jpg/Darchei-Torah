@@ -48,6 +48,31 @@ function normalizeTorahAnytimeLecture(lecture, speakerId, hebrewYear = null, rab
   };
 }
 
+function threeYearCutoff(now = new Date()) {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+  const [year, month, day] = today.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year - 3, month, 0)).getUTCDate();
+  return new Date(Date.UTC(year - 3, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+
+function knownLectureDate(lecture) {
+  for (const raw of [lecture?.date_recorded, lecture?.date_to_show, lecture?.date_created]) {
+    if (!raw) continue;
+    const value = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+      const day = value.slice(0, 10);
+      const date = new Date(day + 'T12:00:00Z');
+      if (day >= '1900-01-01' && Number.isFinite(date.getTime()) && date.toISOString().startsWith(day)) return day;
+      continue;
+    }
+    const parsed = new Date(/^\d{10,13}$/.test(value) ? Number(value) * (value.length === 10 ? 1000 : 1) : value);
+    if (Number.isFinite(parsed.getTime()) && parsed.getUTCFullYear() >= 1900) return parsed.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
 async function fetchTorahAnytimeRecordings({
   speakerId = process.env.TORAHANYTIME_SPEAKER_ID || '1210',
   apiBaseUrl = process.env.TORAHANYTIME_API_URL || defaultApiBaseUrl,
@@ -85,7 +110,12 @@ async function fetchTorahAnytimeRecordings({
     }
   }
   const { HDate } = await import('@hebcal/core');
+  const cutoff = normalizedSpeakerId === '414' ? threeYearCutoff() : null;
   const withYearFolders = all.map((lecture) => {
+    if (cutoff) {
+      const recorded = knownLectureDate(lecture);
+      if (recorded && recorded < cutoff) return null;
+    }
     const rawDate = lecture?.date_recorded || lecture?.date_to_show || lecture?.date_created;
     let dateOnly = typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
     if (!dateOnly && rawDate) {
