@@ -1,7 +1,9 @@
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { Link, usePathname } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { adminFetch, useAdminSession } from '@/components/admin-shell';
+import { apiUrl } from '@/lib/api';
 import { useListener, type ListenerRecording } from '@/components/listener-provider';
 
 type Source = {label: string; href?: string};
@@ -169,7 +171,15 @@ function parsePacket(v:unknown,id:string):Packet|null {
   }
   return {status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
 }
+type LiveEdition = {id:string; lang:'en'|'he'; revision:string; edition:Edition; directPdf:boolean};
+function parseLiveEdition(v:unknown,id:string,lang:'en'|'he'):LiveEdition|null {
+  if(!isRecord(v)||v.recordingId!==id||v.lang!==lang||typeof v.revision!=='string'||!/^[a-f0-9]{64}$/.test(v.revision)||!isRecord(v.edition)||typeof v.unreviewed!=='boolean')return null;
+  const fields={...v.edition,reviewed:!v.unreviewed};
+  const edition=v.unreviewed?parseWrittenDraft(fields,id,lang):parseEdition(fields,id,lang);
+  return edition?{id,lang,revision:v.revision,edition,directPdf:v.directPdf===true}:null;
+}
 const styles=`
+  .sh-admin-edit{margin:8px 0 16px}.sh-admin-edit textarea{width:100%;min-height:9rem;font:inherit;padding:.6rem;border:1px solid #b0c6cf;border-radius:8px}.sh-admin-edit>div{display:flex;flex-wrap:wrap;gap:.5rem}
   .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin:0}
   .sh-unavailable{font:15px system-ui;color:#526479;margin:0;padding:.66rem 0}
   .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:auto;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
@@ -525,7 +535,85 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
 
   const draftEdition=packet?.status==='draft';
   const availableEditions=draftEdition?packet?.writtenDraft:packet?.written;
-  const display=availableEditions?.[lang];
+  const initialEdition=availableEditions?.[lang];
+  const {token}=useAdminSession();
+  const [onlineEdition,setOnlineEdition]=useState<{key:string;value:LiveEdition|null;failed?:boolean}>();
+  const [adminMode,setAdminMode]=useState(false);
+  const [editing,setEditing]=useState<{section:number;paragraph:number;baseRevision:string;text:string}|null>(null);
+  const [editError,setEditError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [pdfLoading,setPdfLoading]=useState(false),[pdfError,setPdfError]=useState('');
+  const updateKey=recordingId+':'+lang;
+  const liveKey=useRef(updateKey);
+  liveKey.current=updateKey;
+  const activeOnline=onlineEdition?.key===updateKey?onlineEdition:undefined;
+  const display=activeOnline?.value?.edition??initialEdition;
+  const endpoint='/api/written-editions/'+encodeURIComponent(recordingId)+'/'+lang;
+  const adminEndpoint='/api/admin/written-editions/'+encodeURIComponent(recordingId)+'/'+lang;
+  useEffect(()=>{
+    if(mode!=='written'||!initialEdition)return;
+    const abort=new AbortController();
+    fetch(apiUrl(endpoint),{signal:abort.signal,cache:'no-store'}).then(async(r)=>{
+      if(r.status===404)return null;
+      if(!r.ok)throw Error('Could not load latest Written Shiur');
+      const parsed=parseLiveEdition(await r.json(),recordingId,lang);
+      if(!parsed)throw Error('Could not load latest Written Shiur');
+      return parsed;
+    }).then(value=>{if(!abort.signal.aborted)setOnlineEdition({key:updateKey,value})})
+      .catch(()=>{if(!abort.signal.aborted)setOnlineEdition({key:updateKey,value:null,failed:true})});
+    return ()=>abort.abort();
+  },[endpoint,initialEdition,lang,mode,recordingId,updateKey]);
+  useEffect(()=>{setAdminMode(false);setEditing(null);setEditError('');setPdfError('')},[recordingId,lang,mode,token]);
+  async function downloadCurrentPdf(){
+    if(pdfLoading||!display)return;
+    setPdfLoading(true);setPdfError('');
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000);
+    try{
+      const r=await fetch(apiUrl(endpoint+'/download'),{signal:abort.signal,cache:'no-store'});
+      if(!r.ok||!(r.headers.get('content-type')||'').includes('application/pdf'))throw Error('Couldn’t make the PDF just now. Please try again.');
+      const b=await r.blob();
+      if(!b.size||b.size>3*1024*1024)throw Error('Couldn’t make the PDF just now. Please try again.');
+      if(liveKey.current!==updateKey)return;
+      const url=URL.createObjectURL(b),a=document.createElement('a');
+      a.href=url;a.download=writtenPdfFilename(display.title || title,lang);
+      document.body.appendChild(a);a.click();a.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){if(liveKey.current===updateKey)setPdfError(e instanceof Error&&e.name!=='AbortError'?e.message:'The PDF took too long. Please try again.')}
+    finally{clearTimeout(timer);setPdfLoading(false)}
+  }
+  async function beginEdit(section:number,paragraph:number){
+    if(!token||busy)return;
+    setBusy(true);setEditError('');
+    try{
+      const r=await adminFetch(token,adminEndpoint,{cache:'no-store'});
+      if(!r.ok)throw Error('Could not open the editor. Check your admin sign-in.');
+      const v=parseLiveEdition(await r.json(),recordingId,lang);
+      const text=v?.edition.sections[section]?.paragraphs[paragraph];
+      if(!v||!text)throw Error('This paragraph is no longer available.');
+      if (liveKey.current!==updateKey)return;
+      setEditing({section,paragraph,baseRevision:v.revision,text});
+      if(activeOnline?.value?.revision!==v.revision&&v.edition.sections[section]?.paragraphs[paragraph]!==display?.sections[section]?.paragraphs[paragraph]){
+        const updated={...v};
+        setOnlineEdition({key:updateKey,value:updated});
+      }
+    }catch(e){setEditError(e instanceof Error?e.message:'Could not open the editor.')}
+    finally{setBusy(false)}
+  }
+  async function saveEdit(){
+    if(!token||busy||!editing)return;
+    setBusy(true);setEditError('');
+    try{
+      const r=await adminFetch(token,adminEndpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(editing)});
+      if(r.status===409)throw Error('Someone saved a newer version. Copy your edit, then cancel and reopen the paragraph.');
+      if(!r.ok)throw Error('Edit not saved. Try again.');
+      const v=parseLiveEdition(await r.json(),recordingId,lang);
+      if(!v)throw Error('Saved version could not be displayed. Reopen this shiur to verify.');
+      if(liveKey.current!==updateKey)return;
+      setOnlineEdition({key:updateKey,value:v});
+      setEditing(null);
+    }catch(e){setEditError(e instanceof Error?e.message:'Edit not saved.')}
+    finally{setBusy(false)}
+  }
   const speakerLabel:Record<Speaker,string>={rabbi:'Rabbi',audience:'Audience question',unclear:'Speaker unclear'};
   return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} data-wide={wide} data-paper={paper} aria-label="Shivti study sidebar">
     <header className="sh-head">
@@ -590,10 +678,19 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
                 <div className="sh-edition-languages" role="group" aria-label="Written Shiur language">
                   {(['en','he'] as const).filter(l=>availableEditions?.[l]).map(l=><button key={l} type="button" className="sh-control" lang={l} aria-pressed={lang===l} onClick={()=>setLang(l)}>{l==='en'?'English':'עברית'}</button>)}
                 </div>
-                {display.pdf&&<a className="sh-download" aria-label={lang==='he'?(draftEdition?'הורדת טיוטת PDF בעברית':'הורדת PDF בעברית'):(draftEdition?'Download English draft PDF':'Download English PDF')} lang={lang} dir={lang==='he'?'rtl':'ltr'} download={writtenPdfFilename(display.title || title, lang)} href={display.pdf}>
-                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                {!activeOnline&&<small role="status">Checking for updates…</small>}
+                {activeOnline?.failed&&<small role="status">The latest saved edition couldn’t be checked. Reopen the reader to retry.</small>}
+                {activeOnline&&!activeOnline.failed&&activeOnline.value&&(
+                  activeOnline.value.directPdf?<button className="sh-download" type="button" disabled={pdfLoading} onClick={()=>void downloadCurrentPdf()}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת PDF':'Download PDF')}</button>:
+                    <a className="sh-download" href={apiUrl(endpoint+'/print')} target="_blank" rel="noopener noreferrer">{lang==='he'?'שמירה כ־PDF':'Print or save as PDF'}</a>
+                )}
+                {activeOnline&&!activeOnline.failed&&!activeOnline.value&&display.pdf&&<a className="sh-download" lang={lang} download={writtenPdfFilename(display.title || title, lang)} href={display.pdf}>
                   {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת PDF'):(draftEdition?'Download draft PDF':'Download PDF')}
                 </a>}
+                {activeOnline&&!activeOnline.failed&&!activeOnline.value&&!display.pdf&&<button className="sh-download" type="button" disabled={pdfLoading} onClick={()=>void downloadCurrentPdf()}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת PDF':'Download PDF')}</button>}
+                {token&&<button className="sh-control" type="button" disabled={busy} aria-pressed={adminMode} onClick={()=>{setAdminMode(!adminMode);setEditing(null);setEditError('')}}>{adminMode?'Exit editing':'Edit Written Shiur'}</button>}
+                {editError&&<p role="alert">{editError}</p>}
+                {pdfError&&<p role="alert">{pdfError}</p>}
               </div>
               <article className="sh-edition" aria-labelledby="shivti-written-title" dir={lang==='he'?'rtl':'ltr'} lang={lang}>
                 <header className="sh-edition-header">
@@ -601,7 +698,11 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
                   <h2 id="shivti-written-title" dir="auto">{display.title}</h2>
                   <p className="sh-edition-credit">{lang==='he'?'עיבוד מתוך השיעור המוקלט, לא תמלול מילה במילה':'Adapted from the recorded shiur, not a word-for-word transcript.'}</p>
                 </header>
-                {display.sections.map((s,i)=><section className="sh-edition-chapter" key={i}>{s.heading&&<h3 dir="auto">{s.heading}</h3>}{s.paragraphs.map((p,j)=><p key={j}>{display.seferStyle?writtenEmphasis(p):p}</p>)}</section>)}
+                {display.sections.map((s,i)=><section className="sh-edition-chapter" key={i}>{s.heading&&<h3 dir="auto">{s.heading}</h3>}{s.paragraphs.map((p,j)=>editing?.section===i&&editing.paragraph===j&&token?<div className="sh-admin-edit" key={j}>
+                  <textarea aria-label="Edit this paragraph" dir={lang==='he'?'rtl':'ltr'} value={editing.text} maxLength={12000} disabled={busy} onChange={e=>setEditing({...editing,text:e.target.value})}/>
+                  <div><button className="sh-control" type="button" disabled={busy||!editing.text.trim()} onClick={()=>void saveEdit()}>{busy?'Saving…':'Save public text'}</button>
+                    <button className="sh-control" type="button" disabled={busy} onClick={()=>{setEditing(null);setEditError('')}}>Cancel</button></div>
+                </div>:<Fragment key={j}><p>{display.seferStyle?writtenEmphasis(p):p}</p>{adminMode&&token&&!editing&&<button className="sh-control" type="button" disabled={busy} onClick={()=>void beginEdit(i,j)}>Edit paragraph {i+1}.{j+1}</button>}</Fragment>)}</section>)}
                 {!!display.sources.length&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
                   <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות':'Mareh mekomos'}</h3>
                   <ul className="sh-edition-source-list">{display.sources.map((s,i)=><li key={i}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer"><bdi>{s.label}</bdi>{' '}<bdi className="sh-source-site" lang="en">HebrewBooks ↗</bdi><span className="sh-visually-hidden"> {lang==='he'?'נפתח בכרטיסייה חדשה':'opens in a new tab'}</span></a>:<span><bdi>{s.label}</bdi></span>}</li>)}</ul>

@@ -1295,6 +1295,63 @@ app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 app.get('/api/written-shiur/:code/download', require('./written-pdf-download').createWrittenPdfDownload());
+
+const { addWrittenEditRoutes } = require('./written-edit-routes');
+const { createLightWrittenPdf } = require('./lightweight-written-pdf.cjs');
+const renderCurrentWrittenPdf = createLightWrittenPdf();
+const writtenPdfLogo = fs.readFileSync(path.join(__dirname,'written-pdf-shivti-logo.png'));
+async function publicWrittenRecording(id) {
+  const catalog = hotlineCatalogCache?.value || await withDeadline(getHotlineCatalog(), 4500);
+  const recording = catalog.recordingsById?.get(id);
+  if (!recording) throw Object.assign(new Error('Written Shiur not available'), { status: 404 });
+  return recording;
+}
+async function getWrittenPublicationMeta(id) {
+  const recording=await publicWrittenRecording(id);
+  const folders = (recording.folderPath || []).map(x => x?.name).filter(x => typeof x === 'string').slice(-2);
+  const code = String(recording.hotlineId || '').trim();
+  let portraitBytes;
+  const rabbiId = recording.rabbiId;
+  if (typeof rabbiId === 'string' && validId(rabbiId)) {
+    for (const ext of ['jpg','png']) {
+      const b = await readStoredFile(`rabbis/${rabbiId}.${ext}`).catch(()=>null);
+      if (b && b.length > 0 && b.length <= 450000 &&
+        ((ext==='jpg' && b[0]===0xff && b[1]===0xd8 && b[2]===0xff) ||
+        (ext==='png' && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))))) {
+        portraitBytes=b;
+        break;
+      }
+    }
+  }
+  return { rabbi: recording.rabbiName || '', series: folders.join(' · '), logo: writtenPdfLogo, portrait: portraitBytes,
+    hotline: /^\d{4,32}$/.test(code) ? { shiurId: code, verified: true } : undefined };
+}
+async function writeWrittenRevision(file,bytes,message,options) {
+  if (githubContentsEnabled) return writeStoredFile(file,bytes,message,options);
+  const dst = storagePath(dataDirectory,file);
+  const current = await fsp.readFile(dst).catch(e=>{if(e.code==='ENOENT')return null;throw e});
+  const expected=options.expectedBytes;
+  if(current===null?expected!==null:!expected||!current.equals(expected))throw storageError('Written Shiur changed',409);
+  await fsp.mkdir(path.dirname(dst),{recursive:true});
+  const temp=dst+'.'+crypto.randomUUID()+'.tmp';
+  try {
+    await fsp.writeFile(temp,bytes,{flag:'wx',mode:0o600});
+    await fsp.rename(temp,dst);
+    cacheStoredFile(file,bytes);
+  } finally {
+    await fsp.unlink(temp).catch(()=>{});
+  }
+}
+addWrittenEditRoutes(app,{
+  requireAdmin,
+  read:readStoredFile,
+  write:writeWrittenRevision,
+  metadata:getWrittenPublicationMeta,
+  checkPublic:publicWrittenRecording,
+  renderPdf:renderCurrentWrittenPdf,
+  html:async(data,lang)=> (await import('./written-shiur-print.mjs')).renderWrittenShiur(data,lang,{logoPath:'about:blank'}),
+});
+
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxImageBytes } });
 
 let hotlineCatalogCache = null;
