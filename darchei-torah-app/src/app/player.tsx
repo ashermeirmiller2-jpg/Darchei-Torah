@@ -1,3 +1,4 @@
+import { triggerDownload } from '@/lib/download-recording';
 import { RecordingRabbiLabel } from '@/components/recording-browse-metadata';
 import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
@@ -9,7 +10,6 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { RangeSlider } from '@/components/slider';
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
-import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
@@ -19,18 +19,6 @@ function format(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-function triggerDownload(recordingId: string, title: string) {
-  if (typeof document === 'undefined') return;
-  const anchor = document.createElement('a');
-  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
-  anchor.target = '_blank';
-  anchor.rel = 'noopener';
-  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
 
 export default function FullPlayer() {
   const router = useRouter();
@@ -112,7 +100,7 @@ export default function FullPlayer() {
         <View style={styles.actions}>
           <Pressable onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}><Text style={styles.action}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable>
           <Pressable onPress={() => addToQueue(activeRecording)} style={styles.actionChip}><Text style={styles.action}>＋ Queue</Text></Pressable>
-          <Pressable onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}><Text style={styles.action}>↓ Download</Text></Pressable>
+          <Pressable onPress={() => triggerDownload(activeRecording.id)} style={styles.actionChip}><Text style={styles.action}>↓ Download</Text></Pressable>
           <Pressable onPress={toggleShuffle} style={styles.actionChip}><Text style={styles.action}>{shuffle ? '↝ Shuffle on' : '↝ Shuffle'}</Text></Pressable>
           <Pressable onPress={() => setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')} style={styles.actionChip}><Text style={styles.action}>↻ {repeatMode === 'off' ? 'Repeat' : `Repeat ${repeatMode}`}</Text></Pressable>
         </View>

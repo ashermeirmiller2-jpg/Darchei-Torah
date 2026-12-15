@@ -1,3 +1,4 @@
+import { triggerDownload } from '@/lib/download-recording';
 import { RabbiGallery } from './rabbi-gallery';
 import { TopicTiles } from './category-tiles';
 import { ContributorFooter } from '@/components/contributor-footer';
@@ -47,18 +48,6 @@ async function trackPublicPage(pathname: string) {
   }
 }
 
-function triggerDownload(recordingId: string, title: string) {
-  if (typeof document === 'undefined') return;
-  const anchor = document.createElement('a');
-  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
-  anchor.target = '_blank';
-  anchor.rel = 'noopener';
-  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
 
 export type Recording = { modifiedTime?: string | null; updatedAt?: string | null; recordedAt?: string | null; hotlineId?: string | null; id: string; name: string; title?: string; rabbiId?: string | null; rabbiName?: string | null; rabbiPhotoUrl?: string | null; category?: string; categoryId?: string | null; categoryPath?: Array<{ id: string; name: string }>; folderPath?: Array<{ id: string; name: string }>; description?: string; streamUrl: string; coverUrl?: string | null; createdTime?: string | null; recordedDateLabel?: string | null; durationSeconds?: number | null; shiurStartSeconds?: number | null; shiurSkipEnabled?: boolean };
 type DriveFolder = { id: string; name: string; parentId: string };
@@ -261,7 +250,7 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="plus" />
           </Pressable>
-          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id, title)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
+          <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
           {Platform.OS === 'web' && hasFullTranscript(recording.id) && <Pressable

@@ -1,3 +1,4 @@
+import { triggerDownload } from '@/lib/download-recording';
 import { RecordingRabbiLabel } from '@/components/recording-browse-metadata';
 import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
@@ -5,7 +6,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimen
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useMemo, useState } from 'react';
 
-import { apiUrl } from '@/lib/api';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { SeekBar } from '@/components/seek-bar';
@@ -21,18 +21,6 @@ function formatTime(value: number) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-function triggerDownload(recordingId: string, title: string) {
-  if (typeof document === 'undefined') return;
-  const anchor = document.createElement('a');
-  anchor.href = apiUrl(`/api/recordings/${encodeURIComponent(recordingId)}/download`);
-  anchor.target = '_blank';
-  anchor.rel = 'noopener';
-  anchor.download = `${(title || 'shivti-recording').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.mp3`;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
 
 export function MiniPlayer() {
   const {
@@ -187,7 +175,7 @@ export function MiniPlayer() {
               <Pressable accessibilityRole="button" onPress={() => toggleFavorite(activeRecording.id)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>{isFavorite(activeRecording.id) ? '★ Saved' : '☆ Save'}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => triggerDownload(activeRecording.id, normalizeRecordingTitle(activeRecording.title))} style={styles.actionChip}>
+              <Pressable accessibilityRole="button" onPress={() => triggerDownload(activeRecording.id)} style={styles.actionChip}>
                 <Text style={styles.actionChipText}>↓ Download</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => addToQueue(activeRecording)} style={styles.actionChip}>
