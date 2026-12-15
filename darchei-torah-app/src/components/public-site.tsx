@@ -296,6 +296,19 @@ function formatMinutesLabel(value: number) {
   return `${hours === 1 ? '1 hr' : `${hours} hr`} ${remainder} min`;
 }
 
+function speakerRank(name?:string|null) {
+  const key=(name||'').toLowerCase().replace(/[^a-z]/g,'');
+  if(key.endsWith('feldstein')) return 0;
+  if(key.endsWith('kestenbaum')) return 1;
+  if(key.endsWith('shaliachsiboo')) return 3;
+  if(key.endsWith('breitowitz')) return 4;
+  return 2;
+}
+function bySpeaker<T extends {name?:string;rabbiName?:string|null}>(items:T[]) {
+  const rank=(item:T)=>speakerRank('rabbiName' in item?item.rabbiName:item.name);
+  return [...items].sort((a,b)=>rank(a)-rank(b));
+}
+
 function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
   const { playAll } = useListener();
   const [minutes, setMinutes] = useState(30);
@@ -404,7 +417,7 @@ function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
 
 function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRabbi = false }: { title: string; recordings: Recording[]; link?: string; prominent?: boolean; subtitle?: string; groupByRabbi?: boolean }) {
   const { width } = useWindowDimensions();
-  const groups = useMemo(() => groupByRabbi ? groupParshaRecordings(recordings) : [], [groupByRabbi, recordings]);
+  const groups = useMemo(() => groupByRabbi ? groupParshaRecordings(bySpeaker(recordings)) : [], [groupByRabbi, recordings]);
   if (!recordings.length) return null;
   return <View style={[styles.section, prominent && styles.featuredSection, prominent && width < 600 && styles.featuredSectionMobile]}>
     {prominent && <Text style={styles.featuredEyebrow}>SELECTED FOR YOUR LISTENING</Text>}
@@ -748,7 +761,7 @@ export function PublicHome() {
   const router = useRouter();
   const recordings = payload?.recordings || [];
   const continueListening = useMemo(() => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recent, recordings]);
-  const featuredShiurim = (payload?.featuredShiurim || []).filter((recording) => normalizeRecordingTitle(recording.title).length > 0);
+  const featuredShiurim = bySpeaker(payload?.featuredShiurim || []).filter((recording) => normalizeRecordingTitle(recording.title).length > 0);
   const parshaRecordings = payload?.thisWeekParshaRecordings || [];
   const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
@@ -768,7 +781,7 @@ export function PublicHome() {
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       <HolidayShelves shelves={payload?.holidayShelves} />
-      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
+      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{bySpeaker(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <DeferredSection><TimeFrameBuilder recordings={recordings} /></DeferredSection>
       <DeferredSection><CategoryShelf categories={homeCategories} /></DeferredSection>
       {continueListening.length > 0 && <DeferredSection><Shelf title="Continue Where You Left Off" recordings={continueListening} /></DeferredSection>}
@@ -826,7 +839,7 @@ export function PublicDirectory({ title, description, items, kind, loading, stat
     {items.length > 0 && <View style={styles.directoryTools}><View style={[styles.directorySearch, Platform.OS === 'web' && styles.wrapperUnboxed]}><PublicIcon name="search" /><TextInput accessibilityLabel={`Find ${title.toLowerCase()}`} value={filter} onChangeText={setFilter} placeholder={kind === 'rabbi' ? 'Find a Rabbi…' : `Find ${title.toLowerCase()}…`} placeholderTextColor={design.colors.muted} style={styles.directoryInput} /></View><Text style={styles.stateText}>{matches.length} {kind === 'rabbi' ? 'Rabbis' : 'results'}</Text></View>}
     {loading && !items.length && <View style={styles.state}><ActivityIndicator color={design.colors.accent} /><Text style={styles.stateText}>Loading {title.toLowerCase()}…</Text></View>}
     {status && <View style={styles.refreshNotice}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}
-    {kind === 'rabbi' ? <View style={styles.rabbiGrid}>{matches.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{matches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
+    {kind === 'rabbi' ? <View style={styles.rabbiGrid}>{bySpeaker(matches).map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{matches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
     {items.length > 0 && !matches.length && <View style={styles.state}><Text style={styles.stateTitle}>No matches</Text><Text style={styles.stateText}>Try a different spelling or a shorter name.</Text><Pressable accessibilityRole="button" onPress={() => setFilter('')} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Clear search</Text></Pressable></View>}
   </View></ScrollView>;
 }
