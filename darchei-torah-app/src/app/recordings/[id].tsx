@@ -11,6 +11,7 @@ import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel, type Rec
 import { apiUrl } from '@/lib/api';
 import { ShiurStudy, usePlayShiurForStudy } from '@/components/shiur-study';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
 import { getInstantRecordingDetails, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 
 type Recording = RecordingBrowseMetadata & {
@@ -46,6 +47,17 @@ export default function RecordingDetailsPage() {
   const [attempt, setAttempt] = useState(0);
   const recording = details && details.recording.id === validId ? details.recording : null;
   const related = recording ? details?.related ?? [] : [];
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !validId) return;
+    if (recording) {
+      warmAudioSource(toListenerRecording(recording).source, 'auto');
+      if (related.length) warmAudioBatch(related.slice(0, 4).map((r) => toListenerRecording(r).source), { decodeLimit: 1, headLimit: 4 });
+      return;
+    }
+    if (!validId.startsWith('torahanytime-') && !validId.startsWith('lakewood-')) {
+      warmAudioSource(apiUrl(`/api/recordings/${encodeURIComponent(validId)}`), 'auto');
+    }
+  }, [validId, recording?.id, related.length]);
   useEffect(() => subscribeCatalogUpdate(() => {
     if (validId) setDetails((prev) => (prev && prev.recording.id === validId ? prev : getInstantRecordingDetails(validId)));
   }), [validId]);

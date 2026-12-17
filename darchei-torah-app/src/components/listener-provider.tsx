@@ -2,7 +2,7 @@ import type { AudioSource, useAudioPlayer, useAudioPlayerStatus } from 'expo-aud
 import { usePathname, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
-import { usePlatformAudioPlayer, type PlatformAudioPlayer } from '@/lib/audio-player';
+import { usePlatformAudioPlayer, warmAudioSource, type PlatformAudioPlayer } from '@/lib/audio-player';
 import { readStored, readStoredSync, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
 export type ListenerRecording = {
@@ -392,6 +392,17 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
       setRecent((current) => [activeRecording.id, ...current.filter((id) => id !== activeRecording.id)].slice(0, 30));
     }
   }, [activeRecording, status.playing]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !activeRecording || queue.length < 2) return;
+    const index = queue.findIndex((item) => item.id === activeRecording.id);
+    const nextItem = queue[index + 1] ?? (repeatMode === 'all' ? queue[0] : null);
+    if (!nextItem || nextItem.id === activeRecording.id) return;
+    const timer = setTimeout(() => {
+      warmAudioSource(nextItem.source, 'auto');
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [activeRecording, queue, repeatMode]);
 
   useEffect(() => {
     if (wasPlaying.current && !status.playing) savePosition();

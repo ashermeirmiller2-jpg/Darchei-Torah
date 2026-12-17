@@ -11,6 +11,7 @@ import { publicDesign as design } from '@/constants/public-design';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getInstantFolder, getInstantRabbis, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder, getSavedRabbiOverview } from '@/lib/public-catalog-fallback';
+import { warmAudioBatch } from '@/lib/audio-player';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
@@ -122,6 +123,15 @@ export default function RabbiProfile() {
   const needle = folderQuery.trim().toLocaleLowerCase();
   const folders = useMemo(() => (level?.folders || []).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle)), [level?.folders, needle]);
   const recordings = useMemo(() => (level?.recordings || []).filter((item) => !needle || normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle)), [level?.recordings, needle]);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const candidates = [...(overview?.latestRecordings || []).slice(0, 6), ...recordings.slice(0, 10)];
+    if (!candidates.length) return;
+    const timer = setTimeout(() => {
+      warmAudioBatch(candidates.map((r) => toListenerRecording(r).source), { decodeLimit: 4, headLimit: 14 });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [overview?.latestRecordings, recordings]);
   const recordingSort=useRecordingSort(recordings);
   const total = overview?.recordingCount ?? level?.folder?.recordingCount;
   const countLabel = typeof total === 'number' ? `${total.toLocaleString()} shiurim` : 'Shiur library';

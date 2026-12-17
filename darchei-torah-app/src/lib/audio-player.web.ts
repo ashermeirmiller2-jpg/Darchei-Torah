@@ -28,26 +28,86 @@ export type PlatformAudioPlayer = {
   release: () => void;
 };
 
-const MAX_WARM_POOL = 3;
+const MAX_WARM_POOL = 8;
 const warmPool = new Map<string, HTMLAudioElement>();
+const MAX_WARMED_HEADS = 180;
+const MAX_HEAD_CONCURRENCY = 3;
+const warmedHeads = new Set<string>();
+const pendingHeadQueue: string[] = [];
+let activeHeadFetches = 0;
+
+function canonicalUri(raw: string): string {
+  if (typeof window === 'undefined' || !window.location?.href) return raw;
+  try {
+    return new URL(raw, window.location.href).href;
+  } catch {
+    return raw;
+  }
+}
 
 function resolveSourceUri(source: AudioSource): string | undefined {
   if (!source) return undefined;
-  if (typeof source === 'string') return source;
-  if (typeof source === 'object' && !Array.isArray(source)) return source.uri ?? undefined;
-  return undefined;
+  let raw: string | undefined;
+  if (typeof source === 'string') raw = source;
+  else if (typeof source === 'object' && !Array.isArray(source)) raw = source.uri ?? undefined;
+  return raw ? canonicalUri(raw) : undefined;
 }
 
 function safeDuration(duration: number): number {
   return Number.isFinite(duration) && duration > 0 ? duration : 0;
 }
 
+function resolveChunkHeadUrl(uri: string): string | null {
+  try {
+    const parsed = new URL(uri, typeof window !== 'undefined' ? window.location.href : 'https://shivti.vercel.app');
+    if (parsed.pathname === '/api/stream') {
+      const id = parsed.searchParams.get('id');
+      if (id) return `${parsed.origin}/api/audio-chunk?id=${encodeURIComponent(id)}&start=0`;
+    }
+  } catch {
+    // Ignore invalid URL.
+  }
+  return null;
+}
+
+function pumpHeadQueue() {
+  while (activeHeadFetches < MAX_HEAD_CONCURRENCY && pendingHeadQueue.length > 0) {
+    const headUrl = pendingHeadQueue.shift();
+    if (!headUrl) continue;
+    activeHeadFetches += 1;
+    fetch(headUrl, { priority: 'low' } as RequestInit)
+      .then((res) => res.arrayBuffer().catch(() => null))
+      .catch(() => null)
+      .finally(() => {
+        activeHeadFetches = Math.max(0, activeHeadFetches - 1);
+        pumpHeadQueue();
+      });
+  }
+}
+
+function prefetchAudioHeadUri(uri: string) {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  const headUrl = resolveChunkHeadUrl(uri);
+  if (!headUrl || warmedHeads.has(headUrl)) return;
+  if (warmedHeads.size >= MAX_WARMED_HEADS) {
+    const first = warmedHeads.values().next().value;
+    if (first) warmedHeads.delete(first);
+  }
+  warmedHeads.add(headUrl);
+  pendingHeadQueue.push(headUrl);
+  pumpHeadQueue();
+}
+
 export function warmAudioSource(source: AudioSource, preload: 'metadata' | 'auto' = 'auto') {
   if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
   const uri = resolveSourceUri(source);
   if (!uri) return;
+  prefetchAudioHeadUri(uri);
   const existing = warmPool.get(uri);
   if (existing) {
+    // Refresh LRU order.
+    warmPool.delete(uri);
+    warmPool.set(uri, existing);
     if (preload === 'auto' && existing.preload !== 'auto') {
       existing.preload = 'auto';
     }
@@ -78,6 +138,72 @@ export function warmAudioSource(source: AudioSource, preload: 'metadata' | 'auto
   } catch {
     // Ignore prewarm failures in constrained environments.
   }
+}
+
+export function warmAudioBatch(
+  sources: AudioSource[],
+  options?: { decodeLimit?: number; headLimit?: number },
+) {
+  if (typeof window === 'undefined' || !sources.length) return;
+  const decodeLimit = options?.decodeLimit ?? 4;
+  const headLimit = options?.headLimit ?? 16;
+  const seen = new Set<string>();
+  let decoded = 0;
+  let headed = 0;
+  for (const source of sources) {
+    const uri = resolveSourceUri(source);
+    if (!uri || seen.has(uri)) continue;
+    seen.add(uri);
+    if (decoded < decodeLimit) {
+      warmAudioSource(uri, 'auto');
+      decoded += 1;
+      headed += 1;
+    } else if (headed < headLimit) {
+      prefetchAudioHeadUri(uri);
+      headed += 1;
+    } else {
+      break;
+    }
+  }
+}
+
+const observedElements = new WeakMap<Element, string>();
+let warmObserver: IntersectionObserver | null = null;
+
+function getWarmObserver(): IntersectionObserver | null {
+  if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return null;
+  if (!warmObserver) {
+    warmObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const uri = observedElements.get(entry.target);
+          warmObserver?.unobserve(entry.target);
+          if (uri) {
+            prefetchAudioHeadUri(uri);
+          }
+        }
+      },
+      { rootMargin: '260px' },
+    );
+  }
+  return warmObserver;
+}
+
+export function registerAudioWarmElement(element: unknown, source: AudioSource): () => void {
+  if (typeof window === 'undefined' || !element || typeof (element as Element).tagName !== 'string') {
+    return () => {};
+  }
+  const uri = resolveSourceUri(source);
+  const observer = getWarmObserver();
+  if (!uri || !observer) return () => {};
+  const el = element as Element;
+  observedElements.set(el, uri);
+  observer.observe(el);
+  return () => {
+    observedElements.delete(el);
+    observer.unobserve(el);
+  };
 }
 
 export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status: AudioStatus } {

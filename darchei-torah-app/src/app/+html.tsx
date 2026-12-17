@@ -11,6 +11,8 @@ export default function Root({ children }: PropsWithChildren) {
         <ScrollViewStyleReset />
         <link rel="preload" as="fetch" href="/shivti-catalog.json" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://darchei-torah.onrender.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://proxier.torahanytime.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://lakewoodafyomi.appspot.com" crossOrigin="anonymous" />
         <script
           dangerouslySetInnerHTML={{
             __html:

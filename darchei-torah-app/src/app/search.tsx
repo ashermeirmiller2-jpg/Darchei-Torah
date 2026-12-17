@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
 import { useListenerActions } from '@/components/listener-provider';
+import { warmAudioBatch } from '@/lib/audio-player';
 import { toListenerRecording } from '@/lib/public-recordings';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { getInstantCollections, getInstantHome, isFullCatalogReady, subscribeCatalogUpdate } from '@/lib/instant-catalog';
@@ -72,6 +73,15 @@ export default function SearchPage() {
   }, [catalogVersion, draft, rabbi, category, collection, duration, sort, from, to]);
 
   const payload = localPayload || remotePayload;
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !payload?.results?.length) return;
+    const top = payload.results.slice(0, 8).map((r) => toListenerRecording(r).source);
+    const timer = setTimeout(() => {
+      warmAudioBatch(top, { decodeLimit: 3, headLimit: 8 });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [payload?.results]);
 
   useEffect(() => {
     setLimit(8);
