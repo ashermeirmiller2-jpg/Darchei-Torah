@@ -1,7 +1,8 @@
-import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
+import type { AudioSource, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { usePathname, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
+import { usePlatformAudioPlayer, type PlatformAudioPlayer } from '@/lib/audio-player';
 import { readStored, readStoredSync, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
 export type ListenerRecording = {
@@ -88,7 +89,7 @@ export type ListenerLibraryState = {
 };
 
 export type ListenerStatusState = {
-  player: ReturnType<typeof useAudioPlayer>;
+  player: PlatformAudioPlayer;
   status: ReturnType<typeof useAudioPlayerStatus>;
 };
 
@@ -99,9 +100,9 @@ const bootstrapPlayer = {
   play: noop,
   pause: noop,
   seekTo: noop as unknown as (seconds: number) => Promise<void>,
-  replace: noop as unknown as (source: AudioSource) => void,
+  replace: noop as unknown as (source: AudioSource, options?: { autoplay?: boolean; initialPosition?: number }) => void,
   setPlaybackRate: noop as unknown as (rate: number) => void,
-} as ReturnType<typeof useAudioPlayer>;
+} as PlatformAudioPlayer;
 const bootstrapStatus = {
   didJustFinish: false,
   currentTime: 0,
@@ -183,8 +184,7 @@ export function ListenerProvider({ children }: { children: ReactNode }) {
 }
 
 function ListenerRuntime({ children }: { children: ReactNode }) {
-  const player = useAudioPlayer(null);
-  const status = useAudioPlayerStatus(player);
+  const { player, status } = usePlatformAudioPlayer();
   const router = useRouter();
   const pathname = usePathname();
   const [activeRecording, setActiveRecording] = useState<ListenerRecording | null>(null);
@@ -291,12 +291,17 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playbackRate, playbackRate); }, [playbackRate]);
   useEffect(() => { applyPlaybackRate(playbackRate); }, [applyPlaybackRate, playbackRate]);
   useEffect(() => {
-    if (activeRecording) applyPlaybackRate(playbackRate);
+    if (activeRecording && (Platform.OS !== 'web' || playbackRate !== 1)) applyPlaybackRate(playbackRate);
   }, [activeRecording, applyPlaybackRate, playbackRate, status.duration]);
 
   const play = useCallback((recording: ListenerRecording, nextQueue?: ListenerRecording[], startAtSeconds?: number) => {
     const s = stateRef.current;
     if (s.activeRecording?.id === recording.id) {
+      if (startAtSeconds !== undefined) {
+        player.seekTo(startAtSeconds);
+        if (!s.playing) player.play();
+        return;
+      }
       if (s.playing) { savePosition(); player.pause(); } else player.play();
       return;
     }
@@ -307,8 +312,15 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     playbackRequest.current += 1;
     const automaticStart = recording.autoStartSeconds ?? 0;
     const saved = s.positions[recording.id];
-    const canResume = saved > 5 && (!recording.durationSeconds || saved < recording.durationSeconds - 5);
-    const initialPosition = startAtSeconds ?? (automaticStart > 0 && canResume ? saved : automaticStart);
+    const knownDuration = Number(recording.durationSeconds);
+    const canResume = Number.isFinite(saved) && saved > 5 && (!Number.isFinite(knownDuration) || knownDuration <= 0 || saved < knownDuration - 5);
+    const initialPosition = startAtSeconds ?? (canResume ? saved : automaticStart);
+    if (Platform.OS === 'web') {
+      restorePending.current = null;
+      startPending.current = null;
+      player.replace(recording.source, { autoplay: true, initialPosition });
+      return;
+    }
     restorePending.current = startAtSeconds === undefined && automaticStart === 0 ? recording.id : null;
     startPending.current = initialPosition > 0 ? { id: recording.id, seconds: initialPosition } : null;
     player.replace(recording.source);

@@ -20,6 +20,7 @@ import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { prefetchTranscript, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { warmAudioSource } from '@/lib/audio-player';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
@@ -224,10 +225,16 @@ const CardPlayButton = memo(function CardPlayButton({ recordingListener, title }
   const { play } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const playing = activeRecording?.id === recordingListener.id && isPlaying;
+  const warmAudio = () => {
+    if (Platform.OS === 'web') warmAudioSource(recordingListener.source, 'auto');
+  };
   return (
     <Pressable
       accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${title || 'recording'}`}
+      onFocus={warmAudio}
+      onHoverIn={warmAudio}
       onPress={() => play(recordingListener, [recordingListener])}
+      onPressIn={warmAudio}
       style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
     >
       <PublicIcon name={playing ? 'pause' : 'play'} color={design.colors.surface} size={15} filled={!playing} />
@@ -239,6 +246,9 @@ const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSec
   const { play, seekTo, resumePlayback } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const active = activeRecording?.id === recordingListener.id;
+  const warmAudio = () => {
+    if (Platform.OS === 'web') warmAudioSource(recordingListener.source, 'auto');
+  };
   const skipToShiur = () => {
     if (active) {
       seekTo(skipSeconds);
@@ -247,7 +257,7 @@ const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSec
     }
     play(recordingListener, [recordingListener], skipSeconds);
   };
-  return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>;
+  return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onFocus={warmAudio} onHoverIn={warmAudio} onPress={skipToShiur} onPressIn={warmAudio} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>;
 });
 
 const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId }: { recordingId: string }) {
@@ -288,7 +298,10 @@ const CardTranscriptButton = memo(function CardTranscriptButton({
   const study = useShiurStudy();
   const playForStudy = usePlayShiurForStudy();
   const warmTranscript = () => {
-    if (Platform.OS === 'web') void prefetchTranscript(recording.id).catch(() => {});
+    if (Platform.OS === 'web') {
+      void prefetchTranscript(recording.id).catch(() => {});
+      warmAudioSource(recordingListener.source, 'auto');
+    }
   };
   return (
     <Pressable
@@ -593,7 +606,29 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
       {item.kind === 'introduction' && <Text numberOfLines={width < 600 ? 4 : 2} style={carouselStyles.introDescription}>{item.subtitle}</Text>}
       {item.kind === 'introduction' && <Text style={carouselStyles.introNote}>LISTEN · LEARN · GROW</Text>}
       {(item.recordingId || href) && <View style={carouselStyles.actions}>
-        {item.recordingId && <Pressable accessibilityLabel={active && isPlaying ? 'Pause featured shiur' : 'Play featured shiur'} disabled={loading} onPress={() => void listen()} style={carouselStyles.playButton}>
+        {item.recordingId && <Pressable
+          accessibilityLabel={active && isPlaying ? 'Pause featured shiur' : 'Play featured shiur'}
+          disabled={loading}
+          onFocus={() => {
+            if (Platform.OS === 'web') {
+              const rec = getInstantHome<HomePayload>()?.recordings?.find((r) => r.id === item.recordingId);
+              if (rec) warmAudioSource(toListenerRecording(rec).source, 'auto');
+            }
+          }}
+          onHoverIn={() => {
+            if (Platform.OS === 'web') {
+              const rec = getInstantHome<HomePayload>()?.recordings?.find((r) => r.id === item.recordingId);
+              if (rec) warmAudioSource(toListenerRecording(rec).source, 'auto');
+            }
+          }}
+          onPress={() => void listen()}
+          onPressIn={() => {
+            if (Platform.OS === 'web') {
+              const rec = getInstantHome<HomePayload>()?.recordings?.find((r) => r.id === item.recordingId);
+              if (rec) warmAudioSource(toListenerRecording(rec).source, 'auto');
+            }
+          }}
+          style={carouselStyles.playButton}>
           <Text style={carouselStyles.playText}>{loading ? 'Loading…' : active && isPlaying ? 'Ⅱ  Pause' : '▶  Listen now'}</Text>
         </Pressable>}
         {href && <Link href={href as never} asChild><Pressable style={carouselStyles.details}><Text style={carouselStyles.detailsText}>{item.recordingId ? 'View shiur' : 'Explore'} →</Text></Pressable></Link>}
@@ -878,10 +913,12 @@ export function PublicHome() {
   useEffect(() => {
     if (Platform.OS !== 'web' || folderId) return;
     const candidates = [...featuredShiurim, ...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, 6);
-    if (!candidates.length) return;
+    const warmAudio = featuredShiurim.slice(0, 2);
+    if (!candidates.length && !warmAudio.length) return;
     const timer = setTimeout(() => {
       candidates.forEach((item) => prefetchTranscript(item.id));
-    }, 120);
+      warmAudio.forEach((item) => warmAudioSource(toListenerRecording(item).source, 'metadata'));
+    }, 160);
     return () => clearTimeout(timer);
   }, [featuredShiurim, folderId, parshaRecordings]);
   if (folderId) return <PublicFolderView key={folderId} folderId={folderId} />;
