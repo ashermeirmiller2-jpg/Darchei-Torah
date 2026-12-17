@@ -11,7 +11,7 @@ type Section = {heading?: string; paragraphs: string[]};
 type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: string; seferStyle?: true};
 type Speaker = 'rabbi'|'audience'|'unclear';
 type Turn = {speaker: Speaker; text: string};
-type Packet = {status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
+type Packet = {words?: Cue[]; status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
 type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
 type Props = StudyInfo & {startOpen?: boolean; onPlay?: () => void};
 type Request = StudyInfo & {pathname: string; revision: number; trigger: HTMLElement|null};
@@ -103,6 +103,84 @@ function transcriptRuns(text: string) {
   const mixed = spans.some(span => span.direction === 'rtl') && spans.some(span => span.direction === 'ltr');
   return {base, spans: mixed ? spans : []};
 }
+type Cue = {word:string; start:number; end:number; paragraphIndex:number};
+
+function readCues(value:unknown, paragraphs:string[]):Cue[] | undefined {
+  if (!Array.isArray(value) || !value.length) return;
+  const cues:Cue[]=[];
+  const lines=paragraphs.map(()=>[] as string[]);
+  let previousEnd=0;
+  let previousParagraph=0;
+  for (const item of value) {
+    if (!isRecord(item)) return;
+    const {word,start,end,paragraphIndex}=item;
+    if (typeof word!=='string' || !word.trim() ||
+        typeof start!=='number' || typeof end!=='number' ||
+        !Number.isFinite(start) || !Number.isFinite(end) || start<previousEnd || end<=start ||
+        typeof paragraphIndex!=='number' || !Number.isInteger(paragraphIndex) ||
+        paragraphIndex<previousParagraph || paragraphIndex>=lines.length) return;
+    lines[paragraphIndex].push(word);
+    cues.push({word,start,end,paragraphIndex});
+    previousEnd=end;
+    previousParagraph=paragraphIndex;
+  }
+  if (lines.every((line,i)=>line.join(' ')===paragraphs[i])) return cues;
+}
+
+function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
+  const {activeRecording,player}=useListener();
+  const root=useRef<HTMLDivElement>(null);
+  const selected=activeRecording?.id===recordingId;
+  const paragraphs=useMemo(()=>{
+    const lines:ReactNode[][]=[];
+    cues.forEach(({word,paragraphIndex},index)=>{
+      const line=lines[paragraphIndex] ??= [];
+      if (line.length) line.push(' ');
+      line.push(<bdi key={index} dir={/\p{Script=Hebrew}/u.test(word)?'rtl':'ltr'}>{word}</bdi>);
+    });
+    return lines.map((line,i)=><p key={i} dir="ltr">{line}</p>);
+  },[cues]);
+
+  useLayoutEffect(()=>{
+    const container=root.current;
+    if (!container || !selected) return;
+    const nodes=container.querySelectorAll('bdi');
+    const panel=container.closest<HTMLElement>('.sh-body');
+    let current=-1;
+    let frame=0;
+    function sync(){
+      const time=player.currentTime;
+      let low=0, high=cues.length;
+      while (low<high) {
+        const mid=Math.floor((low+high)/2);
+        if (cues[mid].start<=time) low=mid+1;
+        else high=mid;
+      }
+      const index=low && time<cues[low-1].end ? low-1 : -1;
+      if (index!==current) {
+        nodes[current]?.removeAttribute('aria-current');
+        current=index;
+        const node=nodes[index];
+        if (node && panel) {
+          node.setAttribute('aria-current','true');
+          const rect=node.getBoundingClientRect();
+          const view=panel.getBoundingClientRect();
+          if (rect.top<view.top+8 || rect.bottom>view.bottom-16) {
+            panel.scrollTop+=rect.top-view.top-view.height*0.38;
+          }
+        }
+      }
+      frame=requestAnimationFrame(sync);
+    }
+    sync();
+    return ()=>{
+      cancelAnimationFrame(frame);
+      nodes[current]?.removeAttribute('aria-current');
+    };
+  },[cues,player,selected]);
+  return <div ref={root} className="sh-timed">{paragraphs}</div>;
+}
+
 const TranscriptParagraph=memo(function TranscriptParagraph({text}: {text: string}) {
   const {base, spans} = transcriptRuns(text);
   if (!spans.length) return <p dir="auto">{text}</p>;
@@ -169,7 +247,7 @@ function parsePacket(v:unknown,id:string):Packet|null {
     const e=parseWrittenDraft(v.writtenDraft[lang],id,lang);
     if(e)writtenDraft[lang]=e;
   }
-  return {status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
+  return {words:readCues(v.words,v.paragraphs),status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
 }
 type LiveEdition = {id:string; lang:'en'|'he'; revision:string; edition:Edition; directPdf:boolean};
 function parseLiveEdition(v:unknown,id:string,lang:'en'|'he'):LiveEdition|null {
@@ -271,7 +349,9 @@ const styles=`
 .sh-body,.sh-body[data-written-ready=true]{flex:1;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--page);color:var(--ink);overflow-anchor:none;font:19px/1.77 Georgia,"Noto Serif Hebrew",serif;padding:0 0 20px;overscroll-behavior:contain}
 .sh-body>article,.sh-body>p,.sh-body>div[role=status]{width:calc(100% - clamp(36px,11cqw,96px));max-width:68ch;margin:22px auto}
 .sh-body>article{padding:0;box-shadow:none;border:none;background:none;color:inherit}
-.sh-body article p{text-align:start;margin-block:0 1.1em;white-space:pre-line}
+.sh-timed bdi{display:inline-block;line-height:1.4;border-radius:4px}
+  .sh-timed bdi[aria-current]{background:#ffdc70;color:#172b32;box-shadow:0 0 0 2px #ffdc70}
+  .sh-body article p{text-align:start;margin-block:0 1.1em;white-space:pre-line}
 .sh-body article [dir=rtl],.sh-body .sh-edition[lang=he]{font-family:"Noto Serif Hebrew",David,"Times New Roman",serif;line-height:1.82}
 .sh-body .sh-edition[lang=he]{font-size:1.1em}
 .sh-body .sh-note,.sh-body .sh-written-draft{font:13px/1.48 system-ui;padding:10px 14px;border-radius:12px}
@@ -663,7 +743,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{spoken.map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId}/> : spoken.map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
               {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
             </div>)}</article>
