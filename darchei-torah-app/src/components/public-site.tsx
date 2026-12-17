@@ -587,7 +587,7 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   useEffect(() => {
     if (Platform.OS !== 'web' || !item.recordingId) return;
     const rec = getInstantHome<HomePayload>()?.recordings?.find((r) => r.id === item.recordingId);
-    warmAudioSource(rec ? toListenerRecording(rec).source : apiUrl(`/api/recordings/${encodeURIComponent(item.recordingId)}`), 'auto');
+    warmAudioSource(rec ? toListenerRecording(rec).source : apiUrl(`/api/recordings/${encodeURIComponent(item.recordingId)}`), 'metadata');
   }, [item.recordingId]);
   const listen = async () => {
     if (!item.recordingId || loading) return;

@@ -98,13 +98,19 @@ export default async function handler(req) {
   const totalBytes = Number(chunkRes.headers.get('x-total-bytes') || '0');
   const actualStart = Number(chunkRes.headers.get('x-chunk-start') ?? chunkStart);
 
+  const noStoreHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'CDN-Cache-Control': 'no-store',
+    'Vercel-CDN-Cache-Control': 'no-store',
+  };
+
   if (req.method === 'HEAD') {
     await chunkRes.body?.cancel?.();
     const headers = new Headers({
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'public, max-age=3600',
+      ...noStoreHeaders,
     });
     if (totalBytes > 0) headers.set('Content-Length', String(totalBytes));
     return new Response(null, { status: 200, headers });
@@ -119,6 +125,7 @@ export default async function handler(req) {
       status: 416,
       headers: {
         'Content-Range': `bytes */${resolvedTotal}`,
+        ...noStoreHeaders,
       },
     });
   }
@@ -132,7 +139,10 @@ export default async function handler(req) {
   const boundedEnd = reqEnd !== null ? Math.min(maxAvailEnd, reqEnd, resolvedTotal - 1) : Math.min(maxAvailEnd, resolvedTotal - 1);
   const sliceLen = boundedEnd - reqStart + 1;
   if (sliceLen <= 0) {
-    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${resolvedTotal}` } });
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${resolvedTotal}`, ...noStoreHeaders },
+    });
   }
 
   const outSlice = buf.subarray(offsetInChunk, offsetInChunk + sliceLen);
@@ -146,8 +156,7 @@ export default async function handler(req) {
         'Accept-Ranges': 'bytes',
         'Content-Range': `bytes ${reqStart}-${boundedEnd}/${resolvedTotal}`,
         'Content-Length': String(outSlice.byteLength),
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'public, max-age=3600',
+        ...noStoreHeaders,
       },
     });
   }
@@ -160,8 +169,7 @@ export default async function handler(req) {
         'Content-Type': contentType,
         'Accept-Ranges': 'bytes',
         'Content-Length': String(outSlice.byteLength),
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'public, max-age=3600',
+        ...noStoreHeaders,
       },
     });
   }
@@ -202,8 +210,7 @@ export default async function handler(req) {
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
       'Content-Length': String(resolvedTotal),
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'public, max-age=3600',
+      ...noStoreHeaders,
     },
   });
 }

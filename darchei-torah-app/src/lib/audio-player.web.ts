@@ -145,7 +145,7 @@ export function warmAudioBatch(
   options?: { decodeLimit?: number; headLimit?: number },
 ) {
   if (typeof window === 'undefined' || !sources.length) return;
-  const decodeLimit = options?.decodeLimit ?? 4;
+  const decodeLimit = options?.decodeLimit ?? 2;
   const headLimit = options?.headLimit ?? 16;
   const seen = new Set<string>();
   let decoded = 0;
@@ -155,7 +155,7 @@ export function warmAudioBatch(
     if (!uri || seen.has(uri)) continue;
     seen.add(uri);
     if (decoded < decodeLimit) {
-      warmAudioSource(uri, 'auto');
+      warmAudioSource(uri, 'metadata');
       decoded += 1;
       headed += 1;
     } else if (headed < headLimit) {
@@ -405,6 +405,31 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
 
     const onError = () => {
       if (mediaRef.current !== media) return;
+      try {
+        const parsed = new URL(media.currentSrc || media.src, window.location.href);
+        if (parsed.pathname === '/api/stream') {
+          const id = parsed.searchParams.get('id');
+          if (id) {
+            const fallbackUrl = `https://darchei-torah.onrender.com/api/recordings/${encodeURIComponent(id)}`;
+            if (media.src !== fallbackUrl) {
+              const resumeAt = Number.isFinite(media.currentTime) && media.currentTime > 0 ? media.currentTime : null;
+              if (resumeAt !== null && pendingSeekRef.current === null) pendingSeekRef.current = resumeAt;
+              suppressPauseRef.current = true;
+              media.src = fallbackUrl;
+              loadedRef.current = false;
+              errorRef.current = null;
+              suppressPauseRef.current = false;
+              if (desiredPlayingRef.current) {
+                void media.play().catch(() => {});
+              }
+              emitStatus(true);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Ignore URL parsing issues.
+      }
       desiredPlayingRef.current = false;
       loadedRef.current = false;
       isBufferingRef.current = false;
@@ -551,6 +576,13 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     play: () => {
       const media = ensureMedia();
       if (!media) return;
+      if (media.error && media.src) {
+        try {
+          media.load();
+        } catch {
+          // Ignore reload error.
+        }
+      }
       desiredPlayingRef.current = true;
       didJustFinishRef.current = false;
       errorRef.current = null;
