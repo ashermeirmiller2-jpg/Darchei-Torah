@@ -31,9 +31,9 @@
   ],
   "rewrites": [
     { "source": "/api/((?!proxy).*)", "destination": "/api/proxy?path=/api/$1" },
-    { "source": "/rabbis/:id", "destination": "/rabbis/[id].html" },
-    { "source": "/categories/:id", "destination": "/categories/[id].html" },
-    { "source": "/collections/:id", "destination": "/collections/[id].html" },
-    { "source": "/recordings/:id", "destination": "/recordings/[id].html" }
+    { "source": "/rabbis/:id", "destination": "/rabbis/_id" },
+    { "source": "/categories/:id", "destination": "/categories/_id" },
+    { "source": "/collections/:id", "destination": "/collections/_id" },
+    { "source": "/recordings/:id", "destination": "/recordings/_id" }
   ]
 }
