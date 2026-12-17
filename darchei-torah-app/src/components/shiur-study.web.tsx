@@ -4,7 +4,34 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom';
 import { adminFetch, useAdminSession } from '@/components/admin-shell';
 import { apiUrl } from '@/lib/api';
-import { useListener, type ListenerRecording } from '@/components/listener-provider';
+import { useListenerActions, useListenerPlayback, useListenerStatus, type ListenerRecording } from '@/components/listener-provider';
+
+const packetCache = new Map<string, Packet | null>();
+const packetPending = new Map<string, Promise<Packet | null>>();
+
+export function prefetchTranscript(recordingId: string): Promise<Packet | null> {
+  if (!/^[-A-Za-z0-9_:]{1,180}$/.test(recordingId)) return Promise.resolve(null);
+  if (packetCache.has(recordingId)) return Promise.resolve(packetCache.get(recordingId) ?? null);
+  const existing = packetPending.get(recordingId);
+  if (existing) return existing;
+  const req = fetch('/shivti-transcripts/' + encodeURIComponent(recordingId) + '.json')
+    .then(async (r) => {
+      if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('application/json'))) return null;
+      if (!r.ok) throw Error('Transcript fetch failed');
+      const parsed = parsePacket(await r.json(), recordingId);
+      return parsed?.status === 'excerpt' ? null : parsed;
+    })
+    .then((parsed) => {
+      if (parsed?.words) groupCueLines(parsed.words);
+      packetCache.set(recordingId, parsed);
+      return parsed;
+    })
+    .finally(() => {
+      packetPending.delete(recordingId);
+    });
+  packetPending.set(recordingId, req);
+  return req;
+}
 
 type Source = {label: string; href?: string};
 type Section = {heading?: string; paragraphs: string[]};
@@ -23,10 +50,11 @@ type StudyController = {
 const StudyContext = createContext<StudyController>({open:()=>{},refresh:()=>{}});
 export const useShiurStudy = () => useContext(StudyContext);
 export function usePlayShiurForStudy() {
-  const {activeRecording,status,player,play}=useListener();
+  const {activeRecording,isPlaying}=useListenerPlayback();
+  const {play,resumePlayback}=useListenerActions();
   return (recording: ListenerRecording, queue: ListenerRecording[] = [recording]) => {
     if(activeRecording?.id===recording.id) {
-      if(!status.playing) player.play();
+      if(!isPlaying) resumePlayback();
     } else play(recording,queue);
   };
 }
@@ -51,9 +79,11 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
     setRequest(null);
     if(selected?.trigger?.isConnected)selected.trigger.focus();
   },[selected]);
-  return <StudyContext.Provider value={{selectedId:selected?.recordingId,open,refresh}}>
+  const styleElement = useMemo(() => <style>{styles}</style>, []);
+  const contextValue = useMemo(() => ({selectedId:selected?.recordingId,open,refresh}), [selected?.recordingId,open,refresh]);
+  return <StudyContext.Provider value={contextValue}>
     {children}
-    <style>{styles}</style>
+    {styleElement}
     {selected&&typeof document!=='undefined'&&createPortal(<ShiurStudyDrawer key={selected.revision} {...selected} onClose={close}/>,document.body)}
   </StudyContext.Provider>;
 }
@@ -127,43 +157,69 @@ function readCues(value:unknown, paragraphs:string[]):Cue[] | undefined {
   if (lines.every((line,i)=>line.join(' ')===paragraphs[i])) return cues;
 }
 
+const lineCache = new WeakMap<Cue[], Cue[][][]>();
+
+function hasHebrewChar(word: string): boolean {
+  for (let i = 0; i < word.length; i++) {
+    const code = word.charCodeAt(i);
+    if (code >= 0x0590 && code <= 0x05ff) return true;
+  }
+  return false;
+}
+
+function endsSentence(word: string): boolean {
+  for (let i = word.length - 1; i >= 0; i--) {
+    const code = word.charCodeAt(i);
+    // Skip trailing quotes/brackets: " ' ” ’ » ) ]
+    if (code === 34 || code === 39 || code === 8221 || code === 8217 || code === 187 || code === 41 || code === 93) continue;
+    return code === 46 || code === 33 || code === 63 || code === 8230 || code === 0x05c3;
+  }
+  return false;
+}
+
+function groupCueLines(cues: Cue[]): Cue[][][] {
+  const cached = lineCache.get(cues);
+  if (cached) return cached;
+  const grouped: Cue[][][] = [];
+  for (let index = 0; index < cues.length; index++) {
+    const cue = cues[index];
+    const line = grouped[cue.paragraphIndex] ??= [];
+    const previous = cues[index - 1];
+    const continues = line.length > 0 && hasHebrewChar(cue.word) && hasHebrewChar(previous.word)
+      && cue.start < previous.end + 2 && !endsSentence(previous.word);
+    if (continues) line[line.length - 1].push(cue);
+    else line.push([cue]);
+  }
+  lineCache.set(cues, grouped);
+  return grouped;
+}
+
 function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
-  const {activeRecording,player}=useListener();
+  const {activeRecording}=useListenerPlayback();
+  const {player}=useListenerStatus();
   const root=useRef<HTMLDivElement>(null);
   const selected=activeRecording?.id===recordingId;
-  const paragraphs=useMemo(()=>{
-    const lines:Cue[][][]=[];
-    const hebrew=/\p{Script=Hebrew}/u;
-    const sentenceEnd=/[.!?…׃]["'”’»)\]]*$/u;
-    cues.forEach((cue,index)=>{
-      const line=lines[cue.paragraphIndex] ??= [];
-      const previous=cues[index-1];
-      const continues=line.length>0 && hebrew.test(cue.word) && hebrew.test(previous.word)
-        && cue.start<previous.end+2 && !sentenceEnd.test(previous.word);
-      if (continues) line[line.length-1].push(cue);
-      else line.push([cue]);
-    });
+  const lines=useMemo(()=>groupCueLines(cues),[cues]);
 
-    function jump(start:number) {
-      if (!selected) return;
-      void player.seekTo(start);
-      player.play();
-    }
+  const [shown,setShown]=useState(12);
+  useEffect(()=>{
+    if (lines.length<=12) { setShown(lines.length); return; }
+    setShown(12);
+    const timer=setTimeout(()=>setShown(lines.length),48);
+    return ()=>clearTimeout(timer);
+  },[lines.length]);
 
-    return lines.map((line,i)=><p key={i} dir="ltr">
-      {line.map((phrase,j)=><Fragment key={j}>
-        {j>0 && ' '}
-        <bdi dir={hebrew.test(phrase[0].word)?'rtl':'ltr'}>
-          {phrase.map(({word,start},k)=><Fragment key={start}>
-            {k>0 && ' '}
-            <button type="button" disabled={!selected} onClick={()=>jump(start)}>{word}</button>
-          </Fragment>)}
-        </bdi>
-      </Fragment>)}
-    </p>);
-  },[cues,player,selected]);
+  const handleClick=useCallback((event:React.MouseEvent<HTMLDivElement>)=>{
+    if (!selected) return;
+    const target=(event.target as HTMLElement|null)?.closest('button[data-s]') as HTMLButtonElement|null;
+    if (!target) return;
+    const start=Number(target.dataset.s);
+    if (!Number.isFinite(start)) return;
+    void player.seekTo(start);
+    player.play();
+  },[player,selected]);
 
-  useLayoutEffect(()=>{
+  useEffect(()=>{
     const container=root.current;
     if (!container || !selected) return;
     const nodes=container.querySelectorAll('button');
@@ -194,13 +250,26 @@ function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
       }
       frame=requestAnimationFrame(sync);
     }
-    sync();
+    frame=requestAnimationFrame(sync);
     return ()=>{
       cancelAnimationFrame(frame);
       nodes[current]?.removeAttribute('aria-current');
     };
-  },[cues,player,selected]);
-  return <div ref={root} className="sh-timed">{paragraphs}</div>;
+  },[cues,player,selected,shown]);
+
+  return <div ref={root} className="sh-timed" onClick={handleClick}>
+    {lines.slice(0,shown).map((line,i)=><p key={i} dir="ltr">
+      {line.map((phrase,j)=><Fragment key={j}>
+        {j>0 && ' '}
+        <bdi dir={hasHebrewChar(phrase[0].word)?'rtl':'ltr'}>
+          {phrase.map(({word,start},k)=><Fragment key={start}>
+            {k>0 && ' '}
+            <button type="button" data-s={start} disabled={!selected}>{word}</button>
+          </Fragment>)}
+        </bdi>
+      </Fragment>)}
+    </p>)}
+  </div>;
 }
 
 const TranscriptParagraph=memo(function TranscriptParagraph({text}: {text: string}) {
@@ -405,10 +474,6 @@ const styles=`
  .sh-head{padding:4px 12px 6px;max-height:32%}.sh-title{font-size:18px;margin-block:3px}.sh-controls{margin-top:4px}.sh-top .sh-kicker,.sh-byline{display:none}
  .sh-top{float:right;margin-left:6px}.sh-controls{clear:both}.sh-foot div{min-height:26px}.sh-foot button{min-height:26px}
 }
-@media(prefers-reduced-motion:no-preference){
- .sh-drawer{animation:sh-arrival .32s cubic-bezier(.22,.8,.3,1)}
- @keyframes sh-arrival{from{transform:translateX(36px);opacity:0}to{transform:none;opacity:1}}
-}
 @media(max-height:510px){
  .sh-head{max-height:27%}.sh-bar{padding-block:1px}.sh-bar button{min-height:32px}
  .sh-foot div{display:none}.sh-pop{max-height:20%}
@@ -429,7 +494,8 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,on
   },[available,startOpen,recordingId,title,rabbi,rabbiHref,open,refresh]);
   if(!available)return startOpen?<p role="status" className="sh-unavailable">This shiur’s full transcript isn’t available yet.</p>:null;
   const expanded=selectedId===recordingId;
-  return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onClick={event=>{
+  const warm=()=>{ void prefetchTranscript(recordingId).catch(()=>{}); };
+  return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onMouseEnter={warm} onFocus={warm} onPointerDown={warm} onClick={event=>{
     onPlay?.();
     open({recordingId,title,rabbi,rabbiHref},event.currentTarget);
   }}>
@@ -502,24 +568,33 @@ const papers:Paper[]=['day','paper','night'];
 const pref='shivti:reader:2:';
 
 function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo & {onClose:()=>void}){
+  const initialCached=packetCache.has(recordingId)?packetCache.get(recordingId)??null:undefined;
   const [mode,setMode]=useState<Mode>('transcript');
-  const [lang,setLang]=useState<'en'|'he'>('en'),[packet,setPacket]=useState<Packet|null>(null);
-  const [progress,setProgress]=useState<Progress>('idle'),[retry,setRetry]=useState(0);
+  const [lang,setLang]=useState<'en'|'he'>(()=>{
+    const options=initialCached?.status==='draft'?initialCached.writtenDraft:initialCached?.written;
+    return options?.en?'en':options?.he?'he':'en';
+  });
+  const [packet,setPacket]=useState<Packet|null>(initialCached??null);
+  const [progress,setProgress]=useState<Progress>(()=>initialCached===undefined?'idle':initialCached?'loaded':'missing');
+  const [retry,setRetry]=useState(0);
   const closeButton=useRef<HTMLButtonElement>(null),body=useRef<HTMLDivElement>(null),drawer=useRef<HTMLElement>(null);
   useEffect(()=>{
     if(!/^[-A-Za-z0-9_:]{1,180}$/.test(recordingId)){setProgress('missing');return;}
-    const abort=new AbortController();
+    if(retry===0 && packetCache.has(recordingId)){
+      const cached=packetCache.get(recordingId)??null;
+      setPacket(cached);
+      setProgress(cached?'loaded':'missing');
+      const options=cached?.status==='draft'?cached.writtenDraft:cached?.written;
+      setLang(options?.en?'en':options?.he?'he':'en');
+      return;
+    }
+    let cancelled=false;
     setProgress('loading');setPacket(null);
-    fetch('/shivti-transcripts/'+encodeURIComponent(recordingId)+'.json',{signal:abort.signal})
-      .then(async r=>{
-        if(r.status===404||(r.ok&&!r.headers.get('content-type')?.includes('application/json')))return null;
-        if(!r.ok)throw Error('Transcript fetch failed');
-        const parsed=parsePacket(await r.json(),recordingId);
-        return parsed?.status==='excerpt'?null:parsed;
-      })
-      .then(v=>{if(!abort.signal.aborted){setPacket(v);setProgress(v?'loaded':'missing');const options=v?.status==='draft'?v.writtenDraft:v?.written;setLang(options?.en?'en':options?.he?'he':'en');}})
-      .catch(()=>{if(!abort.signal.aborted)setProgress('error');});
-    return ()=>abort.abort();
+    if(retry>0)packetCache.delete(recordingId);
+    prefetchTranscript(recordingId)
+      .then(v=>{if(!cancelled){setPacket(v);setProgress(v?'loaded':'missing');const options=v?.status==='draft'?v.writtenDraft:v?.written;setLang(options?.en?'en':options?.he?'he':'en');}})
+      .catch(()=>{if(!cancelled)setProgress('error');});
+    return ()=>{cancelled=true;};
   },[recordingId,retry]);
   const [wide,setWide]=useState(false);
   const [tool,setTool]=useState<ReaderTool>(null);
@@ -534,9 +609,19 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
   const search=useRef<HTMLInputElement>(null);
   const lastTool=useRef<HTMLButtonElement|null>(null);
   const editionKey=pref+recordingId+':'+(mode==='written'?lang:'spoken');
-  const spoken=useMemo(()=>packet?.turns
-    ? packet.turns.map(turn=>({...turn,blocks:turn.text.split(/\n\s*\n/u).flatMap(readingBlocks)}))
-    : packet?[{speaker:null,blocks:packet.paragraphs.flatMap(readingBlocks)}]:[],[packet]);
+  const spoken=useMemo(()=>{
+    if(!packet||packet.words)return [];
+    return packet.turns
+      ? packet.turns.map(turn=>({...turn,blocks:turn.text.split(/\n\s*\n/u).flatMap(readingBlocks)}))
+      : [{speaker:null,blocks:packet.paragraphs.flatMap(readingBlocks)}];
+  },[packet]);
+  const [spokenShown,setSpokenShown]=useState(8);
+  useEffect(()=>{
+    if(spoken.length<=8){setSpokenShown(spoken.length);return;}
+    setSpokenShown(8);
+    const timer=setTimeout(()=>setSpokenShown(spoken.length),48);
+    return ()=>clearTimeout(timer);
+  },[spoken.length]);
   const jump=useCallback((ratio:number)=>{
     const el=body.current;
     if(el)el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight)*ratio;
@@ -546,22 +631,31 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     if(!el)return 0;
     return Math.min(1,Math.max(0,el.scrollTop/Math.max(1,el.scrollHeight-el.clientHeight)));
   },[]);
-  useLayoutEffect(()=>{
+  useEffect(()=>{
     setTool(null);setQuery('');setHits([]);setIndex(0);
     const el=body.current;
     if(!el||progress!=='loaded')return;
     const mark=getNumber(editionKey+':bookmark',-1);
     setSaved(mark<0?null:mark);
-    const positions=Array.from(el.querySelectorAll<HTMLElement>(mode==='written'?'article section':'article p'));
-    setOutline(mode==='written'?positions:positions.filter((p,i)=>i%4===0||p.previousElementSibling?.classList.contains('sh-speaker')));
     const ratio=getNumber(editionKey);
-    jump(ratio);setPlace(readPosition());
+    if(ratio>0)jump(ratio);
+    setPlace(readPosition());
     let pending=readPosition(),timer:ReturnType<typeof setTimeout>|undefined;
     function store(){saveNumber(editionKey,pending)}
     function scroll(){pending=readPosition();setPlace(pending);clearTimeout(timer);timer=setTimeout(store,250)}
     el.addEventListener('scroll',scroll);
     return ()=>{el.removeEventListener('scroll',scroll);clearTimeout(timer);store()};
   },[editionKey,progress,mode,jump,readPosition]);
+  useEffect(()=>{
+    const el=body.current;
+    if(!el||progress!=='loaded'){setOutline([]);return;}
+    const frame=requestAnimationFrame(()=>{
+      if(!body.current)return;
+      const positions=Array.from(body.current.querySelectorAll<HTMLElement>(mode==='written'?'article section':'article p'));
+      setOutline(mode==='written'?positions:positions.filter((p,i)=>i%4===0||p.previousElementSibling?.classList.contains('sh-speaker')));
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[editionKey,progress,mode]);
   useEffect(()=>{
     if(tool!=='find'||!body.current)return;
     search.current?.focus({preventScroll:true});
@@ -611,7 +705,10 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     });
   }
 
-  useEffect(()=>{closeButton.current?.focus()},[]);
+  useEffect(()=>{
+    const frame=requestAnimationFrame(()=>closeButton.current?.focus({preventScroll:true}));
+    return ()=>cancelAnimationFrame(frame);
+  },[]);
   useEffect(()=>{
     const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();if(tool){setTool(null);setHits([]);setQuery('');lastTool.current?.focus()}else onClose();}};
     window.addEventListener('keydown',escape);
@@ -619,6 +716,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
   },[onClose,tool]);
   useEffect(()=>{
     let dock:Element|null=null;
+    let frame=0;
     const reserve=()=>{if(drawer.current)drawer.current.style.bottom=dock?Math.max(0,window.innerHeight-dock.getBoundingClientRect().top+8)+'px':'0';};
     const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(reserve);
     const locateDock=()=>{
@@ -629,11 +727,15 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
       if(dock)resize?.observe(dock);
       reserve();
     };
-    locateDock();
-    const changes=new MutationObserver(locateDock);
+    const scheduleLocate=()=>{
+      if(frame)return;
+      frame=requestAnimationFrame(()=>{frame=0;locateDock();});
+    };
+    scheduleLocate();
+    const changes=new MutationObserver(scheduleLocate);
     changes.observe(document.body,{subtree:true,childList:true});
     window.addEventListener('resize',reserve);
-    return ()=>{changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
+    return ()=>{cancelAnimationFrame(frame);changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
   },[]);
 
   const draftEdition=packet?.status==='draft';
@@ -766,7 +868,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId}/> : spoken.map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
               {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
             </div>)}</article>

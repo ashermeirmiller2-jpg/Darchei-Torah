@@ -1,14 +1,15 @@
 import { useRecordingSort } from '@/components/recording-sort';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
-import { useListener } from '@/components/listener-provider';
+import { useListenerActions, useListenerLibrary } from '@/components/listener-provider';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { PublicIcon } from '@/components/public-icon';
 import { publicDesign as design } from '@/constants/public-design';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { getInstantFolder, getInstantRabbis, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder, getSavedRabbiOverview } from '@/lib/public-catalog-fallback';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
@@ -24,6 +25,10 @@ function readTrail(value?: string | string[]): Folder[] {
   } catch { return []; }
 }
 
+function findInstantRabbi(id: string): Rabbi | null {
+  return getInstantRabbis<Rabbi>().find((r) => r.id === id || r.name === id) || null;
+}
+
 export default function RabbiProfile() {
   const { id, path } = useLocalSearchParams<{ id: string; path?: string }>();
   const router = useRouter();
@@ -34,28 +39,49 @@ export default function RabbiProfile() {
   const profilePath = `/api/rabbis/${encodeURIComponent(id || '')}?summary=1`;
   const overviewPath = `/api/rabbis/${encodeURIComponent(id || '')}?overview=1`;
   const levelPath = `/api/recordings/folder/${encodeURIComponent(currentFolderId || '')}`;
-  const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
+  const [rabbi, setRabbi] = useState<Rabbi | null>(() => getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || findInstantRabbi(id || '') || null);
   const [overview, setOverview] = useState<Overview | null>(() => getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null);
-  const [level, setLevel] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(levelPath, true) || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
+  const [level, setLevel] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(levelPath, true) || getInstantFolder(currentFolderId || '') || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
   const [error, setError] = useState<string | null>(null);
   const [levelError, setLevelError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
   const [folderQuery, setFolderQuery] = useState('');
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [visibleCount, setVisibleCount] = useState(4);
   const [showBiography, setShowBiography] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
-  const { recent, positions, play } = useListener();
+  const { recent, positions } = useListenerLibrary();
+  const { play } = useListenerActions();
+  const mountedProfileKey = useRef(`${id}:${retry}`);
+  const mountedLevelKey = useRef(`${currentFolderId}:${retry}`);
+
+  useEffect(() => {
+    const expandTimer = setTimeout(() => setVisibleCount((current) => (current < 24 ? 24 : current)), 80);
+    return () => clearTimeout(expandTimer);
+  }, [currentFolderId]);
+
+  useEffect(() => subscribeCatalogUpdate(() => {
+    setRabbi((prev) => prev || findInstantRabbi(id || ''));
+    setOverview((prev) => prev || getSavedRabbiOverview<Recording>(id || '') || null);
+    setLevel((prev) => prev || getInstantFolder(currentFolderId || '') || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
+  }), [id, currentFolderId]);
 
   useEffect(() => {
     let active = true;
-    setRabbi(getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || null);
-    setOverview(getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null);
-    setError(null);
+    const key = `${id}:${retry}`;
+    const hasInitial = mountedProfileKey.current === key;
+    mountedProfileKey.current = key;
+    const instantRabbi = hasInitial ? rabbi : (getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || findInstantRabbi(id || '') || null);
+    if (!hasInitial) {
+      const instantOverview = getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null;
+      setRabbi(instantRabbi);
+      setOverview(instantOverview);
+      setError(null);
+    }
     fetchPublicJson<{ rabbi: Rabbi }>(profilePath)
       .then((payload) => { if (active) setRabbi(payload.rabbi); })
-      .catch(() => { if (active) setError('The profile could not refresh. Please try again.'); });
+      .catch(() => { if (active && !instantRabbi) setError('The profile could not refresh. Please try again.'); });
     fetchPublicJson<Overview>(overviewPath)
       .then((payload) => { if (active) setOverview(payload); })
       .catch(() => { /* The folder library remains independently available. */ });
@@ -63,13 +89,19 @@ export default function RabbiProfile() {
   }, [id, profilePath, overviewPath, retry]);
   useEffect(() => {
     let active = true;
-    setLevel(getCachedPublicJson<FolderPayload>(levelPath, true) || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
-    setLevelError(null);
-    setFolderQuery('');
-    setVisibleCount(24);
+    const key = `${currentFolderId}:${retry}`;
+    const hasInitial = mountedLevelKey.current === key;
+    mountedLevelKey.current = key;
+    const instantLevel = hasInitial ? level : (getCachedPublicJson<FolderPayload>(levelPath, true) || getInstantFolder(currentFolderId || '') || getSavedCatalogFolder<Recording>(currentFolderId || '') || null);
+    if (!hasInitial) {
+      setLevel(instantLevel);
+      setLevelError(null);
+      setFolderQuery('');
+      setVisibleCount(4);
+    }
     fetchPublicJson<FolderPayload>(levelPath)
       .then((payload) => { if (active) setLevel(payload); })
-      .catch(() => { if (active) setLevelError('This folder could not refresh. Please try again.'); });
+      .catch(() => { if (active && !instantLevel) setLevelError('This folder could not refresh. Please try again.'); });
     return () => { active = false; };
   }, [currentFolderId, levelPath, retry]);
 
@@ -88,8 +120,8 @@ export default function RabbiProfile() {
     finally { setResuming(false); }
   }
   const needle = folderQuery.trim().toLocaleLowerCase();
-  const folders = (level?.folders || []).filter((item) => item.name.toLocaleLowerCase().includes(needle));
-  const recordings = (level?.recordings || []).filter((item) => normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle));
+  const folders = useMemo(() => (level?.folders || []).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle)), [level?.folders, needle]);
+  const recordings = useMemo(() => (level?.recordings || []).filter((item) => !needle || normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle)), [level?.recordings, needle]);
   const recordingSort=useRecordingSort(recordings);
   const total = overview?.recordingCount ?? level?.folder?.recordingCount;
   const countLabel = typeof total === 'number' ? `${total.toLocaleString()} shiurim` : 'Shiur library';
@@ -106,7 +138,7 @@ export default function RabbiProfile() {
     {error && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{error}</Text>{retryButton}</View>}
     {rabbi && <>
       <View style={[styles.hero, narrow && styles.heroNarrow]}>
-        {rabbi.photoUrl ? <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} /> : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^Rabbi\s+/i, '').split(/\s+/).map((word) => word[0]).slice(0, 2).join('')}</Text></View>}
+        {rabbi.photoUrl ? (Platform.OS === 'web' ? <img alt={rabbi.name} decoding="async" loading="lazy" src={apiUrl(rabbi.photoUrl)} style={{ ...(narrow ? styles.photoNarrow : styles.photo), objectFit: 'cover', objectPosition: 'center top', display: 'block' } as any} /> : <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} />) : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^Rabbi\s+/i, '').split(/\s+/).map((word) => word[0]).slice(0, 2).join('')}</Text></View>}
         <View style={styles.heroCopy}><Text style={styles.eyebrow}>THE SHIVTI TORAH LIBRARY</Text><Text accessibilityRole="header" style={[styles.title, narrow && styles.titleNarrow]}>{rabbi.name}</Text>
           {rabbi.hotlineId && <Text selectable style={styles.hotlineId}>Hotline ID · {rabbi.hotlineId}#</Text>}
           {Boolean(rabbi.description) && <Text style={styles.heroDescription}>{rabbi.description}</Text>}

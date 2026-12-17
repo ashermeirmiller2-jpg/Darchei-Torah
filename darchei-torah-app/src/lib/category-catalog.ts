@@ -43,15 +43,28 @@ export function buildCatalog(data:Catalog,subjects=transcriptSubjects){
  const byId=new Map(categories.map(c=>[c.id,c]));
  const members=new Map<string,Recording[]>();
  const seen=new Set<string>();
+ const portionCache=new Map<string,number[]>();
+ function cachedPortionNumbers(text:string){
+   const key=text.replace(/\.(mp3|wav|m4a|ogg|oga|aac|mp4)$/i,'');
+   let found=portionCache.get(key);
+   if(!found){found=portionNumbers(key);portionCache.set(key,found);}
+   return found;
+ }
  const holidayCache=new Map<string,string[]>();
+ const holidayEntries=[...holidayMap];
  function holidaysFor(text:string){
    let result=holidayCache.get(text);
    if(!result){
-     result=[...holidayMap].filter(([name])=>matchesHolidayRecording({title:text},name)).map(([,c])=>c.id);
+     result=[];
+     const entry={title:text};
+     for(const [name,c] of holidayEntries){
+       if(matchesHolidayRecording(entry,name))result.push(c.id);
+     }
      holidayCache.set(text,result);
    }
    return result;
  }
+ const subjectCache=new Map<string,string|undefined>();
  const all:Recording[]=[];
  for(const r of data.recordings){
    if(seen.has(r.id))continue;
@@ -70,7 +83,7 @@ export function buildCatalog(data:Catalog,subjects=transcriptSubjects){
    const metadata=r as Recording & {parsha?:string|string[];parshaName?:string};
    const fields=[title,r.name,metadata.parshaName,metadata.parsha,...(r.folderPath||[]).map(f=>f.name)].flat();
    for(const text of fields){
-     if(typeof text==="string")for(const i of portionNumbers(text.replace(/\.(mp3|wav|m4a|ogg|oga|aac|mp4)$/i,'')))matches.add(i);
+     if(typeof text==="string"&&text)for(const i of cachedPortionNumbers(text))matches.add(i);
    }
    // Explicit recording titles take priority over an introduction that quotes another week.
    if(!matches.size)for(const i of tags?.portions||[])matches.add(i);
@@ -80,7 +93,11 @@ export function buildCatalog(data:Catalog,subjects=transcriptSubjects){
    const info=r as Recording & {holiday?:string;holidays?:string[];tags?:string[];keywords?:string[];friendlyTitle?:string;displayTitle?:string};
    const holidayFields=[...fields,r.category,...(r.categoryPath||[]).map(c=>c.name),info.friendlyTitle,info.displayTitle,info.holiday,info.holidays,info.tags,info.keywords].flat();
    for(const text of holidayFields)if(typeof text==='string'&&text)for(const id of holidaysFor(text))include(id);
-   const theme=tags?.theme||titleSubject(title);
+   let theme=tags?.theme;
+   if(!theme&&title){
+     if(subjectCache.has(title))theme=subjectCache.get(title);
+     else{theme=titleSubject(title);subjectCache.set(title,theme);}
+   }
    if(theme)include(themeMap.get(theme)?.id);
    for(const id of ids){
      const list=members.get(id);

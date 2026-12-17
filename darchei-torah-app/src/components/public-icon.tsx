@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { publicDesign } from '@/constants/public-design';
 
@@ -19,7 +21,21 @@ const paths = {
 export function PublicIcon({ name, color = publicDesign.colors.accentInk, size = 18, filled = false }: {
   name: keyof typeof paths; color?: string; size?: number; filled?: boolean;
 }) {
+  if (Platform.OS === 'web') {
+    return createElement('svg', {
+      'aria-hidden': true,
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: filled ? color : 'none',
+      stroke: color,
+      strokeWidth: 1.7,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      style: { display: 'block', flexShrink: 0 },
+      dangerouslySetInnerHTML: { __html: paths[name] },
+    });
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${filled ? color : 'none'}" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
   return <Image accessible={false} source={{ uri: `data:image/svg+xml,${encodeURIComponent(svg)}` }} style={{ height: size, width: size }} />;
 }
-

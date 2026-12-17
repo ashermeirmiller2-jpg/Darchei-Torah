@@ -1,6 +1,6 @@
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useWindowDimensions, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, useWindowDimensions, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { invalidatePublicCache } from '@/lib/public-api-cache';
 import { apiUrl } from '@/lib/api';
 
@@ -77,7 +77,7 @@ export function AdminShell({ token, title, children }: { token: string; title: s
     </View>)}
   </View>;
   return <SafeAreaView style={styles.safe}>
-    <Stack.Screen options={{title,headerShown:false}}/>
+    {Platform.OS !== 'web' && <Stack.Screen options={{title,headerShown:false}}/>}
     <View style={{paddingHorizontal:20,paddingVertical:12,backgroundColor:'#153e42',flexDirection:'row',alignItems:'center',gap:12}}>
       <Text style={{color:'#fff',fontSize:20,fontWeight:'700',flex:1}}>Shivti Admin</Text>
       <Pressable onPress={()=>router.push('/')} style={{padding:10}}><Text style={{color:'#def0e9'}}>View website</Text></Pressable>

@@ -2,7 +2,7 @@
 
 function trustedOrigin(origin, env = process.env) {
   if (!origin || origin === 'null') return false;
-  const allowed = new Set(['https://shivtitorah.com', 'https://www.shivtitorah.com', 'https://darchei-torah.onrender.com',
+  const allowed = new Set(['https://shivtitorah.com', 'https://www.shivtitorah.com', 'https://shivti.vercel.app', 'https://darchei-torah.onrender.com',
     ...(env.ADMIN_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean)]);
   if (allowed.has(origin)) return true;
   try {

@@ -42,7 +42,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:web": "node ./scripts/generate-transcript-availability.mjs && expo export --platform web",
+    "build:web": "node ./scripts/generate-transcript-availability.mjs && node ./scripts/generate-catalog-snapshot.mjs && expo export --platform web",
     "lint": "expo lint"
   },
   "private": true

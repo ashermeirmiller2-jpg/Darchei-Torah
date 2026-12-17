@@ -5,23 +5,71 @@ type CacheEntry = { expiresAt: number; value: unknown };
 const responseCache = new Map<string, CacheEntry>();
 let cacheGeneration = 0;
 const pendingRequests = new Map<string, Promise<unknown>>();
+const storagePrefix = 'shivti:public-cache:v1:';
+
+function readPersistedEntry(url: string): CacheEntry | undefined {
+  try {
+    if (typeof localStorage === 'undefined') return undefined;
+    const raw = localStorage.getItem(`${storagePrefix}${url}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as CacheEntry;
+    return parsed && typeof parsed === 'object' && 'value' in parsed ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writePersistedEntry(url: string, entry: CacheEntry) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (!/\/api\/(home\?summary=1|rabbis|categories|collections|contributors)/.test(url)) return;
+    const serialized = JSON.stringify(entry);
+    if (serialized.length > 1_800_000) return;
+    localStorage.setItem(`${storagePrefix}${url}`, serialized);
+  } catch {
+    // Ignore storage quota / private mode errors.
+  }
+}
 
 export function invalidatePublicCache() {
   cacheGeneration++;
   responseCache.clear();
   pendingRequests.clear();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const toDelete: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(storagePrefix)) toDelete.push(key);
+      }
+      for (const key of toDelete) localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function seedPublicCache(path: string, value: unknown, ttlMs = 60_000) {
+  cacheResponse(path, value, ttlMs, false);
 }
 
 export function getCachedPublicJson<T>(path: string, allowStale = false): T | undefined {
-  const entry = responseCache.get(apiUrl(path));
+  const url = apiUrl(path);
+  let entry = responseCache.get(url);
+  if (!entry) {
+    entry = readPersistedEntry(url);
+    if (entry) responseCache.set(url, entry);
+  }
   return entry && (allowStale || entry.expiresAt > Date.now()) ? entry.value as T : undefined;
 }
 
-function cacheResponse(path: string, value: unknown, ttlMs: number) {
+function cacheResponse(path: string, value: unknown, ttlMs: number, persist = true) {
   const url = apiUrl(path);
+  const entry = { value, expiresAt: Date.now() + ttlMs };
   responseCache.delete(url);
-  responseCache.set(url, { value, expiresAt: Date.now() + ttlMs });
+  responseCache.set(url, entry);
   while (responseCache.size > 100) responseCache.delete(responseCache.keys().next().value!);
+  if (persist) writePersistedEntry(url, entry);
 }
 
 function cacheRelatedData(path: string, value: unknown, ttlMs: number) {
@@ -30,7 +78,7 @@ function cacheRelatedData(path: string, value: unknown, ttlMs: number) {
   const rabbis = payload.rabbis.filter((rabbi) => rabbi.enabled !== false);
   // Reuse the complete directory and profile metadata already delivered by home.
   if (path !== '/api/rabbis') cacheResponse('/api/rabbis', { rabbis }, ttlMs);
-  for (const rabbi of rabbis) cacheResponse(`/api/rabbis/${encodeURIComponent(rabbi.id)}?summary=1`, { rabbi }, ttlMs);
+  for (const rabbi of rabbis) cacheResponse(`/api/rabbis/${encodeURIComponent(rabbi.id)}?summary=1`, { rabbi }, ttlMs, false);
 }
 
 export async function fetchPublicJson<T>(path: string, ttlMs = 60_000): Promise<T> {

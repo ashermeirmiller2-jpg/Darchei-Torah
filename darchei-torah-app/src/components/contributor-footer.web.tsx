@@ -1,13 +1,14 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { fetchPublicJson } from '@/lib/public-api-cache';
+import { getInstantContributors } from '@/lib/instant-catalog';
 
 export function ContributorFooter(){
-  const [names,setNames]=useState<string[]>([]);
+  const [names,setNames]=useState<string[]>(()=>getInstantContributors());
   useFocusEffect(useCallback(()=>{
     let active=true;
-    void fetchPublicJson<{names?:string[]}>('/api/contributors',15_000)
-      .then(payload=>{if(active)setNames(Array.isArray(payload.names)?payload.names.filter(n=>typeof n==='string'&&!!n.trim()):[]);})
+    void fetchPublicJson<{names?:string[]}>('/api/contributors',60_000)
+      .then(payload=>{if(active&&Array.isArray(payload.names))setNames(payload.names.filter(n=>typeof n==='string'&&!!n.trim()));})
       .catch(()=>{});
     return ()=>{active=false;};
   },[]));

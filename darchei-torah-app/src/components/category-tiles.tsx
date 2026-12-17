@@ -11,7 +11,6 @@ const icons=[
 export const categoryHref=(id:string)=>('/categories/'+encodeURIComponent(id)) as never;
 export function TopicTiles({items,count}:{items:Topic[];count?:(id:string)=>string}){
  return <div className="ct-tiles">
-  <style>{tileStyle}</style>
   {items.map((c,i)=>{
     const k=['parsha','holidays','shmuzin','kiddushin'].indexOf(c.name.toLowerCase());
     const tone=k<0?i%4:k;

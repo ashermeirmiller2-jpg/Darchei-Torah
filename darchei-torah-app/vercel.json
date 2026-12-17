@@ -1,0 +1,39 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "dist",
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/_expo/static/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/shivti-transcripts/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/shivti-catalog.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=86400" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/((?!proxy).*)", "destination": "/api/proxy?path=/api/$1" },
+    { "source": "/rabbis/:id", "destination": "/rabbis/[id].html" },
+    { "source": "/categories/:id", "destination": "/categories/[id].html" },
+    { "source": "/collections/:id", "destination": "/collections/[id].html" },
+    { "source": "/recordings/:id", "destination": "/recordings/[id].html" }
+  ]
+}

@@ -3,29 +3,40 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 
-import { useListener, type ListenerRecording } from '@/components/listener-provider';
-import { loadListenerRecordings } from '@/lib/public-recordings';
+import { useListenerActions, useListenerLibrary, useListenerPlayback, type ListenerRecording } from '@/components/listener-provider';
+import { getInstantListenerRecordings, loadListenerRecordings } from '@/lib/public-recordings';
+import { subscribeCatalogUpdate } from '@/lib/instant-catalog';
 
 export default function RecentlyPlayedScreen() {
-  const { recent, positions, play, activeRecording, status } = useListener();
-  const [recordings, setRecordings] = useState<ListenerRecording[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { recent, positions } = useListenerLibrary();
+  const { play } = useListenerActions();
+  const { activeRecording, isPlaying } = useListenerPlayback();
+  const [recordings, setRecordings] = useState<ListenerRecording[]>(() => getInstantListenerRecordings());
+  const [loading, setLoading] = useState(() => !getInstantListenerRecordings().length);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => subscribeCatalogUpdate(() => {
+    const next = getInstantListenerRecordings();
+    if (next.length) {
+      setRecordings(next);
+      setLoading(false);
+    }
+  }), []);
   const load = useCallback(() => {
-    setLoading(true);
+    const hasInitial = getInstantListenerRecordings().length > 0;
+    setLoading(!hasInitial);
     setError(null);
     loadListenerRecordings()
       .then(setRecordings)
-      .catch(() => setError('Recently played recordings could not be loaded. Check your connection and try again.'))
+      .catch(() => { if (!hasInitial) setError('Recently played recordings could not be loaded. Check your connection and try again.'); })
       .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
 
-  const items = useMemo(
-    () => recent.map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is ListenerRecording => Boolean(recording)),
-    [recent, recordings],
-  );
+  const items = useMemo(() => {
+    const byId = new Map(recordings.map((r) => [r.id, r]));
+    return recent.map((id) => byId.get(id)).filter((recording): recording is ListenerRecording => Boolean(recording));
+  }, [recent, recordings]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -38,9 +49,9 @@ export default function RecentlyPlayedScreen() {
           const active = activeRecording?.id === recording.id;
           const position = Number(positions[recording.id]);
           return <View key={recording.id} style={styles.row}>
-            {recording.coverUrl ? <Image source={{ uri: recording.coverUrl }} style={styles.artwork} /> : <View style={[styles.artwork, styles.artworkFallback]} />}
+            {recording.coverUrl ? <Image source={{ uri: recording.coverUrl }} style={styles.artwork} transition={0} /> : <View style={[styles.artwork, styles.artworkFallback]} />}
             <View style={styles.copy}><Text style={styles.recordingTitle}>{recording.title}</Text><Text style={styles.meta}>{recording.speaker}{recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatTime(recording.durationSeconds)}` : ''}{position > 0 ? ` · Resume at ${formatTime(position)}` : ''}</Text></View>
-            <Pressable onPress={() => play(recording, items)} style={styles.play}><Text style={styles.playText}>{active && status.playing ? 'Ⅱ' : '▶'}</Text></Pressable>
+            <Pressable onPress={() => play(recording, items)} style={styles.play}><Text style={styles.playText}>{active && isPlaying ? 'Ⅱ' : '▶'}</Text></Pressable>
           </View>;
         })}
       </ScrollView>
@@ -72,4 +83,3 @@ const styles = StyleSheet.create({
   play: { alignItems: 'center', backgroundColor: design.colors.accent, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
   playText: { color: design.colors.surface, fontWeight: '800' },
 });
-

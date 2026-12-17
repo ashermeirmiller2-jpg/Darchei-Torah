@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'expo-router';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { getCachedPublicJson, fetchPublicJson } from '@/lib/public-api-cache';
+import { getInstantHome, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { hasFullTranscript, transcriptSubjects } from '@/lib/generated-transcript-availability';
 import { bookOf, directoryFor, themeId, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
 import { books, clean, portions } from '@/lib/torah-topics';
@@ -11,28 +12,33 @@ import { categoryStyles } from './category-styles';
 type Directory=ReturnType<typeof directoryFor>;
 const endpoint='/api/home?summary=1';
 const label=(topic:Topic)=>topic.name.toLowerCase()==='parsha'?'Parsha Shiurim':topic.name;
-const alphabetical=(a:string,b:string)=>a.localeCompare(b,'en',{numeric:true,sensitivity:'base'});
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const alphabetical=(a:string,b:string)=>collator.compare(a,b);
 const matches=(name:string,term:string)=>clean(name).includes(term);
+const dateCache=new WeakMap<Recording,number>();
 const date=(r:Recording)=>{
+ const cached=dateCache.get(r);
+ if(cached!==undefined)return cached;
  for(const value of [(r as Recording & {recordingDate?:string}).recordingDate,r.recordedAt,r.createdTime,r.modifiedTime]){
-   const n=Date.parse(value||'');if(Number.isFinite(n))return n;
+   const n=Date.parse(value||'');if(Number.isFinite(n)){dateCache.set(r,n);return n;}
  }
+ dateCache.set(r,0);
  return 0;
 };
 
 export function CategoryBrowser({id}:{id?:string}){
- const [data,setData]=useState(()=>getCachedPublicJson<Catalog>(endpoint,true));
+ const [data,setData]=useState<Catalog|undefined>(()=>getInstantHome<Catalog>());
  const [error,setError]=useState(false);
  const [attempt,retry]=useState(0);
+ useEffect(()=>subscribeCatalogUpdate(()=>setData(getInstantHome<Catalog>())),[]);
  useEffect(()=>{
    let alive=true;
    setError(false);
-   fetchPublicJson<Catalog>(endpoint).then(v=>{if(alive)setData(v)}).catch(()=>{if(alive)setError(true)});
+   fetchPublicJson<Catalog>(endpoint).then(v=>{if(alive)setData(v)}).catch(()=>{if(alive&&!getInstantHome<Catalog>())setError(true)});
    return ()=>{alive=false};
  },[attempt]);
  const catalog=useMemo(()=>data&&directoryFor(data),[data]);
  return <div className="ct-scroll" key={id||'all'}>
-   <style>{categoryStyles}</style>
    <main className="ct-page"><PublicHeader/>
     {error&&<p role="alert">{data?'Showing saved categories.':'Unable to load the library.'} <button onClick={()=>retry(i=>i+1)}>Try again</button></p>}
     {!catalog&&!error&&<p role="status">Loading categories…</p>}
@@ -45,28 +51,39 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
  const [query,setQuery]=useState('');
  const [sort,setSort]=useState('recommended');
  const [book,setBook]=useState(-1);
+ const [fullSections,setFullSections]=useState(false);
+ useEffect(()=>{
+   if(!id||id===c.parsha?.id){
+     setFullSections(false);
+     const t=setTimeout(()=>setFullSections(true),60);
+     return ()=>clearTimeout(t);
+   }
+   setFullSections(true);
+ },[c.parsha?.id,id]);
  const term=clean(query);
  const active=id?c.byId.get(id):undefined;
  const parent=active?.parentId?c.byId.get(active.parentId):undefined;
  const isParsha=!!active&&active===c.parsha;
  const landing=!id;
- const parshaRows=[...c.portionMap].sort(([a],[b])=>a-b);
- const selected=parshaRows.find(([,v])=>v===active)?.[0];
- const current=parshaRows.filter(([i])=>c.current.has(i));
+ const parshaRows=useMemo(()=>[...c.portionMap].sort(([a],[b])=>a-b),[c]);
+ const selected=useMemo(()=>parshaRows.find(([,v])=>v===active)?.[0],[active,parshaRows]);
+ const current=useMemo(()=>(landing||isParsha)?parshaRows.filter(([i])=>c.current.has(i)):[],[c,isParsha,landing,parshaRows]);
  const count=(id:string)=>countLabel(c.items(id).length);
  const topicMatch=(t:Topic)=>matches(t.name+' '+(t.description||''),term);
  const others=(isParsha?c.children(id).filter(t=>!parshaRows.some(([,p])=>p===t)):landing?c.roots:c.children(id)).filter(topicMatch);
- const themes=c.subjectsList.filter(topicMatch);
- const visible=parshaRows.filter(([i])=>(term||book<0||bookOf(i)===book)&&portions[i].some((name:string)=>matches(name,term)));
+ const themes=landing?c.subjectsList.filter(topicMatch):[];
+ const visible=useMemo(()=>(landing||isParsha)?parshaRows.filter(([i])=>(term||book<0||bookOf(i)===book)&&portions[i].some((name:string)=>matches(name,term))):[],[book,isParsha,landing,parshaRows,term]);
  const filteredParsha=useMemo(()=>{
    if(!isParsha||!id||(!term&&book<0))return null;
    const selectedIds=new Set(visible.flatMap(([,t])=>c.items(t.id).map(r=>r.id)));
    return c.items(id).filter(r=>selectedIds.has(r.id));
- },[c,id,isParsha,term,book]);
+ },[c,id,isParsha,term,book,visible]);
  const order=(a:Topic,b:Topic)=>sort==='popular'?c.items(b.id).length-c.items(a.id).length||alphabetical(a.name,b.name):
    sort==='az'?alphabetical(a.name,b.name):Number(b===c.parsha)-Number(a===c.parsha)||(a.sortOrder??0)-(b.sortOrder??0)||alphabetical(a.name,b.name);
  if(id&&!active)return <section><Link href="/categories">‹ Categories</Link><p>This category is no longer available.</p></section>;
  const showSearch=landing||isParsha||c.children(id).length>0;
+ const visibleThemes=(fullSections||term)?themes:themes.slice(0,12);
+ const visibleBooks=(fullSections||term||book>=0)?books:books.slice(0,1);
  return <>
   {active&&<nav aria-label="Category path" className="ct-path"><Link href="/categories">Categories</Link>{parent&&<><span>›</span><Link href={categoryHref(parent.id)}>{label(parent)}</Link></>}<span>›</span><b dir="auto">{label(active)}</b></nav>}
   <section className="ct-intro">
@@ -83,12 +100,12 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
   {!!others.length&&<TopicTiles items={others.sort(order)} count={count}/>}
   {landing&&!!themes.length&&<section>
    <h2>Explore by topic</h2><p>Topics are matched from shiur titles and available transcripts.</p>
-   <div className="ct-links">{themes.sort(order).map(t=><Link key={t.id} href={categoryHref(t.id)}>{t.name}<small>{count(t.id)}</small></Link>)}</div>
+   <div className="ct-links">{visibleThemes.sort(order).map(t=><Link key={t.id} href={categoryHref(t.id)}>{t.name}<small>{count(t.id)}</small></Link>)}</div>
   </section>}
   {(landing||isParsha)&&<section>
     {landing&&<div className="ct-line"><h2>Parsha Shiurim</h2>{c.parsha&&<Link href={categoryHref(c.parsha.id)}>All Parsha Shiurim →</Link>}</div>}
     <div className="ct-books">{['All',...books].map((b,i)=><button key={b} aria-pressed={!term&&book===i-1} onClick={()=>{setBook(i-1);setQuery('')}}>{b}</button>)}</div>
-    {books.map((b:string,n:number)=>{
+    {visibleBooks.map((b:string,n:number)=>{
       const rows=visible.filter(([i])=>bookOf(i)===n);
       return rows.length?<div key={b} className="ct-sefer"><h3>{b}</h3><div className="ct-portions">
        {rows.map(([i,t])=><Link key={t.id} href={categoryHref(t.id)} className={c.current.has(i)?'ct-current':''}>
@@ -106,7 +123,12 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
 
 function Results({recordings,title,catalog,activeId}:{recordings:Recording[];title:string;catalog:Directory;activeId:string}){
  const [text,setText]=useState(''),[rabbi,setRabbi]=useState(''),[sort,setSort]=useState('recent');
- const [minutes,setMinutes]=useState(0),[exact,setExact]=useState(false),[written,setWritten]=useState(false),[limit,setLimit]=useState(24);
+ const [minutes,setMinutes]=useState(0),[exact,setExact]=useState(false),[written,setWritten]=useState(false),[limit,setLimit]=useState(8);
+ useEffect(()=>{
+   if(limit!==8)return;
+   const id=setTimeout(()=>setLimit(24),80);
+   return ()=>clearTimeout(id);
+ },[activeId,limit]);
  const speakers=useMemo(()=>[...new Set(recordings.map(r=>r.rabbiName||'').filter(Boolean))].sort(alphabetical),[recordings]);
  const list=useMemo(()=>{
    const q=clean(text);

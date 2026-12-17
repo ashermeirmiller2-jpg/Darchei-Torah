@@ -7,16 +7,17 @@ import { StackBrowser } from '@/components/stack-browser';
 import { Image } from 'expo-image';
 import { Link as RouterLink, useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, memo, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
-import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListenerActions, useListenerLibrary, useListenerPlayback } from '@/components/listener-provider';
 import { RangeSlider } from '@/components/slider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { getInstantFolder, getInstantHome, loadFullCatalogSnapshot, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
-import { usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
+import { prefetchTranscript, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
@@ -29,23 +30,27 @@ const Link: any = RouterLink;
 const shivtiLogo = require('@/assets/images/shivti-logo.png');
 const analyticsVisitorKey = 'shivti.analytics.visitor';
 
-async function trackPublicPage(pathname: string) {
+function trackPublicPage(pathname: string) {
   if (!pathname || pathname.startsWith('/admin')) return;
-  try {
-    let visitorId = await AsyncStorage.getItem(analyticsVisitorKey);
-    if (!visitorId) {
-      visitorId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 32);
-      await AsyncStorage.setItem(analyticsVisitorKey, visitorId);
+  if (typeof window !== 'undefined' && ['127.0.0.1', 'localhost'].includes(window.location?.hostname || '')) return;
+  const run = async () => {
+    try {
+      let visitorId = await AsyncStorage.getItem(analyticsVisitorKey);
+      if (!visitorId) {
+        visitorId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 32);
+        await AsyncStorage.setItem(analyticsVisitorKey, visitorId);
+      }
+      const eventId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`.slice(0, 24);
+      await fetch(apiUrl('/api/analytics/pageview'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitorId, eventId, pagePath: pathname }),
+      });
+    } catch {
+      // Analytics must never block public navigation.
     }
-    const eventId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`.slice(0, 24);
-    await fetch(apiUrl('/api/analytics/pageview'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visitorId, eventId, pagePath: pathname }),
-    });
-  } catch {
-    // Analytics must never block public navigation.
-  }
+  };
+  if (typeof setTimeout !== 'undefined') setTimeout(() => { void run(); }, 1200);
 }
 
 
@@ -57,7 +62,7 @@ type CarouselItem = { id: string; kind: string; title: string; altText?: string;
 type HomePayload = { nextParshaChangeAt?: string; holidayShelves?: { name: string; recordings: Recording[] }[]; recordings?: Recording[]; folders?: DriveFolder[]; rabbis?: Rabbi[]; categories?: Category[]; featuredShiurim?: Recording[]; dateFeaturedShiurim?: Recording[]; thisWeekParsha?: string[] | null; thisWeekParshaName?: string | null; thisWeekParshaRecordings?: Recording[]; newThisWeek?: Recording[]; trending?: Recording[]; carousel?: CarouselItem[] };
 type FolderPayload = { folder?: DriveFolder; recordings?: Recording[]; folders?: DriveFolder[]; error?: string };
 
-function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
+const Cover = memo(function Cover({ recording, large = false, mobile = false }: { recording: Recording; large?: boolean; mobile?: boolean }) {
   const coverStyle = StyleSheet.flatten([styles.cover, large && styles.coverLarge, mobile && styles.coverLargeMobile]);
   const artworkUrls = [recording.coverUrl, recording.rabbiPhotoUrl].filter((url, index, values): url is string => Boolean(url) && values.indexOf(url) === index);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -67,33 +72,44 @@ function Cover({ recording, large = false, mobile = false }: { recording: Record
   return (
     <View style={coverStyle}>
       <View style={styles.coverLoading} />
-      <Image
-        cachePolicy="memory-disk"
-        contentFit="cover"
-        onError={() => setFailedUrl(artworkUrl || null)}
-        source={imageSource}
-        style={styles.coverImage}
-        transition={150}
-      />
+      {Platform.OS === 'web' ? (
+        <img
+          alt=""
+          decoding="async"
+          loading="lazy"
+          onError={() => setFailedUrl(artworkUrl || null)}
+          src={imageSource.uri}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      ) : (
+        <Image
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          onError={() => setFailedUrl(artworkUrl || null)}
+          source={imageSource}
+          style={styles.coverImage}
+          transition={0}
+        />
+      )}
     </View>
   );
-}
+});
 
 function BrandedCover({ style }: { style: object }) {
   return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={shivtiLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
-export function PublicHeader({ query: value, setQuery: update }: { query?: string; setQuery?: (value: string) => void } = {}) {
+export const PublicHeader = memo(function PublicHeader({ query: value, setQuery: update }: { query?: string; setQuery?: (value: string) => void } = {}) {
   const [localQuery, setLocalQuery] = useState('');
   const query = value ?? localQuery;
   const setQuery = update ?? setLocalQuery;
   const router = useRouter();
   const pathname = usePathname();
-  const { activeRecording } = useListener();
+  const { activeRecording } = useListenerPlayback();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
-  useEffect(() => { void trackPublicPage(pathname); }, [pathname]);
+  useEffect(() => { trackPublicPage(pathname); }, [pathname]);
   const isMobile = hydrated && width < 760;
   const submitSearch = () => {
     const normalizedQuery = query.trim();
@@ -110,6 +126,12 @@ export function PublicHeader({ query: value, setQuery: update }: { query?: strin
     { href: '/collections', label: 'Collections' },
     { href: '/privacy', label: 'Privacy' },
   ] as const;
+
+  const warmNav = (href: string) => {
+    void loadFullCatalogSnapshot();
+    if (href === '/rabbis') void fetchPublicJson('/api/rabbis').catch(() => {});
+    if (href === '/collections') void fetchPublicJson('/api/collections').catch(() => {});
+  };
 
   return (
     <View style={styles.header}>
@@ -150,7 +172,7 @@ export function PublicHeader({ query: value, setQuery: update }: { query?: strin
           const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
           return (
             <Link key={item.href} href={item.href as never} asChild>
-              <Pressable onHoverIn={() => { if (item.href === '/rabbis') void fetchPublicJson('/api/rabbis').catch(() => {}); }} onFocus={() => { if (item.href === '/rabbis') void fetchPublicJson('/api/rabbis').catch(() => {}); }} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
+              <Pressable onHoverIn={() => warmNav(item.href)} onFocus={() => warmNav(item.href)} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
                 <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
               </Pressable>
             </Link>
@@ -170,7 +192,7 @@ export function PublicHeader({ query: value, setQuery: update }: { query?: strin
 
     </View>
   );
-}
+});
 
 function SectionTitle({ title, link, inverse = false }: { title: string; link?: string; inverse?: boolean }) {
   return <View style={styles.sectionTitleRow}><Text style={[styles.sectionTitle, inverse && styles.sectionTitleInverse]}>{title}</Text>{link && <Link href={link as never}><Text style={styles.viewAll}>View all</Text></Link>}</View>;
@@ -198,23 +220,100 @@ export function LibraryLoadingState() {
   );
 }
 
-export function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
-  const { play, player, activeRecording, status, isFavorite, toggleFavorite, addToQueue } = useListener();
-  const study = useShiurStudy();
-  const playForStudy = usePlayShiurForStudy();
-  const active = activeRecording?.id === recording.id;
-  const title = normalizeRecordingTitle(recording.title);
-  const recordingListener = toListenerRecording(recording);
-  const skipSeconds = getShiurSkipSeconds(recordingListener);
+const CardPlayButton = memo(function CardPlayButton({ recordingListener, title }: { recordingListener: ReturnType<typeof toListenerRecording>; title: string }) {
+  const { play } = useListenerActions();
+  const { activeRecording, isPlaying } = useListenerPlayback();
+  const playing = activeRecording?.id === recordingListener.id && isPlaying;
+  return (
+    <Pressable
+      accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${title || 'recording'}`}
+      onPress={() => play(recordingListener, [recordingListener])}
+      style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
+    >
+      <PublicIcon name={playing ? 'pause' : 'play'} color={design.colors.surface} size={15} filled={!playing} />
+    </Pressable>
+  );
+});
+
+const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSeconds }: { recordingListener: ReturnType<typeof toListenerRecording>; skipSeconds: number }) {
+  const { play, seekTo, resumePlayback } = useListenerActions();
+  const { activeRecording, isPlaying } = useListenerPlayback();
+  const active = activeRecording?.id === recordingListener.id;
   const skipToShiur = () => {
-    if (skipSeconds === null) return;
     if (active) {
-      player.seekTo(skipSeconds);
-      if (!status.playing) player.play();
+      seekTo(skipSeconds);
+      if (!isPlaying) resumePlayback();
       return;
     }
     play(recordingListener, [recordingListener], skipSeconds);
   };
+  return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>;
+});
+
+const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId }: { recordingId: string }) {
+  const { toggleFavorite } = useListenerActions();
+  const { favoriteSet } = useListenerLibrary();
+  const favorite = favoriteSet.has(recordingId);
+  return (
+    <Pressable accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: favorite }} onPress={() => toggleFavorite(recordingId)} style={({ pressed }) => [styles.cardActionButton, favorite && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
+      <PublicIcon name="star" filled={favorite} />
+    </Pressable>
+  );
+});
+
+const CardQueueButton = memo(function CardQueueButton({ recordingListener }: { recordingListener: ReturnType<typeof toListenerRecording> }) {
+  const { addToQueue } = useListenerActions();
+  const { queueIds } = useListenerPlayback();
+  const inQueue = queueIds.has(recordingListener.id);
+  return (
+    <Pressable accessibilityLabel={inQueue ? 'Added to listening queue' : 'Add to listening queue'} accessibilityState={{ selected: inQueue }} onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, inQueue && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
+      <PublicIcon name="plus" />
+    </Pressable>
+  );
+});
+
+const CardTranscriptButton = memo(function CardTranscriptButton({
+  recording,
+  recordingListener,
+  title,
+  collection,
+  onOpen,
+}: {
+  recording: Recording;
+  recordingListener: ReturnType<typeof toListenerRecording>;
+  title: string;
+  collection: boolean;
+  onOpen?: () => void;
+}) {
+  const study = useShiurStudy();
+  const playForStudy = usePlayShiurForStudy();
+  const warmTranscript = () => {
+    if (Platform.OS === 'web') void prefetchTranscript(recording.id).catch(() => {});
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Transcript for ${title || 'recording'}`}
+      accessibilityState={{ expanded: study.selectedId === recording.id }}
+      onHoverIn={warmTranscript}
+      onFocus={warmTranscript}
+      onPressIn={warmTranscript}
+      onPress={event => {
+        event.stopPropagation();
+        playForStudy(recordingListener);
+        // Reveal the non-modal study drawer behind compact collection pickers.
+        if (collection) onOpen?.();
+        study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
+      }}
+      style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}
+    ><PublicIcon name="transcript" size={18} /></Pressable>
+  );
+});
+
+export const RecordingCard = memo(function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
+  const title = normalizeRecordingTitle(recording.title);
+  const recordingListener = useMemo(() => toListenerRecording(recording), [recording]);
+  const skipSeconds = getShiurSkipSeconds(recordingListener);
 
   return (
     <View testID={compact ? "compact-recording" : "recording-card"} style={[styles.recordingCard, compact && styles.recordingCardCompact, collection && {width:'100%',borderWidth:0}]}>
@@ -236,41 +335,19 @@ export function RecordingCard({ recording, compact = false, onOpen, collection =
           : <RecordingRabbiLabel recording={recording} style={styles.cardMeta} onNavigate={onOpen} suffix={recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />}
         {recording.hotlineId && <Text selectable style={styles.hotlineCode}>Hotline ID · {recording.hotlineId}#</Text>}
         <View style={styles.cardActions}>
-          <Pressable
-            accessibilityLabel={`${active && status.playing ? 'Pause' : 'Play'} ${title || 'recording'}`}
-            onPress={() => play(recordingListener, [recordingListener])}
-            style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
-          >
-            <PublicIcon name={active && status.playing ? 'pause' : 'play'} color={design.colors.surface} size={15} filled={!(active && status.playing)} />
-          </Pressable>
-          {skipSeconds !== null && <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onPress={skipToShiur} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>}
-          <Pressable accessibilityLabel={isFavorite(recording.id) ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={({ pressed }) => [styles.cardActionButton, isFavorite(recording.id) && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
-            <PublicIcon name="star" filled={isFavorite(recording.id)} />
-          </Pressable>
-          <Pressable accessibilityLabel="Add to listening queue" onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
-            <PublicIcon name="plus" />
-          </Pressable>
+          <CardPlayButton recordingListener={recordingListener} title={title} />
+          {skipSeconds !== null && <CardSkipButton recordingListener={recordingListener} skipSeconds={skipSeconds} />}
+          <CardFavoriteButton recordingId={recording.id} />
+          <CardQueueButton recordingListener={recordingListener} />
           <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(recording.id)} style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}>
             <PublicIcon name="download" />
           </Pressable>
-          {Platform.OS === 'web' && hasFullTranscript(recording.id) && <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Transcript for ${title || 'recording'}`}
-            accessibilityState={{ expanded: study.selectedId === recording.id }}
-            onPress={event => {
-              event.stopPropagation();
-              playForStudy(recordingListener);
-              // Reveal the non-modal study drawer behind compact collection pickers.
-              if (collection) onOpen?.();
-              study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
-            }}
-            style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}
-          ><PublicIcon name="transcript" size={18} /></Pressable>}
+          {Platform.OS === 'web' && hasFullTranscript(recording.id) && <CardTranscriptButton recording={recording} recordingListener={recordingListener} title={title} collection={collection} onOpen={onOpen} />}
         </View>
       </View>
     </View>
   );
-}
+});
 
 function formatDuration(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
@@ -299,8 +376,35 @@ function bySpeaker<T extends {name?:string;rabbiName?:string|null}>(items:T[]) {
   return [...items].sort((a,b)=>rank(a)-rank(b));
 }
 
-function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
-  const { playAll } = useListener();
+const SessionTag = memo(function SessionTag({
+  value,
+  label,
+  selected,
+  onToggle,
+  testID,
+}: {
+  value: string;
+  label: string;
+  selected: boolean;
+  onToggle: (value: string) => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      aria-selected={selected}
+      onPress={() => onToggle(value)}
+      style={[styles.sessionTag, selected && styles.sessionTagSelected]}
+      testID={testID}
+    >
+      <Text style={[styles.sessionTagText, selected && styles.sessionTagTextSelected]}>{label}</Text>
+    </Pressable>
+  );
+});
+
+const TimeFrameBuilder = memo(function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
+  const { playAll } = useListenerActions();
   const [minutes, setMinutes] = useState(30);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedRabbis, setSelectedRabbis] = useState<string[]>([]);
@@ -315,7 +419,12 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
     return [...values.entries()].sort((left, right) => left[1].localeCompare(right[1]));
   }, [recordings]);
   const rabbiOptions = useMemo(() => [...new Set(recordings.map((recording) => recording.rabbiName).filter((name): name is string => Boolean(name)))].sort(), [recordings]);
-  const toggle = (values: string[], value: string) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+  const toggleCategory = useCallback((value: string) => {
+    setSelectedCategories((values) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
+  }, []);
+  const toggleRabbi = useCallback((value: string) => {
+    setSelectedRabbis((values) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
+  }, []);
   const build = () => {
     const matches = buildListeningSession(recordings, minutes, selectedCategories, selectedRabbis) as Recording[];
     setResults(matches);
@@ -350,21 +459,21 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
             deferChange
           />
         </View>
-        <Pressable onPress={build} style={[styles.sessionButton, styles.timeFrameButton]}>
+        <Pressable accessibilityRole="button" onPress={build} style={[styles.sessionButton, styles.timeFrameButton]}>
           <Text style={styles.sessionButtonText}>Build session</Text>
         </Pressable>
       </View>
       <Text style={styles.sessionFilterLabel}>Topics</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.sessionTags}>
-        {categoryOptions.map(([id, name]) => <Pressable key={id} onPress={() => setSelectedCategories((values) => toggle(values, id))} style={[styles.sessionTag, selectedCategories.includes(id) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedCategories.includes(id) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
+        {categoryOptions.map(([id, name]) => <SessionTag key={id} label={name} onToggle={toggleCategory} selected={selectedCategories.includes(id)} testID="session-topic-tag" value={id} />)}
       </ScrollView>
       <Text style={styles.sessionFilterLabel}>Rabbis</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.sessionTags}>
-        {rabbiOptions.map((name) => <Pressable key={name} onPress={() => setSelectedRabbis((values) => toggle(values, name))} style={[styles.sessionTag, selectedRabbis.includes(name) && styles.sessionTagSelected]}><Text style={[styles.sessionTagText, selectedRabbis.includes(name) && styles.sessionTagTextSelected]}>{name}</Text></Pressable>)}
+        {rabbiOptions.map((name) => <SessionTag key={name} label={name} onToggle={toggleRabbi} selected={selectedRabbis.includes(name)} testID="session-rabbi-tag" value={name} />)}
       </ScrollView>
       {results.length > 0 && (
         <>
-          <Pressable onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => playAll(results.map(toListenerRecording))} style={styles.sessionPlayButton}><Text style={styles.sessionButtonText}>Play this session</Text></Pressable>
           <Text style={styles.sessionResult}>Shiurim about {formatMinutesLabel(minutes)} each</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.timeFrameResults}>
             {results.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
@@ -374,7 +483,7 @@ function TimeFrameBuilder({ recordings }: { recordings: Recording[] }) {
       {searchMessage && <Text style={styles.sessionHint}>{searchMessage}</Text>}
     </View>
   );
-}
+});
 
 function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
   const [expanded, setExpanded] = useState(false);
@@ -445,14 +554,21 @@ function useCountdownLabel(countdownAt?: string | null) {
 
 function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   const countdown = useCountdownLabel(item.countdownAt);
-  const { play, activeRecording, status, player } = useListener();
+  const { play, pausePlayback, resumePlayback } = useListenerActions();
+  const { activeRecording, isPlaying } = useListenerPlayback();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const active = activeRecording?.id === item.recordingId;
   const href = item.link || (item.recordingId ? `/recordings/${encodeURIComponent(item.recordingId)}` : null);
   const listen = async () => {
     if (!item.recordingId || loading) return;
-    if (active) { if (status.playing) player.pause(); else player.play(); return; }
+    if (active) { if (isPlaying) pausePlayback(); else resumePlayback(); return; }
+    const instant = getInstantHome<HomePayload>()?.recordings?.find((r) => r.id === item.recordingId);
+    if (instant) {
+      const rec = toListenerRecording(instant);
+      play(rec, [rec]);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -466,7 +582,7 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   return <View style={[carouselStyles.card, { width }]}>
     <View style={carouselStyles.artwork}>
       {item.coverUrl
-        ? <Image accessibilityLabel={item.altText || item.title} contentFit="contain" source={{ uri: apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} transition={250} />
+        ? <Image accessibilityLabel={item.altText || item.title} contentFit="contain" source={{ uri: apiUrl(item.coverUrl) }} style={carouselStyles.cardCover} transition={0} />
         : <Image accessibilityLabel="Shivti Torah" contentFit="contain" source={shivtiLogo} style={carouselStyles.cardCover} />}
       {countdown && <View style={carouselStyles.countdownBadge}><Text style={carouselStyles.countdownText}>{countdown}</Text></View>}
     </View>
@@ -477,8 +593,8 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
       {item.kind === 'introduction' && <Text numberOfLines={width < 600 ? 4 : 2} style={carouselStyles.introDescription}>{item.subtitle}</Text>}
       {item.kind === 'introduction' && <Text style={carouselStyles.introNote}>LISTEN · LEARN · GROW</Text>}
       {(item.recordingId || href) && <View style={carouselStyles.actions}>
-        {item.recordingId && <Pressable accessibilityLabel={active && status.playing ? 'Pause featured shiur' : 'Play featured shiur'} disabled={loading} onPress={() => void listen()} style={carouselStyles.playButton}>
-          <Text style={carouselStyles.playText}>{loading ? 'Loading…' : active && status.playing ? 'Ⅱ  Pause' : '▶  Listen now'}</Text>
+        {item.recordingId && <Pressable accessibilityLabel={active && isPlaying ? 'Pause featured shiur' : 'Play featured shiur'} disabled={loading} onPress={() => void listen()} style={carouselStyles.playButton}>
+          <Text style={carouselStyles.playText}>{loading ? 'Loading…' : active && isPlaying ? 'Ⅱ  Pause' : '▶  Listen now'}</Text>
         </Pressable>}
         {href && <Link href={href as never} asChild><Pressable style={carouselStyles.details}><Text style={carouselStyles.detailsText}>{item.recordingId ? 'View shiur' : 'Explore'} →</Text></Pressable></Link>}
       </View>}
@@ -487,16 +603,15 @@ function CarouselCard({ item, width }: { item: CarouselItem; width: number }) {
   </View>;
 }
 
-function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[]; inMasthead?: boolean }) {
+const ContentCarousel = memo(function ContentCarousel({ items }: { items: CarouselItem[]; inMasthead?: boolean }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [autoplay, setAutoplay] = useState(true);
-  const { status: listeningStatus } = useListener();
+  const { isPlaying } = useListenerPlayback();
   const [reducedMotion, setReducedMotion] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const availableWidth = Math.min(1200, viewportWidth - (viewportWidth < 650 ? 48 : 96));
   const cardWidth = Math.max(220, availableWidth);
-  const slideOffset = useRef(new Animated.Value(0)).current;
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
@@ -507,19 +622,12 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
     if (activeIndex >= items.length && items.length) setActiveIndex(0);
   }, [activeIndex, items.length]);
   useEffect(() => {
-    if (!items.length) return;
-    slideOffset.setValue(0);
-    const animation = Animated.timing(slideOffset, { toValue: 1, duration: reducedMotion ? 0 : 280, easing: Easing.out(Easing.cubic), useNativeDriver: true });
-    animation.start();
-    return () => animation.stop();
-  }, [activeIndex, items.length, reducedMotion, slideOffset]);
-  useEffect(() => {
-    if (!items.length || paused || listeningStatus.playing || !autoplay || reducedMotion || items.length < 2) return;
+    if (!items.length || paused || isPlaying || !autoplay || reducedMotion || items.length < 2) return;
     const interval = setInterval(() => {
       setActiveIndex((index) => (index + 1) % items.length);
     }, 7000);
     return () => clearInterval(interval);
-  }, [items.length, paused, listeningStatus.playing, autoplay, reducedMotion]);
+  }, [items.length, paused, isPlaying, autoplay, reducedMotion]);
   useEffect(() => () => {
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
   }, []);
@@ -529,37 +637,32 @@ function ContentCarousel({ items, inMasthead = false }: { items: CarouselItem[];
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
     resumeTimer.current = setTimeout(() => setPaused(false), 3000);
   };
-  const showIndex = (index: number) => {
-    slideOffset.setValue(0);
-    setActiveIndex(index);
-  };
   const scrollBy = (direction: 1 | -1) => {
     pauseForInteraction();
-    showIndex((activeIndex + direction + items.length) % items.length);
+    setActiveIndex((activeIndex + direction + items.length) % items.length);
   };
+  const activeItem = items[Math.min(activeIndex, items.length - 1)];
   return <View style={carouselStyles.wrapper} {...({ onMouseEnter: () => setPaused(true), onMouseLeave: () => setPaused(false) } as object)}>
     <View style={carouselStyles.section}>
-    
-    <Animated.View style={[carouselStyles.activeSlide, { width: cardWidth, opacity: slideOffset, transform: [{ translateX: slideOffset.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
-      <CarouselCard key={items[Math.min(activeIndex, items.length - 1)].id} item={items[Math.min(activeIndex, items.length - 1)]} width={cardWidth} />
-    </Animated.View>
-    
+      <View style={[carouselStyles.activeSlide, { width: cardWidth }]} onTouchStart={pauseForInteraction} onTouchEnd={() => setPaused(false)}>
+        <CarouselCard key={activeItem.id} item={activeItem} width={cardWidth} />
+      </View>
     </View>
     <View style={carouselStyles.navigation}>
       <Pressable accessibilityLabel="Previous slide" onPress={() => scrollBy(-1)} style={carouselStyles.arrow}><PublicIcon name="left" /></Pressable>
       <Pressable accessibilityLabel="Next slide" onPress={() => scrollBy(1)} style={carouselStyles.arrow}><PublicIcon name="right" /></Pressable>
       <Text style={carouselStyles.position}>{Math.min(activeIndex + 1, items.length)} / {items.length}</Text>
-      <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { pauseForInteraction(); showIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
+      <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { pauseForInteraction(); setActiveIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
       {items.length > 1 && <Pressable accessibilityLabel={autoplay ? 'Pause carousel rotation' : 'Resume carousel rotation'} onPress={() => setAutoplay(value => !value)} style={carouselStyles.rotation}><Text style={carouselStyles.detailsText}>{autoplay ? 'Ⅱ' : '▶'}</Text></Pressable>}
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={carouselStyles.choices}>
-      {items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Select ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { setAutoplay(false); showIndex(index); }} style={[carouselStyles.choice, index === activeIndex && carouselStyles.choiceActive]}>
-        {item.coverUrl ? <Image source={{ uri: apiUrl(item.coverUrl) }} contentFit="cover" style={carouselStyles.thumbnail} /> : null}
+      {items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Select ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { setAutoplay(false); setActiveIndex(index); }} style={[carouselStyles.choice, index === activeIndex && carouselStyles.choiceActive]}>
+        {item.coverUrl ? <Image source={{ uri: apiUrl(item.coverUrl) }} contentFit="cover" style={carouselStyles.thumbnail} transition={0} /> : null}
         <View style={carouselStyles.choiceCopy}><Text numberOfLines={2} style={[carouselStyles.choiceTitle, index === activeIndex && carouselStyles.choiceTitleActive]}>{item.title}</Text>{item.subtitle ? <Text numberOfLines={1} style={[carouselStyles.choiceSubtitle, index === activeIndex && { color: '#c6ded5' }]}>{item.subtitle}</Text> : null}</View>
       </Pressable>)}
     </ScrollView>
   </View>;
-}
+});
 
 const carouselStyles = StyleSheet.create({
   wrapper: { width: '100%', paddingVertical: 8 },
@@ -647,7 +750,7 @@ function HolidayShelves({ shelves }: { shelves?: HomePayload['holidayShelves'] }
 function PublicFolderView({ folderId }: { folderId: string }) {
   const router = useRouter();
   const path = `/api/recordings/folder/${encodeURIComponent(folderId)}`;
-  const [payload, setPayload] = useState<FolderPayload | null>(() => getCachedPublicJson<FolderPayload>(path, true) || getSavedCatalogFolder<Recording>(folderId) || null);
+  const [payload, setPayload] = useState<FolderPayload | null>(() => getInstantFolder(folderId) || getCachedPublicJson<FolderPayload>(path, true) || getSavedCatalogFolder<Recording>(folderId) || null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
@@ -656,7 +759,7 @@ function PublicFolderView({ folderId }: { folderId: string }) {
     setError(null);
     void fetchPublicJson<FolderPayload>(path)
       .then((value) => { if (active) setPayload(value); })
-      .catch(() => { if (active) setError('The folder could not refresh.'); });
+      .catch(() => { if (active && !payload) setError('The folder could not refresh.'); });
     return () => { active = false; };
   }, [path, retry]);
   const folderSort=useRecordingSort(payload?.recordings || []);
@@ -668,7 +771,7 @@ const folderStyles = StyleSheet.create({ backButton: { marginTop: 28 }, backText
 
 export function PublicBrowse() {
   const [query, setQuery] = useState('');
-  const [holidayShelves, setHolidayShelves] = useState<HomePayload['holidayShelves']>();
+  const [holidayShelves, setHolidayShelves] = useState<HomePayload['holidayShelves']>(() => getInstantHome<HomePayload>()?.holidayShelves);
   useEffect(() => {
     let active = true;
     fetchPublicJson<HomePayload>('/api/home?summary=1')
@@ -702,25 +805,37 @@ export function PublicBrowse() {
   </ScrollView>;
 }
 
+function ContinueListeningSection({ recordings }: { recordings: Recording[] }) {
+  const { positions, recent } = useListenerLibrary();
+  const continueListening = useMemo(
+    () => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)),
+    [positions, recent, recordings],
+  );
+  if (!continueListening.length) return null;
+  return <Shelf title="Continue Where You Left Off" recordings={continueListening} />;
+}
+
 export function PublicHome() {
-  const [payload, setPayload] = useState<HomePayload | null>(() => getCachedPublicJson<HomePayload>('/api/home?summary=1', true) || null);
+  const [payload, setPayload] = useState<HomePayload | null>(() => getInstantHome<HomePayload>());
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(() => !getCachedPublicJson('/api/home?summary=1', true));
+  const [loading, setLoading] = useState(() => !getInstantHome<HomePayload>());
   const [retryToken, setRetryToken] = useState(0);
-  const { positions, recent } = useListener();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   const folderParam = useLocalSearchParams<{ folder?: string }>().folder;
   const folderId = Array.isArray(folderParam) ? folderParam[0] : folderParam;
   useEffect(() => setHydrated(true), []);
+  useEffect(() => subscribeCatalogUpdate(() => {
+    setPayload(getInstantHome<HomePayload>());
+  }), []);
   useFocusEffect(useCallback(() => {
     if (folderId) return;
     let active = true;
     fetchPublicJson<HomePayload>('/api/home?summary=1')
       .then((value) => { if (active) { setPayload(value); setError(null); } })
       .catch((reason) => {
-        if (!active) return;
+        if (!active || getInstantHome<HomePayload>()) return;
         const message = reason instanceof Error && reason.name === 'AbortError'
           ? 'The library took too long to respond. Please try again.'
           : reason instanceof Error ? reason.message : 'Unable to load the library';
@@ -750,11 +865,25 @@ export function PublicHome() {
   }, [folderId, payload?.nextParshaChangeAt]);
   const router = useRouter();
   const recordings = payload?.recordings || [];
-  const continueListening = useMemo(() => recent.filter((id) => positions[id] > 5).map((id) => recordings.find((recording) => recording.id === id)).filter((recording): recording is Recording => Boolean(recording)), [positions, recent, recordings]);
-  const featuredShiurim = bySpeaker(payload?.featuredShiurim || []).filter((recording) => normalizeRecordingTitle(recording.title).length > 0);
+  const featuredShiurim = useMemo(() => bySpeaker(payload?.featuredShiurim || []).filter((recording) => normalizeRecordingTitle(recording.title).length > 0), [payload?.featuredShiurim]);
   const parshaRecordings = payload?.thisWeekParshaRecordings || [];
   const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
+  const orderedRabbis = useMemo(() => bySpeaker(payload?.rabbis || []), [payload?.rabbis]);
+  const carouselItems = useMemo(() => [{
+    id: 'shivti-introduction', kind: 'introduction',
+    title: 'Torah, wherever your day takes you.',
+    subtitle: 'Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.',
+  }, ...(payload?.carousel || [])], [payload?.carousel]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || folderId) return;
+    const candidates = [...featuredShiurim, ...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, 6);
+    if (!candidates.length) return;
+    const timer = setTimeout(() => {
+      candidates.forEach((item) => prefetchTranscript(item.id));
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [featuredShiurim, folderId, parshaRecordings]);
   if (folderId) return <PublicFolderView key={folderId} folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
@@ -762,41 +891,19 @@ export function PublicHome() {
     {!payload && loading ? <LibraryLoadingState /> : !payload && error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
       <View style={styles.homeMasthead}>
-        <ContentCarousel items={[{
-          id: 'shivti-introduction', kind: 'introduction',
-          title: 'Torah, wherever your day takes you.',
-          subtitle: 'Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.',
-        }, ...(payload?.carousel || [])]} />
+        <ContentCarousel items={carouselItems} />
       </View>
       <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       <HolidayShelves shelves={payload?.holidayShelves} />
-      {Boolean(payload?.rabbis?.length) ? <View style={styles.section}>{Platform.OS === 'web' ? <RabbiGallery shelf items={bySpeaker(payload?.rabbis || [])}/> : <><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{bySpeaker(payload?.rabbis || []).map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></>}</View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
-      <DeferredSection><TimeFrameBuilder recordings={recordings} /></DeferredSection>
-      <DeferredSection><CategoryShelf categories={homeCategories} /></DeferredSection>
-      {continueListening.length > 0 && <DeferredSection><Shelf title="Continue Where You Left Off" recordings={continueListening} /></DeferredSection>}
-      {Boolean(payload?.trending?.length) && <DeferredSection><Shelf title="Trending" recordings={payload?.trending || []} /></DeferredSection>}
+      {Boolean(orderedRabbis.length) ? <View style={styles.section}>{Platform.OS === 'web' ? <RabbiGallery shelf items={orderedRabbis}/> : <><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{orderedRabbis.map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></>}</View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
+      <TimeFrameBuilder recordings={recordings} />
+      <CategoryShelf categories={homeCategories} />
+      <ContinueListeningSection recordings={recordings} />
+      {Boolean(payload?.trending?.length) && <Shelf title="Trending" recordings={payload?.trending || []} />}
     </>}
     <ContributorFooter />
   </View></ScrollView></HomeBackdrop>;
-}
-
-// Mount lower shelves just before they enter the viewport instead of building
-// every audio card during the first homepage render. Native retains its normal flow.
-function DeferredSection({ children }: { children: ReactNode }) {
-  const target = useRef<View>(null);
-  const [visible, setVisible] = useState(Platform.OS !== 'web');
-  useEffect(() => {
-    if (visible) return;
-    const node = target.current as unknown as Element | null;
-    if (!node || typeof IntersectionObserver === 'undefined' || !('getBoundingClientRect' in node)) { setVisible(true); return; }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
-    }, { rootMargin: '600px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [visible]);
-  return <View ref={target} style={!visible ? { minHeight: 300 } : undefined}>{visible ? children : null}</View>;
 }
 
 function HomeBackdrop({ children }: { children: ReactNode }) {
@@ -822,15 +929,19 @@ export function PublicRecordingList({ title, description, recordings, subcategor
 export function PublicDirectory({ title, description, items, kind, loading, status, onRetry }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection'; loading?: boolean; status?: string; onRetry?: () => void }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
-  const matches = items.filter((item) => `${item.name} ${item.description || ''}`.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  const matches = useMemo(() => {
+    const normalized = filter.trim().toLocaleLowerCase();
+    return normalized ? items.filter((item) => `${item.name} ${item.description || ''}`.toLocaleLowerCase().includes(normalized)) : items;
+  }, [filter, items]);
+  const orderedMatches = useMemo(() => (kind === 'rabbi' ? bySpeaker(matches) : matches), [kind, matches]);
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}>
     <PublicHeader query={query} setQuery={setQuery} />
-    {kind === 'rabbi' && Platform.OS === 'web' ? <RabbiGallery items={bySpeaker(matches)} query={filter} change={setFilter} /> : <><Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>
+    {kind === 'rabbi' && Platform.OS === 'web' ? <RabbiGallery items={orderedMatches} query={filter} change={setFilter} /> : <><Text style={styles.pageEyebrow}>SHIVTI</Text><Text style={styles.pageTitle}>{title}</Text><Text style={styles.pageDescription}>{description}</Text>
     {items.length > 0 && <View style={styles.directoryTools}><View style={[styles.directorySearch, Platform.OS === 'web' && styles.wrapperUnboxed]}><PublicIcon name="search" /><TextInput accessibilityLabel={`Find ${title.toLowerCase()}`} value={filter} onChangeText={setFilter} placeholder={kind === 'rabbi' ? 'Find a Rabbi…' : `Find ${title.toLowerCase()}…`} placeholderTextColor={design.colors.muted} style={styles.directoryInput} /></View><Text style={styles.stateText}>{matches.length} {kind === 'rabbi' ? 'Rabbis' : 'results'}</Text></View>}
 </>}
     {loading && !items.length && <View style={styles.state}><ActivityIndicator color={design.colors.accent} /><Text style={styles.stateText}>Loading {title.toLowerCase()}…</Text></View>}
     {status && <View style={styles.refreshNotice}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}
-    {kind === 'rabbi' ? Platform.OS === 'web' ? null : <View style={styles.rabbiGrid}>{bySpeaker(matches).map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{matches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
+    {kind === 'rabbi' ? Platform.OS === 'web' ? null : <View style={styles.rabbiGrid}>{orderedMatches.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{orderedMatches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
     {items.length > 0 && !matches.length && <View style={styles.state}><Text style={styles.stateTitle}>No matches</Text><Text style={styles.stateText}>Try a different spelling or a shorter name.</Text><Pressable accessibilityRole="button" onPress={() => setFilter('')} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Clear search</Text></Pressable></View>}
   </View></ScrollView>;
 }

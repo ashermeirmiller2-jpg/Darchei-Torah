@@ -2,7 +2,7 @@ import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-aud
 import { usePathname, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
-import { readStored, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
+import { readStored, readStoredSync, listenerStorageKeys, writeStored } from '@/lib/listener-storage';
 
 export type ListenerRecording = {
   id: string;
@@ -37,27 +37,14 @@ export function getShiurSkipSeconds(recording: Partial<ListenerRecording> | null
 
 type Playlist = { id: string; name: string; recordingIds: string[] };
 export type RepeatMode = 'off' | 'all' | 'one';
-type ListenerContextValue = {
-  player: ReturnType<typeof useAudioPlayer>;
-  status: ReturnType<typeof useAudioPlayerStatus>;
-  activeRecording: ListenerRecording | null;
-  queue: ListenerRecording[];
-  favorites: string[];
-  positions: Record<string, number>;
-  playlists: Playlist[];
-  recent: string[];
-  playbackRate: number;
-  playbackRateError: string | null;
-  sleepTimer: { minutes: number; endsAt: number } | null;
-  repeatMode: RepeatMode;
+
+export type ListenerActions = {
   toggleFavorite: (id: string) => void;
-  isFavorite: (id: string) => boolean;
   play: (recording: ListenerRecording, queue?: ListenerRecording[], startAtSeconds?: number) => void;
   playAll: (recordings: ListenerRecording[], shuffle?: boolean) => void;
   next: () => void;
   previous: () => void;
   toggleShuffle: () => void;
-  shuffle: boolean;
   savePosition: () => void;
   createPlaylist: (name: string) => void;
   renamePlaylist: (id: string, name: string) => void;
@@ -75,38 +62,90 @@ type ListenerContextValue = {
   clearQueue: () => void;
   setPlaybackRate: (rate: number) => void;
   setRepeatMode: (mode: RepeatMode) => void;
+  pausePlayback: () => void;
+  resumePlayback: () => void;
 };
 
-const ListenerContext = createContext<ListenerContextValue | null>(null);
+export type ListenerPlaybackState = {
+  activeRecording: ListenerRecording | null;
+  queue: ListenerRecording[];
+  queueIds: Set<string>;
+  isPlaying: boolean;
+};
 
-export function ListenerProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(Platform.OS !== 'web');
-  useEffect(() => {
-    if (Platform.OS === 'web') setReady(true);
-  }, []);
-  if (!ready) return <ListenerContext.Provider value={bootstrapValue}>{children}</ListenerContext.Provider>;
-  return <ListenerRuntime>{children}</ListenerRuntime>;
-}
+export type ListenerLibraryState = {
+  favorites: string[];
+  favoriteSet: Set<string>;
+  isFavorite: (id: string) => boolean;
+  positions: Record<string, number>;
+  playlists: Playlist[];
+  recent: string[];
+  playbackRate: number;
+  playbackRateError: string | null;
+  sleepTimer: { minutes: number; endsAt: number } | null;
+  repeatMode: RepeatMode;
+  shuffle: boolean;
+};
 
+export type ListenerStatusState = {
+  player: ReturnType<typeof useAudioPlayer>;
+  status: ReturnType<typeof useAudioPlayerStatus>;
+};
+
+type ListenerContextValue = ListenerActions & ListenerPlaybackState & ListenerLibraryState & ListenerStatusState;
+
+const noop = () => {};
 const bootstrapPlayer = {
-  play: () => {},
-  pause: () => {},
-  seekTo: (_seconds: number) => {},
-  replace: (_source: AudioSource) => {},
-  setPlaybackRate: (_rate: number) => {},
+  play: noop,
+  pause: noop,
+  seekTo: noop as unknown as (seconds: number) => Promise<void>,
+  replace: noop as unknown as (source: AudioSource) => void,
+  setPlaybackRate: noop as unknown as (rate: number) => void,
 } as ReturnType<typeof useAudioPlayer>;
 const bootstrapStatus = {
   didJustFinish: false,
   currentTime: 0,
   duration: 0,
   playing: false,
+  isLoaded: false,
 } as ReturnType<typeof useAudioPlayerStatus>;
-const bootstrapValue: ListenerContextValue = {
-  player: bootstrapPlayer,
-  status: bootstrapStatus,
+const bootstrapActions: ListenerActions = {
+  toggleFavorite: noop,
+  play: noop,
+  playAll: noop,
+  next: noop,
+  previous: noop,
+  toggleShuffle: noop,
+  savePosition: noop,
+  createPlaylist: noop,
+  renamePlaylist: noop,
+  deletePlaylist: noop,
+  addToPlaylist: noop,
+  removeFromPlaylist: noop,
+  reorderPlaylist: noop,
+  openFullPlayer: noop,
+  seekTo: noop,
+  seekBy: noop,
+  resumeFromSavedPosition: noop,
+  setSleepTimer: noop,
+  addToQueue: noop,
+  removeFromQueue: noop,
+  clearQueue: noop,
+  setPlaybackRate: noop,
+  setRepeatMode: noop,
+  pausePlayback: noop,
+  resumePlayback: noop,
+};
+const bootstrapPlayback: ListenerPlaybackState = {
   activeRecording: null,
   queue: [],
+  queueIds: new Set(),
+  isPlaying: false,
+};
+const bootstrapLibrary: ListenerLibraryState = {
   favorites: [],
+  favoriteSet: new Set(),
+  isFavorite: () => false,
   positions: {},
   playlists: [],
   recent: [],
@@ -114,32 +153,34 @@ const bootstrapValue: ListenerContextValue = {
   playbackRateError: null,
   sleepTimer: null,
   repeatMode: 'off',
-  toggleFavorite: () => {},
-  isFavorite: () => false,
-  play: () => {},
-  playAll: () => {},
-  next: () => {},
-  previous: () => {},
-  toggleShuffle: () => {},
   shuffle: false,
-  savePosition: () => {},
-  createPlaylist: () => {},
-  renamePlaylist: () => {},
-  deletePlaylist: () => {},
-  addToPlaylist: () => {},
-  removeFromPlaylist: () => {},
-  reorderPlaylist: () => {},
-  openFullPlayer: () => {},
-  seekTo: () => {},
-  seekBy: () => {},
-  resumeFromSavedPosition: () => {},
-  setSleepTimer: () => {},
-  addToQueue: () => {},
-  removeFromQueue: () => {},
-  clearQueue: () => {},
-  setPlaybackRate: () => {},
-  setRepeatMode: () => {},
 };
+const bootstrapStatusState: ListenerStatusState = {
+  player: bootstrapPlayer,
+  status: bootstrapStatus,
+};
+
+const ListenerActionsContext = createContext<ListenerActions>(bootstrapActions);
+const ListenerPlaybackContext = createContext<ListenerPlaybackState>(bootstrapPlayback);
+const ListenerLibraryContext = createContext<ListenerLibraryState>(bootstrapLibrary);
+const ListenerStatusContext = createContext<ListenerStatusState>(bootstrapStatusState);
+
+export function ListenerProvider({ children }: { children: ReactNode }) {
+  // During Node SSR (static export), window is undefined so avoid mounting native audio hooks.
+  const isRuntimeCapable = Platform.OS !== 'web' || typeof window !== 'undefined';
+  if (!isRuntimeCapable) {
+    return (
+      <ListenerActionsContext.Provider value={bootstrapActions}>
+        <ListenerPlaybackContext.Provider value={bootstrapPlayback}>
+          <ListenerLibraryContext.Provider value={bootstrapLibrary}>
+            <ListenerStatusContext.Provider value={bootstrapStatusState}>{children}</ListenerStatusContext.Provider>
+          </ListenerLibraryContext.Provider>
+        </ListenerPlaybackContext.Provider>
+      </ListenerActionsContext.Provider>
+    );
+  }
+  return <ListenerRuntime>{children}</ListenerRuntime>;
+}
 
 function ListenerRuntime({ children }: { children: ReactNode }) {
   const player = useAudioPlayer(null);
@@ -157,6 +198,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const [sleepTimer, setSleepTimerState] = useState<{ minutes: number; endsAt: number } | null>(null);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [shuffle, setShuffle] = useState(false);
+
   const hydrated = useRef(false);
   const restorePending = useRef<string | null>(null);
   const startPending = useRef<{ id: string; seconds: number } | null>(null);
@@ -165,13 +207,41 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const wasPlaying = useRef(false);
   const lastSavedRecordingId = useRef<string | null>(null);
   const lastSavedAt = useRef(0);
-  const latestPlayback = useRef({ activeRecording, currentTime: status.currentTime, duration: status.duration, positions });
-  latestPlayback.current = { activeRecording, currentTime: status.currentTime, duration: status.duration, positions };
+
+  const stateRef = useRef({
+    activeRecording,
+    queue,
+    positions,
+    playbackRate,
+    repeatMode,
+    shuffle,
+    currentTime: status.currentTime,
+    duration: status.duration,
+    playing: status.playing,
+    pathname,
+  });
+  stateRef.current = {
+    activeRecording,
+    queue,
+    positions,
+    playbackRate,
+    repeatMode,
+    shuffle,
+    currentTime: status.currentTime,
+    duration: status.duration,
+    playing: status.playing,
+    pathname,
+  };
+
   const savePosition = useCallback(() => {
-    const { activeRecording: recording, currentTime, duration } = latestPlayback.current;
+    const { activeRecording: recording, currentTime, duration } = stateRef.current;
     if (!recording || !Number.isFinite(currentTime) || currentTime <= 0 || (Number.isFinite(duration) && duration > 0 && currentTime >= duration)) return;
-    setPositions((current) => ({ ...current, [recording.id]: currentTime }));
+    setPositions((current) => {
+      if (Math.abs((current[recording.id] ?? -1) - currentTime) < 0.5) return current;
+      return { ...current, [recording.id]: currentTime };
+    });
   }, []);
+
   const applyPlaybackRate = useCallback((rate: number) => {
     const nextRate = normalizePlaybackRate(rate);
     try {
@@ -189,6 +259,15 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   }, [player]);
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      setFavorites(readStoredSync(listenerStorageKeys.favorites, [] as string[]));
+      setPositions(readStoredSync(listenerStorageKeys.positions, {} as Record<string, number>));
+      setPlaylists(readStoredSync(listenerStorageKeys.playlists, [] as Playlist[]));
+      setRecent(readStoredSync(listenerStorageKeys.recent, [] as string[]));
+      setPlaybackRateState(normalizePlaybackRate(readStoredSync(listenerStorageKeys.playbackRate, 1)));
+      hydrated.current = true;
+      return;
+    }
     Promise.all([
       readStored(listenerStorageKeys.favorites, [] as string[]),
       readStored(listenerStorageKeys.positions, {} as Record<string, number>),
@@ -214,6 +293,43 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (activeRecording) applyPlaybackRate(playbackRate);
   }, [activeRecording, applyPlaybackRate, playbackRate, status.duration]);
+
+  const play = useCallback((recording: ListenerRecording, nextQueue?: ListenerRecording[], startAtSeconds?: number) => {
+    const s = stateRef.current;
+    if (s.activeRecording?.id === recording.id) {
+      if (s.playing) { savePosition(); player.pause(); } else player.play();
+      return;
+    }
+    savePosition();
+    const resolvedQueue = nextQueue && nextQueue.length ? nextQueue : (s.queue.length ? s.queue : [recording]);
+    setActiveRecording(recording);
+    setQueue(nextQueue ? (nextQueue.length ? nextQueue : [recording]) : resolvedQueue);
+    playbackRequest.current += 1;
+    const automaticStart = recording.autoStartSeconds ?? 0;
+    const saved = s.positions[recording.id];
+    const canResume = saved > 5 && (!recording.durationSeconds || saved < recording.durationSeconds - 5);
+    const initialPosition = startAtSeconds ?? (automaticStart > 0 && canResume ? saved : automaticStart);
+    restorePending.current = startAtSeconds === undefined && automaticStart === 0 ? recording.id : null;
+    startPending.current = initialPosition > 0 ? { id: recording.id, seconds: initialPosition } : null;
+    player.replace(recording.source);
+    applyPlaybackRate(s.playbackRate);
+    if (!startPending.current) player.play();
+  }, [applyPlaybackRate, player, savePosition]);
+
+  const next = useCallback(() => {
+    const s = stateRef.current;
+    if (!s.activeRecording || !s.queue.length) return;
+    if (s.shuffle) {
+      const alternatives = s.queue.filter((item) => item.id !== s.activeRecording!.id);
+      const randomRecording = alternatives[Math.floor(Math.random() * alternatives.length)];
+      if (randomRecording) { play(randomRecording, s.queue); return; }
+    }
+    const index = s.queue.findIndex((item) => item.id === s.activeRecording!.id);
+    const nextRecording = s.queue[index + 1];
+    if (nextRecording) play(nextRecording, s.queue);
+    else if (s.repeatMode === 'all') play(s.queue[0], s.queue);
+    else player.pause();
+  }, [play, player]);
 
   useEffect(() => {
     if (status.didJustFinish) {
@@ -245,7 +361,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!sleepTimer) return;
     const timer = setTimeout(() => {
-      const { activeRecording: recording, currentTime, duration, positions: currentPositions } = latestPlayback.current;
+      const { activeRecording: recording, currentTime, duration, positions: currentPositions } = stateRef.current;
       if (recording && Number.isFinite(currentTime) && currentTime > 0 && (!duration || currentTime < duration)) {
         const nextPositions = { ...currentPositions, [recording.id]: currentTime };
         setPositions(nextPositions);
@@ -268,7 +384,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (wasPlaying.current && !status.playing) savePosition();
     wasPlaying.current = status.playing;
-  }, [status.playing]);
+  }, [savePosition, status.playing]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -286,7 +402,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
       if (Number.isFinite(position) && position > 5 && position < status.duration - 5) player.seekTo(position);
       restorePending.current = null;
     }
-  }, [activeRecording, positions, status.duration]);
+  }, [activeRecording, player, positions, status.duration]);
 
   useEffect(() => {
     const pending = startPending.current;
@@ -297,106 +413,143 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     void player.seekTo(Math.min(pending.seconds, Math.max(0, status.duration - 1))).then(resume, resume);
   }, [activeRecording, player, status.duration, status.isLoaded]);
 
-  const orderedQueue = useMemo(() => queue, [queue]);
-  const play = (recording: ListenerRecording, nextQueue = queue, startAtSeconds?: number) => {
-    if (activeRecording?.id === recording.id) {
-      if (status.playing) { savePosition(); player.pause(); } else player.play();
-      return;
-    }
-    savePosition();
-    setActiveRecording(recording);
-    setQueue(nextQueue.length ? nextQueue : [recording]);
-    playbackRequest.current += 1;
-    const automaticStart = recording.autoStartSeconds ?? 0;
-    const saved = positions[recording.id];
-    const canResume = saved > 5 && (!recording.durationSeconds || saved < recording.durationSeconds - 5);
-    const initialPosition = startAtSeconds ?? (automaticStart > 0 && canResume ? saved : automaticStart);
-    restorePending.current = startAtSeconds === undefined && automaticStart === 0 ? recording.id : null;
-    startPending.current = initialPosition > 0 ? { id: recording.id, seconds: initialPosition } : null;
-    player.replace(recording.source);
-    applyPlaybackRate(playbackRate);
-    if (!startPending.current) player.play();
-  };
-  const playAll = (recordings: ListenerRecording[], shouldShuffle = shuffle) => {
-    const nextQueue = [...recordings];
-    if (shouldShuffle) nextQueue.sort(() => Math.random() - 0.5);
-    if (nextQueue[0]) { setShuffle(shouldShuffle); play(nextQueue[0], nextQueue); }
-  };
-  const next = () => {
-    if (!activeRecording || !orderedQueue.length) return;
-    if (shuffle) {
-      const alternatives = orderedQueue.filter((item) => item.id !== activeRecording.id);
-      const randomRecording = alternatives[Math.floor(Math.random() * alternatives.length)];
-      if (randomRecording) { play(randomRecording, orderedQueue); return; }
-    }
-    const index = orderedQueue.findIndex((item) => item.id === activeRecording.id);
-    const nextRecording = orderedQueue[index + 1];
-    if (nextRecording) play(nextRecording, orderedQueue);
-    else if (repeatMode === 'all') play(orderedQueue[0], orderedQueue);
-    else player.pause();
-  };
-  const previous = () => {
-    if (!activeRecording || !orderedQueue.length) return;
-    if (status.currentTime > (activeRecording.autoStartSeconds ?? 0) + 5) {
-      player.seekTo(activeRecording.autoStartSeconds ?? 0);
-      return;
-    }
-    const index = orderedQueue.findIndex((item) => item.id === activeRecording.id);
-    const previousRecording = orderedQueue[index - 1];
-    if (previousRecording) play(previousRecording, orderedQueue);
-  };
-  const seekBy = (seconds: number) => {
-    if (!Number.isFinite(seconds)) return;
-    const current = Number(status.currentTime);
-    const duration = Number(status.duration);
-    const upperBound = Number.isFinite(duration) && duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
-    const next = Math.max(0, Math.min(upperBound, (Number.isFinite(current) ? current : 0) + seconds));
-    player.seekTo(next);
-  };
-  const resumeFromSavedPosition = () => {
-    if (!activeRecording) return;
-    const saved = Number(positions[activeRecording.id]);
-    if (!Number.isFinite(saved) || saved <= 5) return;
-    const duration = Number(status.duration);
-    if (!Number.isFinite(duration) || duration <= 0) {
-      startPending.current = { id: activeRecording.id, seconds: saved };
-      player.pause();
-      return;
-    }
-    const target = Math.min(saved, Math.max(0, duration - 1));
-    player.seekTo(target);
-    player.play();
-  };
-  const setSleepTimer = (minutes: number | null) => {
-    if (minutes === null) {
-      setSleepTimerState(null);
-      return;
-    }
-    if (![15, 30, 60].includes(minutes)) return;
-    setSleepTimerState({ minutes, endsAt: Date.now() + minutes * 60_000 });
-  };
-  const toggleFavorite = (id: string) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  const createPlaylist = (name: string) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); };
-  const renamePlaylist = (id: string, name: string) => setPlaylists((current) => current.map((playlist) => playlist.id === id ? { ...playlist, name: name.trim() || playlist.name } : playlist));
-  const deletePlaylist = (id: string) => setPlaylists((current) => current.filter((playlist) => playlist.id !== id));
-  const addToPlaylist = (playlistId: string, recordingId: string) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId && !playlist.recordingIds.includes(recordingId) ? { ...playlist, recordingIds: [...playlist.recordingIds, recordingId] } : playlist));
-  const removeFromPlaylist = (playlistId: string, recordingId: string) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId ? { ...playlist, recordingIds: playlist.recordingIds.filter((id) => id !== recordingId) } : playlist));
-  const reorderPlaylist = (playlistId: string, recordingIds: string[]) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId ? { ...playlist, recordingIds } : playlist));
-  const addToQueue = (recording: ListenerRecording) => setQueue((current) => current.some((item) => item.id === recording.id) ? current : [...current, recording]);
-  const removeFromQueue = (id: string) => setQueue((current) => current.filter((item) => item.id !== id));
-  const clearQueue = () => setQueue(activeRecording ? [activeRecording] : []);
-  const setPlaybackRate = (rate: number) => {
-    const nextRate = normalizePlaybackRate(rate);
-    setPlaybackRateState(nextRate);
-    applyPlaybackRate(nextRate);
-  };
-  const openFullPlayer = () => { if (activeRecording && pathname !== '/player') router.push('/player' as never); };
-  const value = { player, status, activeRecording, queue, favorites, positions, playlists, recent, playbackRate, playbackRateError, sleepTimer, repeatMode, toggleFavorite, isFavorite: (id: string) => favorites.includes(id), play, playAll, next, previous, toggleShuffle: () => setShuffle((value) => !value), shuffle, savePosition, seekTo: (seconds: number) => player.seekTo(seconds), seekBy, resumeFromSavedPosition, setSleepTimer, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist, removeFromPlaylist, reorderPlaylist, addToQueue, removeFromQueue, clearQueue, setPlaybackRate, setRepeatMode, openFullPlayer };
-  return <ListenerContext.Provider value={value}>{children}</ListenerContext.Provider>;
+  const actions = useMemo<ListenerActions>(() => ({
+    play,
+    playAll: (recordings, shouldShuffle = stateRef.current.shuffle) => {
+      const nextQueue = [...recordings];
+      if (shouldShuffle) nextQueue.sort(() => Math.random() - 0.5);
+      if (nextQueue[0]) { setShuffle(shouldShuffle); play(nextQueue[0], nextQueue); }
+    },
+    next,
+    previous: () => {
+      const s = stateRef.current;
+      if (!s.activeRecording || !s.queue.length) return;
+      if (s.currentTime > (s.activeRecording.autoStartSeconds ?? 0) + 5) {
+        player.seekTo(s.activeRecording.autoStartSeconds ?? 0);
+        return;
+      }
+      const index = s.queue.findIndex((item) => item.id === s.activeRecording!.id);
+      const previousRecording = s.queue[index - 1];
+      if (previousRecording) play(previousRecording, s.queue);
+    },
+    toggleShuffle: () => setShuffle((value) => !value),
+    savePosition,
+    seekTo: (seconds) => player.seekTo(seconds),
+    seekBy: (seconds) => {
+      if (!Number.isFinite(seconds)) return;
+      const s = stateRef.current;
+      const current = Number(s.currentTime);
+      const duration = Number(s.duration);
+      const upperBound = Number.isFinite(duration) && duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
+      const target = Math.max(0, Math.min(upperBound, (Number.isFinite(current) ? current : 0) + seconds));
+      player.seekTo(target);
+    },
+    resumeFromSavedPosition: () => {
+      const s = stateRef.current;
+      if (!s.activeRecording) return;
+      const saved = Number(s.positions[s.activeRecording.id]);
+      if (!Number.isFinite(saved) || saved <= 5) return;
+      const duration = Number(s.duration);
+      if (!Number.isFinite(duration) || duration <= 0) {
+        startPending.current = { id: s.activeRecording.id, seconds: saved };
+        player.pause();
+        return;
+      }
+      const target = Math.min(saved, Math.max(0, duration - 1));
+      player.seekTo(target);
+      player.play();
+    },
+    setSleepTimer: (minutes) => {
+      if (minutes === null) { setSleepTimerState(null); return; }
+      if (![15, 30, 60].includes(minutes)) return;
+      setSleepTimerState({ minutes, endsAt: Date.now() + minutes * 60_000 });
+    },
+    toggleFavorite: (id) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]),
+    createPlaylist: (name) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); },
+    renamePlaylist: (id, name) => setPlaylists((current) => current.map((playlist) => playlist.id === id ? { ...playlist, name: name.trim() || playlist.name } : playlist)),
+    deletePlaylist: (id) => setPlaylists((current) => current.filter((playlist) => playlist.id !== id)),
+    addToPlaylist: (playlistId, recordingId) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId && !playlist.recordingIds.includes(recordingId) ? { ...playlist, recordingIds: [...playlist.recordingIds, recordingId] } : playlist)),
+    removeFromPlaylist: (playlistId, recordingId) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId ? { ...playlist, recordingIds: playlist.recordingIds.filter((id) => id !== recordingId) } : playlist)),
+    reorderPlaylist: (playlistId, recordingIds) => setPlaylists((current) => current.map((playlist) => playlist.id === playlistId ? { ...playlist, recordingIds } : playlist)),
+    addToQueue: (recording) => setQueue((current) => current.some((item) => item.id === recording.id) ? current : [...current, recording]),
+    removeFromQueue: (id) => setQueue((current) => current.filter((item) => item.id !== id)),
+    clearQueue: () => setQueue(stateRef.current.activeRecording ? [stateRef.current.activeRecording] : []),
+    setPlaybackRate: (rate) => {
+      const nextRate = normalizePlaybackRate(rate);
+      setPlaybackRateState(nextRate);
+      applyPlaybackRate(nextRate);
+    },
+    setRepeatMode,
+    openFullPlayer: () => {
+      const s = stateRef.current;
+      if (s.activeRecording && s.pathname !== '/player') router.push('/player' as never);
+    },
+    pausePlayback: () => player.pause(),
+    resumePlayback: () => player.play(),
+  }), [applyPlaybackRate, next, play, player, router, savePosition]);
+
+  const queueIds = useMemo(() => new Set(queue.map((q) => q.id)), [queue]);
+  const playbackValue = useMemo<ListenerPlaybackState>(() => ({
+    activeRecording,
+    queue,
+    queueIds,
+    isPlaying: status.playing,
+  }), [activeRecording, queue, queueIds, status.playing]);
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+  const isFavorite = useCallback((id: string) => favoriteSet.has(id), [favoriteSet]);
+  const libraryValue = useMemo<ListenerLibraryState>(() => ({
+    favorites,
+    favoriteSet,
+    isFavorite,
+    positions,
+    playlists,
+    recent,
+    playbackRate,
+    playbackRateError,
+    sleepTimer,
+    repeatMode,
+    shuffle,
+  }), [favorites, favoriteSet, isFavorite, positions, playlists, recent, playbackRate, playbackRateError, sleepTimer, repeatMode, shuffle]);
+
+  const statusValue = useMemo<ListenerStatusState>(() => ({ player, status }), [player, status]);
+
+  return (
+    <ListenerActionsContext.Provider value={actions}>
+      <ListenerPlaybackContext.Provider value={playbackValue}>
+        <ListenerLibraryContext.Provider value={libraryValue}>
+          <ListenerStatusContext.Provider value={statusValue}>{children}</ListenerStatusContext.Provider>
+        </ListenerLibraryContext.Provider>
+      </ListenerPlaybackContext.Provider>
+    </ListenerActionsContext.Provider>
+  );
 }
 
-export function useListener() {
-  const context = useContext(ListenerContext);
-  if (!context) throw new Error('useListener must be used inside ListenerProvider');
-  return context;
+export function useListenerActions() {
+  return useContext(ListenerActionsContext);
+}
+
+export function useListenerPlayback() {
+  return useContext(ListenerPlaybackContext);
+}
+
+export function useListenerLibrary() {
+  return useContext(ListenerLibraryContext);
+}
+
+export function useListenerStatus() {
+  return useContext(ListenerStatusContext);
+}
+
+export function useListener(): ListenerContextValue {
+  const actions = useContext(ListenerActionsContext);
+  const playback = useContext(ListenerPlaybackContext);
+  const library = useContext(ListenerLibraryContext);
+  const statusState = useContext(ListenerStatusContext);
+  return useMemo(() => ({
+    ...actions,
+    ...playback,
+    ...library,
+    ...statusState,
+  }), [actions, playback, library, statusState]);
 }

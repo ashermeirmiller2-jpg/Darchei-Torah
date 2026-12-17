@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
-import { useListener } from '@/components/listener-provider';
+import { useListenerActions } from '@/components/listener-provider';
 import { toListenerRecording } from '@/lib/public-recordings';
 import { fetchPublicJson } from '@/lib/public-api-cache';
+import { getInstantCollections, getInstantHome, isFullCatalogReady, subscribeCatalogUpdate } from '@/lib/instant-catalog';
+import { searchCatalogLocal } from '@/lib/client-search';
 
 type Payload = { results: Recording[]; total?: number; approximate?: boolean; filters: { rabbis: string[]; categories: string[]; collections: string[] } };
 const historyKey = 'shivti.search.recent.v1';
@@ -34,18 +36,19 @@ export default function SearchPage() {
   const router = useRouter();
   const q = read(params.q);
   const [draft, setDraft] = useState(q);
-  const [payload, setPayload] = useState<Payload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const [remotePayload, setRemotePayload] = useState<Payload | null>(null);
+  const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
-  const [limit, setLimit] = useState(24);
+  const [limit, setLimit] = useState(8);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [fromDraft, setFromDraft] = useState(read(params.from));
   const [toDraft, setToDraft] = useState(read(params.to));
   const [dateError, setDateError] = useState('');
   const { width } = useWindowDimensions();
-  const { playAll } = useListener();
+  const { playAll } = useListenerActions();
   const wide = width >= 1000;
   const rabbi = read(params.rabbi); const category = read(params.category); const collection = read(params.collection);
   const duration = read(params.duration); const sort = read(params.sort) || 'relevance';
@@ -53,23 +56,42 @@ export default function SearchPage() {
   const active = Object.entries({ rabbi, category, collection, duration, from, to }).filter(([, value]) => value);
   useEffect(() => setDraft(q), [q]);
   useEffect(() => { setFromDraft(from); setToDraft(to); }, [from, to]);
+  useEffect(() => subscribeCatalogUpdate(() => setCatalogVersion((v) => v + 1)), []);
   useEffect(() => {
     let active = true;
     AsyncStorage.getItem(historyKey).then((value) => { const parsed: unknown = JSON.parse(value || '[]'); if (active && Array.isArray(parsed)) setRecent(parsed.filter((item): item is string => typeof item === 'string').slice(0, 6)); }).catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const localPayload = useMemo<Payload | null>(() => {
+    const home = getInstantHome<{ recordings?: Recording[] }>();
+    const recordings = home?.recordings || [];
+    if (!recordings.length) return null;
+    const collections = getInstantCollections();
+    return searchCatalogLocal(recordings, collections, { q: draft.trim(), rabbi, category, collection, duration, sort, from, to });
+  }, [catalogVersion, draft, rabbi, category, collection, duration, sort, from, to]);
+
+  const payload = localPayload || remotePayload;
+
   useEffect(() => {
+    setLimit(8);
+    const limitTimer = setTimeout(() => setLimit(24), 80);
+    setError('');
+    if (localPayload && isFullCatalogReady()) {
+      setLoading(false);
+      return () => clearTimeout(limitTimer);
+    }
     let active = true;
-    setLoading(true); setError(''); setLimit(24);
+    setLoading(!localPayload);
     const timer = setTimeout(() => {
       const query = new URLSearchParams({ q: draft.trim(), rabbi, category, collection, duration, sort, from, to });
       fetchPublicJson<Payload>(`/api/search?${query}`, 30_000)
-        .then((value) => { if (active) setPayload(value); })
-        .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : 'Unable to search. Please try again.'); })
+        .then((value) => { if (active) setRemotePayload(value); })
+        .catch((reason) => { if (active && !localPayload) setError(reason instanceof Error ? reason.message : 'Unable to search. Please try again.'); })
         .finally(() => { if (active) setLoading(false); });
-    }, 350);
-    return () => { active = false; clearTimeout(timer); };
-  }, [draft, rabbi, category, collection, duration, sort, from, to, retry]);
+    }, localPayload ? 200 : 0);
+    return () => { active = false; clearTimeout(limitTimer); clearTimeout(timer); };
+  }, [draft, rabbi, category, collection, duration, sort, from, to, retry, localPayload]);
   function remember(query: string) {
     if (!query.trim()) return;
     const next = [query.trim().slice(0, 200), ...recent.filter((value) => value !== query.trim())].slice(0, 6);

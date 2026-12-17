@@ -1,21 +1,27 @@
 import { useEffect, useState } from 'react';
 import { PublicDirectory } from '@/components/public-site';
-import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
+import { fetchPublicJson } from '@/lib/public-api-cache';
+import { getInstantRabbis, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 
 type Rabbi = { id: string; name: string; description?: string };
 type DirectoryPayload = { rabbis?: Rabbi[] };
 export default function RabbisPage() {
-  const [rabbis, setRabbis] = useState<Rabbi[]>(() => getCachedPublicJson<DirectoryPayload>('/api/rabbis', true)?.rabbis || []);
-  const [loading, setLoading] = useState(() => !getCachedPublicJson('/api/rabbis', true));
+  const [rabbis, setRabbis] = useState<Rabbi[]>(() => getInstantRabbis<Rabbi>());
+  const [loading, setLoading] = useState(() => !getInstantRabbis<Rabbi>().length);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  useEffect(() => subscribeCatalogUpdate(() => {
+    const next = getInstantRabbis<Rabbi>();
+    if (next.length) setRabbis(next);
+  }), []);
   useEffect(() => {
     let active = true;
     setError(null);
-    setLoading(!getCachedPublicJson('/api/rabbis', true));
+    const hasInitial = getInstantRabbis<Rabbi>().length > 0;
+    setLoading(!hasInitial);
     fetchPublicJson<DirectoryPayload>('/api/rabbis')
       .then((payload) => { if (active) setRabbis(payload.rabbis || []); })
-      .catch(() => { if (active) setError('The Rabbis directory could not be loaded. Please try again.'); })
+      .catch(() => { if (active && !getInstantRabbis<Rabbi>().length) setError('The Rabbis directory could not be loaded. Please try again.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [retry]);

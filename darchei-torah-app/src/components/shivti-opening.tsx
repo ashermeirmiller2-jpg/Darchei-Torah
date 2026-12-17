@@ -23,28 +23,8 @@ export function AnimatedSplashOverlay() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   useEffect(() => {
-    let active = true;
-    let seen = false;
-    try { seen = window.sessionStorage.getItem(storageKey) === '1'; } catch { /* Storage is optional. */ }
     void SplashScreen.hideAsync().catch(() => {});
-    if (!seen) {
-      const shouldReduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (!shouldReduce) {
-        void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
-          if (active && !reduced) setVisible(true);
-        }).catch(() => {});
-      }
-    }
-    const preference = AccessibilityInfo.addEventListener('reduceMotionChanged', (reduced) => {
-      if (reduced) dismissOpening(setVisible);
-    });
-    return () => { active = false; preference.remove(); };
   }, []);
-  useEffect(() => {
-    if (!visible) return;
-    const timeout = setTimeout(() => dismissOpening(setVisible), 2300);
-    return () => clearTimeout(timeout);
-  }, [visible]);
 
   if (!visible) return null;
   const tileWidth = Math.floor(Math.min(width - 56, 360) / 3);
