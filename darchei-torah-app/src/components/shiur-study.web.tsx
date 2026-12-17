@@ -132,19 +132,41 @@ function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
   const root=useRef<HTMLDivElement>(null);
   const selected=activeRecording?.id===recordingId;
   const paragraphs=useMemo(()=>{
-    const lines:ReactNode[][]=[];
-    cues.forEach(({word,paragraphIndex},index)=>{
-      const line=lines[paragraphIndex] ??= [];
-      if (line.length) line.push(' ');
-      line.push(<bdi key={index} dir={/\p{Script=Hebrew}/u.test(word)?'rtl':'ltr'}>{word}</bdi>);
+    const lines:Cue[][][]=[];
+    const hebrew=/\p{Script=Hebrew}/u;
+    const sentenceEnd=/[.!?…׃]["'”’»)\]]*$/u;
+    cues.forEach((cue,index)=>{
+      const line=lines[cue.paragraphIndex] ??= [];
+      const previous=cues[index-1];
+      const continues=line.length>0 && hebrew.test(cue.word) && hebrew.test(previous.word)
+        && cue.start<previous.end+2 && !sentenceEnd.test(previous.word);
+      if (continues) line[line.length-1].push(cue);
+      else line.push([cue]);
     });
-    return lines.map((line,i)=><p key={i} dir="ltr">{line}</p>);
-  },[cues]);
+
+    function jump(start:number) {
+      if (!selected) return;
+      void player.seekTo(start);
+      player.play();
+    }
+
+    return lines.map((line,i)=><p key={i} dir="ltr">
+      {line.map((phrase,j)=><Fragment key={j}>
+        {j>0 && ' '}
+        <bdi dir={hebrew.test(phrase[0].word)?'rtl':'ltr'}>
+          {phrase.map(({word,start},k)=><Fragment key={start}>
+            {k>0 && ' '}
+            <button type="button" disabled={!selected} onClick={()=>jump(start)}>{word}</button>
+          </Fragment>)}
+        </bdi>
+      </Fragment>)}
+    </p>);
+  },[cues,player,selected]);
 
   useLayoutEffect(()=>{
     const container=root.current;
     if (!container || !selected) return;
-    const nodes=container.querySelectorAll('bdi');
+    const nodes=container.querySelectorAll('button');
     const panel=container.closest<HTMLElement>('.sh-body');
     let current=-1;
     let frame=0;
@@ -349,8 +371,9 @@ const styles=`
 .sh-body,.sh-body[data-written-ready=true]{flex:1;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--page);color:var(--ink);overflow-anchor:none;font:19px/1.77 Georgia,"Noto Serif Hebrew",serif;padding:0 0 20px;overscroll-behavior:contain}
 .sh-body>article,.sh-body>p,.sh-body>div[role=status]{width:calc(100% - clamp(36px,11cqw,96px));max-width:68ch;margin:22px auto}
 .sh-body>article{padding:0;box-shadow:none;border:none;background:none;color:inherit}
-.sh-timed bdi{display:inline-block;line-height:1.4;border-radius:4px}
-  .sh-timed bdi[aria-current]{background:#ffdc70;color:#172b32;box-shadow:0 0 0 2px #ffdc70}
+.sh-drawer .sh-timed button{display:inline-block;direction:inherit;font:inherit;line-height:1.4;padding:0;margin:0;border:0;color:inherit;background:transparent;border-radius:4px}
+  .sh-timed button:enabled:hover{text-decoration:underline;text-underline-offset:3px}
+  .sh-drawer .sh-timed button[aria-current]{background:#ffdc70;color:#172b32;box-shadow:0 0 0 2px #ffdc70}
   .sh-body article p{text-align:start;margin-block:0 1.1em;white-space:pre-line}
 .sh-body article [dir=rtl],.sh-body .sh-edition[lang=he]{font-family:"Noto Serif Hebrew",David,"Times New Roman",serif;line-height:1.82}
 .sh-body .sh-edition[lang=he]{font-size:1.1em}
