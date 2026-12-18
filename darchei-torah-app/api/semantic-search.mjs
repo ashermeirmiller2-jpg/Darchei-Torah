@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const MODEL = 'text-embedding-3-small';
+const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const DIMENSIONS = 512;
 const RRF_K = 60;
 const TOP_K = 10;
@@ -113,18 +114,94 @@ function makeSnippet(text, queryTokens, maxChars = 280) {
   return prefix + clean.slice(start, end).trim() + suffix;
 }
 
+async function readJsonBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  if (!chunks.length) return {};
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+async function summarizeHits(query, hits, apiKey) {
+  const top = hits.slice(0, 8);
+  const context = top
+    .map((h, i) => `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):\n${String(h.snippet || '').slice(0, 500)}`)
+    .join('\n\n');
+
+  const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: NVIDIA_MODEL,
+      chat_template_kwargs: { enable_thinking: false },
+      temperature: 0.2,
+      max_tokens: 450,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a careful Torah library assistant summarizing excerpts from Shivti shiur transcripts. ' +
+            'Answer ONLY using information present in the provided numbered excerpts. Do not invent sources, quotes, or claims not in the excerpts. ' +
+            'Write 3 to 5 concise bullet points synthesizing what the Rabbis discuss, attributing ideas with inline citations like [1] or [2]. ' +
+            'Preserve Hebrew/Yeshivish terms naturally. Plain text bullets starting with "- ".',
+        },
+        {
+          role: 'user',
+          content: `Topic / question: ${query}\n\nTranscript excerpts:\n${context}\n\nSummarize what these shiurim say about this topic.`,
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Summary API error (${res.status}): ${err.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  return String(data?.choices?.[0]?.message?.content || '').trim();
+}
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=3600');
 
-  if (req.method !== 'GET' && req.method !== 'OPTIONS') {
-    res.statusCode = 405;
-    res.end(JSON.stringify({ error: 'Method not allowed' }));
-    return;
-  }
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
+    return;
+  }
+
+  if (req.method === 'POST') {
+    res.setHeader('Cache-Control', 'no-store');
+    const nvidiaKey = process.env.NVIDIA_API_KEY;
+    if (!nvidiaKey) {
+      res.statusCode = 503;
+      res.end(JSON.stringify({ error: 'Summary service not configured' }));
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      const query = String(body?.query || '').trim().slice(0, 300);
+      const hits = Array.isArray(body?.hits) ? body.hits : [];
+      if (!query || !hits.length) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Missing query or hits' }));
+        return;
+      }
+      const summary = await summarizeHits(query, hits, nvidiaKey);
+      res.statusCode = 200;
+      res.end(JSON.stringify({ summary, model: NVIDIA_MODEL }));
+    } catch (err) {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Summary failed' }));
+    }
+    return;
+  }
+
+  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=3600');
+  if (req.method !== 'GET') {
+    res.statusCode = 405;
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
     return;
   }
 
@@ -228,9 +305,17 @@ export default async function handler(req, res) {
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
   }
 
-  const fused = [...rrfScores.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, TOP_K);
+  // Deduplicate by recordingId so one shiur doesn't dominate the top 10.
+  const rankedAll = [...rrfScores.entries()].sort((a, b) => b[1] - a[1]);
+  const seenRecordings = new Set();
+  const fused = [];
+  for (const entry of rankedAll) {
+    const recId = chunks[entry[0]].recordingId;
+    if (seenRecordings.has(recId)) continue;
+    seenRecordings.add(recId);
+    fused.push(entry);
+    if (fused.length >= TOP_K) break;
+  }
 
   const results = fused.map(([idx, rrfScore]) => {
     const c = chunks[idx];

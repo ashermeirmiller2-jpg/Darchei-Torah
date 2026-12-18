@@ -63,6 +63,8 @@ export default function SearchPage() {
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptMode, setTranscriptMode] = useState<string>('');
   const [transcriptError, setTranscriptError] = useState('');
+  const [transcriptSummary, setTranscriptSummary] = useState('');
+  const [summaryLoading, setSummaryLoading] = useState(false);
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -134,11 +136,15 @@ export default function SearchPage() {
       setTranscriptLoading(false);
       setTranscriptError('');
       setTranscriptMode('');
+      setTranscriptSummary('');
+      setSummaryLoading(false);
       return;
     }
     const controller = new AbortController();
     setTranscriptLoading(true);
     setTranscriptError('');
+    setTranscriptSummary('');
+    setSummaryLoading(false);
     const timer = setTimeout(() => {
       const sp = new URLSearchParams({ q: queryText });
       if (rabbi) sp.set('rabbi', rabbi);
@@ -149,8 +155,34 @@ export default function SearchPage() {
           return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string }>;
         })
         .then((data) => {
-          setTranscriptHits(Array.isArray(data.results) ? data.results : []);
+          const hits = Array.isArray(data.results) ? data.results : [];
+          setTranscriptHits(hits);
           setTranscriptMode(data.mode || '');
+          if (hits.length > 0 && !controller.signal.aborted) {
+            setSummaryLoading(true);
+            fetch('/api/semantic-search', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                query: queryText,
+                hits: hits.slice(0, 8).map((h) => ({
+                  rabbi: h.rabbi,
+                  title: h.title,
+                  category: h.category,
+                  snippet: h.snippet,
+                })),
+              }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((s) => {
+                if (!controller.signal.aborted && s?.summary) setTranscriptSummary(String(s.summary));
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (!controller.signal.aborted) setSummaryLoading(false);
+              });
+          }
         })
         .catch((err) => {
           if (err?.name === 'AbortError') return;
@@ -226,20 +258,35 @@ export default function SearchPage() {
               ) : !transcriptHits.length ? (
                 <Text style={styles.secondary}>No matching transcript passages found for this query.</Text>
               ) : (
-                <View style={styles.transcriptList}>
-                  {transcriptHits.map((hit, idx) => (
-                    <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
-                      <Pressable accessibilityRole="link" style={styles.transcriptCard}>
-                        <View style={styles.transcriptMetaRow}>
-                          <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
-                          {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
-                        </View>
-                        <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>
-                        <Text style={styles.transcriptSnippet} numberOfLines={3}>{hit.snippet}</Text>
-                      </Pressable>
-                    </Link>
-                  ))}
-                </View>
+                <>
+                  {(summaryLoading || Boolean(transcriptSummary)) && (
+                    <View style={styles.summaryBox}>
+                      <View style={styles.summaryHeader}>
+                        <Text style={styles.summaryLabel}>Summary from matching shiurim</Text>
+                        <Text style={styles.summaryNote}>Based strictly on retrieved excerpts</Text>
+                      </View>
+                      {summaryLoading ? (
+                        <View style={styles.transcriptState}><ActivityIndicator size="small" color={design.colors.accent} /><Text style={styles.secondary}>Synthesizing across distinct shiurim…</Text></View>
+                      ) : (
+                        <Text style={styles.summaryBody}>{transcriptSummary}</Text>
+                      )}
+                    </View>
+                  )}
+                  <View style={styles.transcriptList}>
+                    {transcriptHits.map((hit, idx) => (
+                      <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
+                        <Pressable accessibilityRole="link" style={styles.transcriptCard}>
+                          <View style={styles.transcriptMetaRow}>
+                            <Text style={styles.transcriptMeta} numberOfLines={1}>[{idx + 1}] {hit.rabbi} · {hit.category}</Text>
+                            {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
+                          </View>
+                          <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>
+                          <Text style={styles.transcriptSnippet} numberOfLines={3}>{hit.snippet}</Text>
+                        </Pressable>
+                      </Link>
+                    ))}
+                  </View>
+                </>
               )}
             </View>
           )}
@@ -273,4 +320,9 @@ const styles = StyleSheet.create({
   transcriptTime: { color: c.accentInk, backgroundColor: c.tint, fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   transcriptTitle: { color: c.ink, fontSize: 15, fontWeight: '700', lineHeight: 21 },
   transcriptSnippet: { color: c.muted, fontSize: 13, lineHeight: 20 },
+  summaryBox: { backgroundColor: c.tint, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 15, marginBottom: 14 },
+  summaryHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 },
+  summaryLabel: { color: c.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase' },
+  summaryNote: { color: c.muted, fontSize: 11 },
+  summaryBody: { color: c.ink, fontSize: 14, lineHeight: 22 },
 });
