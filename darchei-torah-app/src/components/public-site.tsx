@@ -207,7 +207,7 @@ export function LibraryLoadingState() {
   );
 }
 
-const CardPlayButton = memo(function CardPlayButton({ recordingListener, title }: { recordingListener: ReturnType<typeof toListenerRecording>; title: string }) {
+const CardPlayButton = memo(function CardPlayButton({ recordingListener, title, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; title: string; small?: boolean }) {
   const { play } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const playing = activeRecording?.id === recordingListener.id && isPlaying;
@@ -221,14 +221,14 @@ const CardPlayButton = memo(function CardPlayButton({ recordingListener, title }
       onHoverIn={warmAudio}
       onPress={() => play(recordingListener, [recordingListener])}
       onPressIn={warmAudio}
-      style={({ pressed }) => [styles.cardActionButton, styles.cardPlay, pressed && styles.cardActionPressed]}
+      style={({ pressed }) => [styles.cardActionButton, small && styles.cardActionButtonSmall, styles.cardPlay, pressed && styles.cardActionPressed]}
     >
-      <PublicIcon name={playing ? 'pause' : 'play'} color={design.colors.surface} size={15} filled={!playing} />
+      <PublicIcon name={playing ? 'pause' : 'play'} color={design.colors.surface} size={small ? 13 : 15} filled={!playing} />
     </Pressable>
   );
 });
 
-const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSeconds }: { recordingListener: ReturnType<typeof toListenerRecording>; skipSeconds: number }) {
+const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSeconds, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; skipSeconds: number; small?: boolean }) {
   const { play, seekTo, resumePlayback } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const active = activeRecording?.id === recordingListener.id;
@@ -243,27 +243,27 @@ const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSec
     }
     play(recordingListener, [recordingListener], skipSeconds);
   };
-  return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onFocus={warmAudio} onHoverIn={warmAudio} onPress={skipToShiur} onPressIn={warmAudio} style={({ pressed }) => [styles.cardSkip, pressed && styles.cardActionPressed]}><Text style={styles.cardSkipText}>Skip to Shiur</Text></Pressable>;
+  return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onFocus={warmAudio} onHoverIn={warmAudio} onPress={skipToShiur} onPressIn={warmAudio} style={({ pressed }) => [styles.cardSkip, small && styles.cardSkipSmall, pressed && styles.cardActionPressed]}><Text style={[styles.cardSkipText, small && styles.cardSkipTextSmall]}>Skip to Shiur</Text></Pressable>;
 });
 
-const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId }: { recordingId: string }) {
+const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId, small = false }: { recordingId: string; small?: boolean }) {
   const { toggleFavorite } = useListenerActions();
   const { favoriteSet } = useListenerLibrary();
   const favorite = favoriteSet.has(recordingId);
   return (
-    <Pressable accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: favorite }} onPress={() => toggleFavorite(recordingId)} style={({ pressed }) => [styles.cardActionButton, favorite && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
-      <PublicIcon name="star" filled={favorite} />
+    <Pressable accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'} accessibilityState={{ selected: favorite }} onPress={() => toggleFavorite(recordingId)} style={({ pressed }) => [styles.cardActionButton, small && styles.cardActionButtonSmall, favorite && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
+      <PublicIcon name="star" size={small ? 14 : undefined} filled={favorite} />
     </Pressable>
   );
 });
 
-const CardQueueButton = memo(function CardQueueButton({ recordingListener }: { recordingListener: ReturnType<typeof toListenerRecording> }) {
+const CardQueueButton = memo(function CardQueueButton({ recordingListener, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; small?: boolean }) {
   const { addToQueue } = useListenerActions();
   const { queueIds } = useListenerPlayback();
   const inQueue = queueIds.has(recordingListener.id);
   return (
-    <Pressable accessibilityLabel={inQueue ? 'Added to listening queue' : 'Add to listening queue'} accessibilityState={{ selected: inQueue }} onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, inQueue && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
-      <PublicIcon name="plus" />
+    <Pressable accessibilityLabel={inQueue ? 'Added to listening queue' : 'Add to listening queue'} accessibilityState={{ selected: inQueue }} onPress={() => addToQueue(recordingListener)} style={({ pressed }) => [styles.cardActionButton, small && styles.cardActionButtonSmall, inQueue && styles.cardActionSelected, pressed && styles.cardActionPressed]}>
+      <PublicIcon name="plus" size={small ? 14 : undefined} />
     </Pressable>
   );
 });
@@ -274,12 +274,14 @@ const CardTranscriptButton = memo(function CardTranscriptButton({
   title,
   collection,
   onOpen,
+  small = false,
 }: {
   recording: Recording;
   recordingListener: ReturnType<typeof toListenerRecording>;
   title: string;
   collection: boolean;
   onOpen?: () => void;
+  small?: boolean;
 }) {
   const study = useShiurStudy();
   const playForStudy = usePlayShiurForStudy();
@@ -304,8 +306,8 @@ const CardTranscriptButton = memo(function CardTranscriptButton({
         if (collection) onOpen?.();
         study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
       }}
-      style={({ pressed }) => [styles.cardActionButton, pressed && styles.cardActionPressed]}
-    ><PublicIcon name="transcript" size={18} /></Pressable>
+      style={({ pressed }) => [styles.cardActionButton, small && styles.cardActionButtonSmall, pressed && styles.cardActionPressed]}
+    ><PublicIcon name="transcript" size={small ? 15 : 18} /></Pressable>
   );
 });
 
@@ -494,32 +496,68 @@ const TimeFrameBuilder = memo(function TimeFrameBuilder({ recordings }: { record
   );
 });
 
-function ParshaRabbiStack({ recordings }: { recordings: Recording[] }) {
+function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
   const [expanded, setExpanded] = useState(false);
   const first = recordings[0];
+  const title = normalizeRecordingTitle(first.title);
+  const recordingListener = useMemo(() => toListenerRecording(first), [first]);
+  const skipSeconds = getShiurSkipSeconds(recordingListener);
   const rabbiName = first.rabbiName || 'this Rabbi';
+  const portraitUrl = first.rabbiPhotoUrl || first.coverUrl;
   const portraitHref = Platform.OS === 'web' && first.rabbiName && first.rabbiPhotoUrl ? recordingBrowseHref('rabbis', first.rabbiId) : undefined;
-  const portrait = <Cover recording={{...first, coverUrl:first.rabbiPhotoUrl || first.coverUrl}} />;
-  return <View style={styles.parshaStack}>
-    <View style={styles.stackContent}>
-      <View style={styles.stackHeading}>
-        <RecordingRabbiLabel recording={first} style={styles.stackRabbiName} fallback="this Rabbi" />
-        <Text style={styles.stackCount}>{recordings.length} shiurim</Text>
-      </View>
-      {portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${rabbiName}`}>{portrait}</Pressable></Link> : portrait}
-      <RecordingCard recording={first} compact />
+  const avatar = portraitUrl
+    ? <Image contentFit="cover" contentPosition="top" source={{ uri: apiUrl(portraitUrl) }} style={styles.parshaAvatar} />
+    : <View style={[styles.parshaAvatar, styles.parshaAvatarFallback]}><Text style={styles.parshaAvatarText}>{rabbiName.slice(0, 2).toUpperCase()}</Text></View>;
 
+  return <View style={styles.parshaUniformCard}>
+    <View style={styles.parshaCardHeader}>
+      {portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${rabbiName}`}>{avatar}</Pressable></Link> : avatar}
+      <View style={styles.parshaHeaderCopy}>
+        <RecordingRabbiLabel recording={first} style={styles.parshaRabbiName} fallback="this Rabbi" />
+        <Text style={styles.parshaCount}>{recordings.length === 1 ? '1 shiur' : `${recordings.length} shiurim`}</Text>
+      </View>
+    </View>
+    <View style={styles.parshaCardBody}>
+      <View>
+        <Link href={`/recordings/${first.id}` as never} asChild>
+          <Pressable accessibilityRole="link">
+            <Text numberOfLines={2} style={styles.parshaCardTitle}>{title}</Text>
+          </Pressable>
+        </Link>
+        <Text numberOfLines={1} style={styles.parshaCardMeta}>
+          {[first.durationSeconds ? formatDuration(first.durationSeconds) : '', first.hotlineId ? `Hotline ${first.hotlineId}#` : ''].filter(Boolean).join(' · ') || 'Shiur'}
+        </Text>
+      </View>
+      <View style={styles.parshaCardActions}>
+        <CardPlayButton recordingListener={recordingListener} title={title} small />
+        {skipSeconds !== null && <CardSkipButton recordingListener={recordingListener} skipSeconds={skipSeconds} small />}
+        <CardFavoriteButton recordingId={first.id} small />
+        <CardQueueButton recordingListener={recordingListener} small />
+        <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(first.id)} style={({ pressed }) => [styles.cardActionButton, styles.cardActionButtonSmall, pressed && styles.cardActionPressed]}>
+          <PublicIcon name="download" size={14} />
+        </Pressable>
+        {Platform.OS === 'web' && hasFullTranscript(first.id) && <CardTranscriptButton recording={first} recordingListener={recordingListener} title={title} collection={false} small />}
+      </View>
+    </View>
+    {recordings.length > 1 ? (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${expanded ? 'Collapse' : `Show all ${recordings.length} shiurim by`} ${rabbiName}`}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((value) => !value)}
-        style={({ pressed }) => [styles.stackToggle, pressed && styles.cardActionPressed]}>
-        <Text style={styles.stackToggleText}>{`Browse ${recordings.length} shiurim`}</Text>
-        <PublicIcon name={expanded ? 'minus' : 'plus'} size={16} />
+        style={({ pressed }) => [styles.parshaCardFooter, pressed && styles.cardActionPressed]}>
+        <Text style={styles.parshaFooterText}>{`Browse ${recordings.length} shiurim`}</Text>
+        <PublicIcon name={expanded ? 'minus' : 'plus'} size={14} />
       </Pressable>
-      {expanded && <StackBrowser title={rabbiName} cover={first.rabbiPhotoUrl || first.coverUrl} onClose={()=>setExpanded(false)} items={recordings} render={recording=><RecordingCard recording={recording} compact collection onOpen={()=>setExpanded(false)} />} />}
-    </View>
+    ) : (
+      <Link href={`/recordings/${first.id}` as never} asChild>
+        <Pressable accessibilityRole="link" accessibilityLabel={`View details for ${title}`} style={({ pressed }) => [styles.parshaCardFooter, pressed && styles.cardActionPressed]}>
+          <Text style={styles.parshaFooterText}>View shiur</Text>
+          <Text style={styles.parshaFooterArrow}>↗</Text>
+        </Pressable>
+      </Link>
+    )}
+    {expanded && <StackBrowser title={rabbiName} cover={first.rabbiPhotoUrl || first.coverUrl} onClose={() => setExpanded(false)} items={recordings} render={recording => <RecordingCard recording={recording} compact collection onOpen={() => setExpanded(false)} />} />}
   </View>;
 }
 
@@ -531,12 +569,21 @@ function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRa
     {prominent && <Text style={styles.featuredEyebrow}>SELECTED FOR YOUR LISTENING</Text>}
     <SectionTitle title={title} link={link} inverse={prominent} />
     {subtitle && <View style={styles.shelfSubtitleRow}><Text style={styles.shelfSubtitle}>{subtitle}</Text>{groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}</View>}
-    <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={[styles.shelf, groupByRabbi && styles.parshaShelf]}>
-      {groupByRabbi ? groups.map((group) => group.recordings.length > 1
-        ? <ParshaRabbiStack key={group.key} recordings={group.recordings} />
-        : <RecordingCard key={group.key} recording={group.recordings[0]} />)
-        : recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
-    </ScrollView>
+    {groupByRabbi ? (
+      Platform.OS === 'web' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 205px), 1fr))', gridAutoRows: '1fr', gap: 12, paddingTop: 4 }}>
+          {groups.map((group) => <ParshaUniformCard key={group.key} recordings={group.recordings} />)}
+        </div>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={[styles.shelf, styles.parshaShelf]}>
+          {groups.map((group) => <View key={group.key} style={styles.parshaNativeCardWrap}><ParshaUniformCard recordings={group.recordings} /></View>)}
+        </ScrollView>
+      )
+    ) : (
+      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>
+        {recordings.map((recording) => <RecordingCard key={recording.id} recording={recording} />)}
+      </ScrollView>
+    )}
   </View>;
 }
 
@@ -748,14 +795,14 @@ function FolderSection({ folders, onOpen }: { folders: DriveFolder[]; onOpen: (f
   return <View style={styles.section}><SectionTitle title="Recordings" /><View style={folderStyles.folderGrid}>{folders.map((folder) => <FolderCard key={folder.id} folder={folder} onPress={() => onOpen(folder)} />)}</View></View>;
 }
 
-export function CategoryShelf({ categories }: { categories: Category[] }) {
+export function CategoryShelf({ categories, top = false }: { categories: Category[]; top?: boolean }) {
   const topLevelCategories = categories.filter((category) => !category.parentId);
   if (!topLevelCategories.length) return null;
-  if (Platform.OS==='web') return <View testID="home-category-shelf" style={styles.section}>
+  if (Platform.OS==='web') return <View testID="home-category-shelf" style={[styles.section, top && styles.sectionTop]}>
     <SectionTitle title="Categories" link="/categories" />
     <TopicTiles items={topLevelCategories.slice().sort((a,b)=>Number(b.name.toLowerCase()==='parsha')-Number(a.name.toLowerCase()==='parsha'))}/>
   </View>;
-  return <View testID="home-category-shelf" style={styles.section}>
+  return <View testID="home-category-shelf" style={[styles.section, top && styles.sectionTop]}>
     <SectionTitle title="Categories" link="/categories" />
     <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>
       {topLevelCategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild>
@@ -900,20 +947,14 @@ export function PublicHome() {
   const parshaTitle = payload?.thisWeekParshaName;
   const homeCategories = payload?.categories || [];
   const orderedRabbis = useMemo(() => bySpeaker(payload?.rabbis || []), [payload?.rabbis]);
-  const carouselItems = useMemo(() => [{
-    id: 'shivti-introduction', kind: 'introduction',
-    title: 'Torah, wherever your day takes you.',
-    subtitle: 'Explore shiurim from your favorite Rabbis. Make room for a little more learning, every day.',
-  }, ...(payload?.carousel || [])], [payload?.carousel]);
   useEffect(() => {
     if (Platform.OS !== 'web' || folderId) return;
     const shelfItems = [
-      ...featuredShiurim,
       ...parshaRecordings,
       ...(payload?.holidayShelves || []).flatMap((shelf) => shelf.recordings.slice(0, 6)),
       ...(payload?.trending || []).slice(0, 4),
     ];
-    const candidates = [...featuredShiurim, ...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, 6);
+    const candidates = [...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, 6);
     if (!candidates.length && !shelfItems.length) return;
     const fastFirst = [
       ...shelfItems.filter((item) => !/\.(aac|m4a|m4b)$/i.test(item.name || '')),
@@ -924,22 +965,17 @@ export function PublicHome() {
       warmAudioBatch(fastFirst.map((item) => toListenerRecording(item).source), { decodeLimit: 6, headLimit: 24 });
     }, 25);
     return () => clearTimeout(timer);
-  }, [featuredShiurim, folderId, parshaRecordings, payload?.holidayShelves, payload?.trending]);
+  }, [folderId, parshaRecordings, payload?.holidayShelves, payload?.trending]);
   if (folderId) return <PublicFolderView key={folderId} folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
     <PublicHeader query={query} setQuery={setQuery} />
     {!payload && loading ? <LibraryLoadingState /> : !payload && error ? <View style={styles.state}><Text style={styles.stateTitle}>The homepage is unavailable</Text><Text style={styles.stateText}>{error}</Text><Pressable accessibilityLabel="Retry homepage loading" onPress={() => { setError(null); setLoading(true); setRetryToken((token) => token + 1); }} style={styles.sessionButton}><Text style={styles.sessionButtonText}>Retry</Text></Pressable></View> : <>
       {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
-      <View style={styles.homeMasthead}>
-        <ContentCarousel items={carouselItems} />
-      </View>
-      <Shelf title="Featured Shiurim" recordings={featuredShiurim} prominent />
+      <CategoryShelf categories={homeCategories} top />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
       <HolidayShelves shelves={payload?.holidayShelves} />
       {Boolean(orderedRabbis.length) ? <View style={styles.section}>{Platform.OS === 'web' ? <RabbiGallery shelf items={orderedRabbis}/> : <><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{orderedRabbis.map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></>}</View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
-      <TimeFrameBuilder recordings={recordings} />
-      <CategoryShelf categories={homeCategories} />
       <ContinueListeningSection recordings={recordings} />
       {Boolean(payload?.trending?.length) && <Shelf title="Trending" recordings={payload?.trending || []} />}
     </>}
@@ -1198,6 +1234,7 @@ const styles = StyleSheet.create({
   heroDescription: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 16, maxWidth: 540 },
   heroAction: { marginTop: 20 },
   section: { marginTop: 48 },
+  sectionTop: { marginTop: 26 },
   featuredSectionMobile: { paddingHorizontal: 12 },
   featuredSection: { backgroundColor: design.colors.navy, borderColor: design.colors.navyRaised, borderRadius: 28, borderWidth: 1, marginTop: 26, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 10 },
   sectionTitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', marginBottom: 20 },
@@ -1208,6 +1245,22 @@ const styles = StyleSheet.create({
   shelfSubtitle: { backgroundColor: design.colors.mint, borderRadius: 8, color: design.colors.accentInk, fontSize: 11, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 7 },
   shelfDescription: { color: design.colors.muted, fontSize: 12 },
   parshaShelf: { paddingTop: 16 },
+  parshaNativeCardWrap: { width: 210 },
+  parshaUniformCard: { backgroundColor: design.colors.surface, borderColor: '#c4d9d4', borderRadius: 16, borderWidth: 1, flex: 1, height: '100%', justifyContent: 'space-between', overflow: 'hidden' },
+  parshaCardHeader: { alignItems: 'center', backgroundColor: design.colors.navy, flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  parshaAvatar: { backgroundColor: design.colors.navyRaised, borderRadius: 10, height: 36, width: 36 },
+  parshaAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  parshaAvatarText: { color: design.colors.mint, fontSize: 12, fontWeight: '700' },
+  parshaHeaderCopy: { flex: 1, minWidth: 0 },
+  parshaRabbiName: { color: design.colors.surface, fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  parshaCount: { color: design.colors.mint, fontSize: 10, fontWeight: '600', marginTop: 2 },
+  parshaCardBody: { flex: 1, justifyContent: 'space-between', padding: 12 },
+  parshaCardTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '600', letterSpacing: -0.2, lineHeight: 19 },
+  parshaCardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
+  parshaCardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 10 },
+  parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 38, paddingHorizontal: 12 },
+  parshaFooterText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700' },
+  parshaFooterArrow: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700' },
   parshaStack: { paddingTop: 10, width: 254 },
   stackBackLayer: { backgroundColor: design.colors.border, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, height: 70, left: 12, position: 'absolute', right: 12, top: 0 },
   stackMiddleLayer: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, height: 70, left: 6, position: 'absolute', right: 6, top: 5 },
@@ -1228,9 +1281,12 @@ const styles = StyleSheet.create({
   cardMeta: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 9 },
+  cardSkipSmall: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 6 },
   cardSkipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
+  cardSkipTextSmall: { fontSize: 9 },
   cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 },
   cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, height: 38, justifyContent: 'center', width: 38 },
+  cardActionButtonSmall: { borderRadius: 8, height: 30, width: 30 },
   cardPlay: { backgroundColor: design.colors.navy, borderColor: design.colors.navy },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
   cardActionSelected: { backgroundColor: design.colors.mint, borderColor: design.colors.accent },
