@@ -60,7 +60,6 @@ export function usePlayShiurForStudy() {
 }
 export function ShiurStudyProvider({children}: {children: ReactNode}) {
   const pathname=usePathname();
-  const currentPath=typeof window!=='undefined'?window.location.pathname:pathname;
   const [request,setRequest]=useState<Request|null>(null);
   const nextRevision=useRef(0);
   const open=useCallback((info:StudyInfo, trigger?:unknown)=>{
@@ -71,16 +70,21 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
     setRequest({...info,pathname:targetPath,revision:++nextRevision.current,trigger:element});
   },[pathname]);
   const refresh=useCallback((info:StudyInfo)=>{
-    const targetPath=typeof window!=='undefined'?window.location.pathname:pathname;
-    setRequest(current=>current?.recordingId===info.recordingId&&current.pathname===targetPath&&
+    setRequest(current=>current?.recordingId===info.recordingId&&
       (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref||current.onPlay!==info.onPlay)
       ? {...current,...info}:current);
-  },[pathname]);
+  },[]);
   useEffect(()=>{
     const targetPath=typeof window!=='undefined'?window.location.pathname:pathname;
-    setRequest(current=>current&&current.pathname!==targetPath?null:current);
+    setRequest(current=>{
+      if(!current)return null;
+      if(current.pathname===targetPath)return current;
+      const recPrefix='/recordings/'+encodeURIComponent(current.recordingId);
+      if(targetPath===recPrefix || targetPath==='/recordings/'+current.recordingId)return current;
+      return null;
+    });
   },[pathname]);
-  const selected=request?.pathname===currentPath?request:null;
+  const selected=request;
   const close=useCallback(()=>{
     setRequest(null);
     if(selected?.trigger?.isConnected)selected.trigger.focus();
