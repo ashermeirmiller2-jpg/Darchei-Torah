@@ -111,7 +111,7 @@ export function MiniPlayer() {
             </Pressable>
             {isDesktop && (
               <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((current) => !current)} style={styles.expand}>
-                <Text style={styles.expandText}>{expanded ? 'Close' : 'Now Playing'}</Text>
+                <Text style={styles.expandText}>{expanded ? 'Minimize' : 'Now Playing'}</Text>
               </Pressable>
             )}
           </View>
@@ -120,19 +120,26 @@ export function MiniPlayer() {
         <View style={styles.dockTimes}><Text style={styles.dockTime}>{formatTime(status.currentTime)}</Text><Text style={styles.dockTime}>{formatTime(status.duration)}</Text></View>
         <View style={styles.secondaryControls}>
           <View style={styles.seekControls}>
-            {[-30, -15, 15, 30].map((seconds) => <Pressable accessibilityRole="button" key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
+            {[-15, 30].map((seconds) => <Pressable accessibilityRole="button" key={seconds} accessibilityLabel={`${seconds < 0 ? 'Rewind' : 'Forward'} ${Math.abs(seconds)} seconds`} onPress={() => seekBy(seconds)} style={styles.seekControl}><Text style={styles.seekControlText}>{seconds < 0 ? '↶' : '↷'} {Math.abs(seconds)}s</Text></Pressable>)}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Volume ${Math.round(volume * 100)} percent. Press to change volume.`} onPress={cycleVolume} style={styles.compactVolume}><Text style={styles.compactVolumeIcon}>{volume === 0 ? '🔇' : '🔊'}</Text><Text style={styles.compactVolumeText}>{Math.round(volume * 100)}%</Text></Pressable>
-          <View style={styles.speedOptions}>
-            <Text style={styles.compactVolumeLabel}>Speed</Text>
-            {[1, 1.25, 1.5, 2].map((rate) => <Pressable accessibilityRole="button" key={rate} accessibilityLabel={`Playback speed ${rate}x`} onPress={() => setPlaybackRate(rate)} style={[styles.speedOption, styles.compactSpeedOption, playbackRate === rate && styles.speedOptionActive]}><Text style={[styles.speedOptionText, styles.compactSpeedText, playbackRate === rate && styles.speedOptionTextActive]}>{rate}x</Text></Pressable>)}
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Playback speed ${playbackRate}x. Press to change speed.`}
+            onPress={() => {
+              const rates = [1, 1.25, 1.5, 2];
+              const nextRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length] ?? 1;
+              setPlaybackRate(nextRate);
+            }}
+            style={styles.seekControl}
+          >
+            <Text style={styles.seekControlText}>{playbackRate}x</Text>
+          </Pressable>
           {canContinue && <Pressable accessibilityRole="button" accessibilityLabel={`Continue where you left off at ${formatTime(savedPosition)}`} onPress={resumeFromSavedPosition} style={styles.resumeButton}><Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text></Pressable>}
         </View>
       </View>
 
       {isDesktop && expanded && (
-        <View pointerEvents="box-none" style={[styles.panelAnchor, { bottom: dockHeight + 28 }]}>
+        <View pointerEvents="box-none" style={[styles.panelAnchor, { bottom: Math.max(140, dockHeight + 28) }]}>
           <ScrollView testID="now-playing-panel" style={[styles.panel, { maxHeight: Math.max(220, height - dockHeight - 52) }]} contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
             <View style={styles.panelHeader}>
               <View><Text style={styles.panelEyebrow}>YOUR LISTENING SPACE</Text><Text style={styles.panelTitle}>Now Playing</Text></View>

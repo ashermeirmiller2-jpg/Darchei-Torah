@@ -25,7 +25,7 @@ export function TopicTiles({items,count}:{items:Topic[];count?:(id:string)=>stri
  </div>
 }
 const tileStyle=`
-.ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:15px}
+.ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:15px}
 .ct-tiles a.ct-tile{isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;position:relative;text-decoration:none;overflow:hidden;white-space:normal;padding:22px;border-radius:20px;background:var(--tone);color:white;font:500 14px system-ui;min-height:172px;box-sizing:border-box}
 .ct-tone0{--tone:#133d55}.ct-tone1{--tone:#126762}.ct-tone2{--tone:#54507a}.ct-tone3{--tone:#804936}
 .ct-tiles a.ct-tile:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse at 115% 120%,transparent 0 10px,#fff2 11px,transparent 12px);mask-image:linear-gradient(110deg,transparent 35%,black)}

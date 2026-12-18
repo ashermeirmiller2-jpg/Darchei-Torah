@@ -102,7 +102,7 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
    <h2>Explore by topic</h2><p>Topics are matched from shiur titles and available transcripts.</p>
    <div className="ct-links">{visibleThemes.sort(order).map(t=><Link key={t.id} href={categoryHref(t.id)}>{t.name}<small>{count(t.id)}</small></Link>)}</div>
   </section>}
-  {(landing||isParsha)&&<section>
+  {(isParsha||(landing&&!!term))&&<section>
     {landing&&<div className="ct-line"><h2>Parsha Shiurim</h2>{c.parsha&&<Link href={categoryHref(c.parsha.id)}>All Parsha Shiurim →</Link>}</div>}
     <div className="ct-books">{['All',...books].map((b,i)=><button key={b} aria-pressed={!term&&book===i-1} onClick={()=>{setBook(i-1);setQuery('')}}>{b}</button>)}</div>
     {visibleBooks.map((b:string,n:number)=>{
@@ -135,7 +135,8 @@ function Results({recordings,title,catalog,activeId}:{recordings:Recording[];tit
    const result=recordings.filter(r=>{
      if(written&&!hasFullTranscript(r.id))return false;
      if(rabbi&&rabbi!==r.rabbiName)return false;
-     if(minutes&&(!r.durationSeconds||(exact?Math.abs(r.durationSeconds-60*minutes)>60:r.durationSeconds>60*minutes)))return false;
+     if(minutes===999&&(!r.durationSeconds||r.durationSeconds<45*60))return false;
+     if(minutes&&minutes!==999&&(!r.durationSeconds||r.durationSeconds>60*minutes))return false;
      return !q||matches([r.title,r.name,r.rabbiName,r.category,r.hotlineId].join(' '),q);
    });
    return result.sort((a,b)=>{
@@ -157,8 +158,7 @@ function Results({recordings,title,catalog,activeId}:{recordings:Recording[];tit
   <div className="ct-tools" onChange={()=>setLimit(24)}>
    <input type="search" placeholder="Search these shiurim…" aria-label="Search these shiurim" value={text} onChange={e=>setText(e.target.value)}/>
    <select aria-label="Filter by rabbi" value={rabbi} onChange={e=>setRabbi(e.target.value)}><option value="">All rabbis</option>{speakers.map(n=><option key={n}>{n}</option>)}</select>
-   <select aria-label="Listening time" value={minutes} onChange={e=>setMinutes(+e.target.value)}><option value={0}>Any length</option>{Array.from({length:56},(_,i)=><option key={i} value={i+5}>{exact?'About':'Up to'} {i+5} min</option>)}</select>
-   {!!minutes&&<button aria-pressed={exact} onClick={()=>setExact(!exact)}>Within 1 minute</button>}
+   <select aria-label="Listening time" value={minutes} onChange={e=>setMinutes(+e.target.value)}><option value={0}>Any length</option><option value={15}>Under 15 min</option><option value={30}>Under 30 min</option><option value={45}>Under 45 min</option><option value={999}>45+ min</option></select>
    <button aria-pressed={written} onClick={()=>setWritten(!written)}>Has transcript</button>
    {!!(text||rabbi||minutes||written)&&<button onClick={reset}>Reset</button>}
   </div>

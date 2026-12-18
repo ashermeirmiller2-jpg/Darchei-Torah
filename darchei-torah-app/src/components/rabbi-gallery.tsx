@@ -16,7 +16,7 @@ const Portrait = memo(function Portrait({speaker:s}:{speaker:Speaker}) {
   return <Link asChild href={('/rabbis/'+encodeURIComponent(s.id)) as never}>
     <a className="rg-card" onFocus={prepare} onMouseEnter={prepare} onTouchStart={prepare}>
       <span className="rg-art">
-        {s.photoUrl && broken!==s.photoUrl ? <img src={apiUrl(s.photoUrl)} alt="" loading="lazy" decoding="async" onError={()=>setBroken(s.photoUrl || '')}/> : <span aria-hidden>{initials}</span>}
+        {s.photoUrl && broken!==s.photoUrl ? <img src={apiUrl(s.photoUrl)} alt="" decoding="async" onError={()=>setBroken(s.photoUrl || '')}/> : <span aria-hidden>{initials}</span>}
       </span>
       <strong dir="auto">{s.name}</strong>
       <span className="rg-action">Shiurim <span aria-hidden>→</span></span>

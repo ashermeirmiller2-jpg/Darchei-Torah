@@ -118,14 +118,10 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
   };
   const navItems = [
     { href: '/', label: 'Home' },
-    { href: '/explore', label: 'Browse' },
-    { href: '/search', label: 'Search' },
     { href: '/favorites', label: 'Library' },
-    { href: '/recent', label: 'Recently Played' },
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/collections', label: 'Collections' },
-    { href: '/privacy', label: 'Privacy' },
   ] as const;
 
   const warmNav = (href: string) => {
@@ -170,7 +166,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.navScroll} contentContainerStyle={styles.nav}>
         {navItems.map((item) => {
-          const isActive = pathname === item.href || (item.href === '/' && pathname === '/');
+          const isActive = pathname === item.href || (item.href === '/favorites' && pathname === '/recent') || (item.href !== '/' && item.href !== '/favorites' && pathname.startsWith(item.href));
           return (
             <Link key={item.href} href={item.href as never} asChild>
               <Pressable onHoverIn={() => warmNav(item.href)} onFocus={() => warmNav(item.href)} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
@@ -179,16 +175,6 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
             </Link>
           );
         })}
-        {activeRecording && (
-          <Pressable onPress={() => router.push('/player' as never)} style={styles.playerLinkButton}>
-            <Text style={styles.playerLink}>Now playing</Text>
-          </Pressable>
-        )}
-        <Link href="/admin" asChild>
-          <Pressable style={styles.adminLinkButton} accessibilityLabel="Admin sign in">
-            <Text style={styles.adminLinkText}>Admin</Text>
-          </Pressable>
-        </Link>
       </ScrollView>
 
     </View>
@@ -462,7 +448,6 @@ const TimeFrameBuilder = memo(function TimeFrameBuilder({ recordings }: { record
           <Text style={styles.sessionEyebrow}>TIME FRAME</Text>
           <Text style={styles.sessionTitle}>Build My Listening Session</Text>
         </View>
-        <Text style={styles.sessionDescription}>{`${formatMinutesLabel(minutes)} available`}</Text>
       </View>
       <View style={styles.timeFrameControls}>
         <View style={styles.timeFrameSlider}>
@@ -706,12 +691,6 @@ const ContentCarousel = memo(function ContentCarousel({ items }: { items: Carous
       <View style={carouselStyles.indicators}>{items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Show ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { pauseForInteraction(); setActiveIndex(index); }} style={[carouselStyles.indicator, index === activeIndex && carouselStyles.indicatorActive]} />)}</View>
       {items.length > 1 && <Pressable accessibilityLabel={autoplay ? 'Pause carousel rotation' : 'Resume carousel rotation'} onPress={() => setAutoplay(value => !value)} style={carouselStyles.rotation}><Text style={carouselStyles.detailsText}>{autoplay ? 'Ⅱ' : '▶'}</Text></Pressable>}
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={carouselStyles.choices}>
-      {items.map((item, index) => <Pressable key={item.id} accessibilityLabel={`Select ${item.title}`} accessibilityState={{ selected: index === activeIndex }} onPress={() => { setAutoplay(false); setActiveIndex(index); }} style={[carouselStyles.choice, index === activeIndex && carouselStyles.choiceActive]}>
-        {item.coverUrl ? <Image source={{ uri: apiUrl(item.coverUrl) }} contentFit="cover" style={carouselStyles.thumbnail} transition={0} /> : null}
-        <View style={carouselStyles.choiceCopy}><Text numberOfLines={2} style={[carouselStyles.choiceTitle, index === activeIndex && carouselStyles.choiceTitleActive]}>{item.title}</Text>{item.subtitle ? <Text numberOfLines={1} style={[carouselStyles.choiceSubtitle, index === activeIndex && { color: '#c6ded5' }]}>{item.subtitle}</Text> : null}</View>
-      </Pressable>)}
-    </ScrollView>
   </View>;
 });
 
@@ -992,7 +971,7 @@ export function PublicRecordingList({ title, description, recordings, subcategor
   }, [recordings]);
   const categorySort=useRecordingSort(filteredRecordings);
   const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
-  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}<View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={60} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View>{categorySort.control}<View style={styles.recordingGrid}>{categorySort.sorted.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !incomplete && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}</View></ScrollView>;
+  return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}{recordings.length >= 12 && <View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={60} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View>}{categorySort.control}<View style={styles.recordingGrid}>{categorySort.sorted.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !incomplete && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}<ContributorFooter /></View></ScrollView>;
 }
 
 export function PublicDirectory({ title, description, items, kind, loading, status, onRetry }: { title: string; description: string; items: Array<Rabbi | Category>; kind: 'rabbi' | 'category' | 'collection'; loading?: boolean; status?: string; onRetry?: () => void }) {
@@ -1012,6 +991,7 @@ export function PublicDirectory({ title, description, items, kind, loading, stat
     {status && <View style={styles.refreshNotice}><Text accessibilityRole="alert" style={styles.stateText}>{status}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Try again</Text></Pressable>}</View>}
     {kind === 'rabbi' ? Platform.OS === 'web' ? null : <View style={styles.rabbiGrid}>{orderedMatches.map((item) => <RabbiCard key={item.id} rabbi={item as Rabbi} />)}</View> : <View style={styles.categoryGrid}>{orderedMatches.map((item) => <Link key={item.id} href={(kind === 'category' ? `/categories/${item.id}` : `/collections/${item.id}`) as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{item.name}</Text><Text numberOfLines={3} style={styles.categoryDescription}>{item.description || (kind === 'category' ? 'Browse shiurim in this category' : 'Listen to this collection')}</Text></Pressable></Link>)}</View>}
     {items.length > 0 && !matches.length && <View style={styles.state}><Text style={styles.stateTitle}>No matches</Text><Text style={styles.stateText}>Try a different spelling or a shorter name.</Text><Pressable accessibilityRole="button" onPress={() => setFilter('')} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Clear search</Text></Pressable></View>}
+    <ContributorFooter />
   </View></ScrollView>;
 }
 
@@ -1200,7 +1180,7 @@ const styles = StyleSheet.create({
   featuredPlay: { alignSelf: 'flex-start', backgroundColor: design.colors.ink, borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   featuredPlayText: { color: design.colors.surface, fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: design.colors.tint, height: 176, overflow: 'hidden', width: '100%' },
+  cover: { backgroundColor: design.colors.tint, height: 120, overflow: 'hidden', width: '100%' },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
   coverImage: { ...StyleSheet.absoluteFill },
@@ -1249,8 +1229,8 @@ const styles = StyleSheet.create({
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 9 },
   cardSkipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
-  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 17 },
-  cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
+  cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 },
+  cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, height: 38, justifyContent: 'center', width: 38 },
   cardPlay: { backgroundColor: design.colors.navy, borderColor: design.colors.navy },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
   cardActionSelected: { backgroundColor: design.colors.mint, borderColor: design.colors.accent },
@@ -1270,7 +1250,7 @@ const styles = StyleSheet.create({
   browseCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 24, borderWidth: 1, flexBasis: 260, flexGrow: 1, minHeight: 205, padding: 26 },
   browseDescription: { color: design.colors.muted, fontSize: 14, lineHeight: 22, marginTop: 12, maxWidth: 280 },
   browseArrow: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700', letterSpacing: 0.3, marginTop: 28 },
-  categoryCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, minHeight: 126, padding: 22, width: 238 },
+  categoryCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 18, borderWidth: 1, minHeight: 126, padding: 22, width: 220 },
   categoryName: { color: design.colors.ink, fontSize: 18, fontWeight: '600', letterSpacing: -0.4 },
   categoryDescription: { color: design.colors.muted, fontSize: 12, lineHeight: 20, marginTop: 10 },
   recordingGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 28 },
