@@ -129,7 +129,7 @@ function transcriptRuns(text: string) {
   // A short opening quotation should not reverse the entire paragraph.
   const latin=(text.match(/\p{Script=Latin}/gu)||[]).length;
   const rtl=(text.match(/[\p{Script=Hebrew}\p{Script=Arabic}]/gu)||[]).length;
-  const base = latin>rtl*1.4?'ltr':rtl>latin*1.4?'rtl':first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
+  const base = latin >= rtl * 0.7 && latin > 0 ? 'ltr' : rtl > latin * 1.4 ? 'rtl' : first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
   const mixed = spans.some(span => span.direction === 'rtl') && spans.some(span => span.direction === 'ltr');
   return {base, spans: mixed ? spans : []};
 }
@@ -318,7 +318,7 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
 
 const TranscriptParagraph=memo(function TranscriptParagraph({text}: {text: string}) {
   const {base, spans} = transcriptRuns(text);
-  if (!spans.length) return <p dir="auto">{text}</p>;
+  if (!spans.length) return <p dir={base}>{text}</p>;
   let offset = 0;
   const content: ReactNode[] = [];
   for (const span of spans) {
@@ -424,6 +424,15 @@ const styles=`
   .sh-edition-languages .sh-control:not([aria-pressed=true]){background:transparent}
   .sh-download{display:inline-flex;align-items:center;gap:6px;min-height:44px;border:1px solid #bad0d0;border-radius:9px;padding:.3rem .65rem;background:#fff;color:#086368;font:700 .87rem system-ui;text-decoration:none}
   .sh-download:hover{background:#edf5f4;text-decoration:underline;text-underline-offset:3px}
+  .sh-export-menu{position:relative;display:inline-block}
+  .sh-export-menu>summary{list-style:none;cursor:pointer;user-select:none}
+  .sh-export-menu>summary::-webkit-details-marker{display:none}
+  .sh-export-menu[open]>summary{background:var(--tint);border-color:var(--accent)}
+  .sh-export-list{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:20;min-width:210px;background:var(--page);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 28px #0a1f3626;padding:6px;display:flex;flex-direction:column;gap:2px}
+  .sh-export-list button,.sh-export-list a{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;min-height:40px;padding:8px 11px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:600 13px system-ui;text-decoration:none;text-align:start;cursor:pointer}
+  .sh-export-list button:hover,.sh-export-list a:hover{background:var(--tint);color:var(--accent)}
+  .sh-export-list small{display:block;font:400 11px system-ui;color:var(--muted);padding:4px 11px 2px}
+  .sh-body article bdi{unicode-bidi:isolate}
   .sh-edition{max-width:64ch;margin:18px auto 0;width:calc(100% - 32px);background:#fff;border:1px solid #dce4eb;border-radius:14px;box-shadow:0 3px 14px #172c4409;padding:clamp(18px,4vw,32px);font-family:Georgia,"Noto Serif Hebrew",serif;color:#172c44;text-align:start}
   .sh-edition[lang=he]{font-family:"Noto Serif Hebrew","David","Times New Roman",serif;font-size:1.16rem;line-height:1.8}
   .sh-edition-header{border-block-end:1px solid #dce4eb;padding-block-end:14px;margin-block-end:20px}
@@ -932,9 +941,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         <button className="sh-save" aria-label={saved===null?'Bookmark this position':'Move bookmark here'} title={saved===null?'Bookmark this position':'Move bookmark here'} aria-pressed={saved!==null} onClick={()=>{
           const value=readPosition();saveNumber(editionKey+':bookmark',value);setSaved(value);
         }}><Glyph name="mark"/></button>
-        <button type="button" aria-label={mode==='written'?'Print Written Shiur':'Print raw transcript'} onClick={printCurrentVersion}>
+        {mode==='transcript'&&<button type="button" aria-label="Print raw transcript" onClick={printCurrentVersion}>
           <Glyph name="print"/><span>Print</span>
-        </button>
+        </button>}
         {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
           <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
         </button>}
@@ -981,15 +990,25 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
                 </div>
                 {!activeOnline&&<small role="status">Checking for updates…</small>}
                 {activeOnline?.failed&&<small role="status">The latest saved edition couldn’t be checked. Reopen the reader to retry.</small>}
-                {activeOnline&&!activeOnline.failed&&activeOnline.value&&(
-                  activeOnline.value.directPdf?<button className="sh-download" type="button" disabled={pdfLoading} onClick={()=>void downloadCurrentPdf()}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת PDF':'Download PDF')}</button>:
-                    <a className="sh-download" href={apiUrl(endpoint+'/print')} target="_blank" rel="noopener noreferrer">{lang==='he'?'שמירה כ־PDF':'Print or save as PDF'}</a>
-                )}
-                {activeOnline&&!activeOnline.failed&&!activeOnline.value&&display.pdf&&<a className="sh-download" lang={lang} download={writtenPdfFilename(display.title || title, lang)} href={display.pdf}>
-                  {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת PDF'):(draftEdition?'Download draft PDF':'Download PDF')}
-                </a>}
-                {activeOnline&&!activeOnline.failed&&!activeOnline.value&&!display.pdf&&<button className="sh-download" type="button" disabled={pdfLoading} onClick={()=>void downloadCurrentPdf()}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת PDF':'Download PDF')}</button>}
-                <button className="sh-download" type="button" aria-label="Print Written Shiur" onClick={printCurrentVersion}><Glyph name="print"/><span>{lang==='he'?'הדפסה':'Print'}</span></button>
+                <details className="sh-export-menu">
+                  <summary className="sh-download">
+                    <Glyph name="print"/>
+                    <span>{lang==='he'?'הדפסה / PDF ▾':'Print / Download PDF ▾'}</span>
+                  </summary>
+                  <div className="sh-export-list" role="menu">
+                    <button type="button" role="menuitem" aria-label="Print Written Shiur" onClick={(e)=>{e.currentTarget.closest('details')?.removeAttribute('open');printCurrentVersion();}}>
+                      <Glyph name="print"/><span>{lang==='he'?'הדפסה ישירה':'Print this page'}</span>
+                    </button>
+                    {activeOnline&&!activeOnline.failed&&activeOnline.value&&(
+                      activeOnline.value.directPdf?<button role="menuitem" type="button" disabled={pdfLoading} onClick={(e)=>{e.currentTarget.closest('details')?.removeAttribute('open');void downloadCurrentPdf();}}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת קובץ PDF':'Download formatted PDF')}</button>:
+                        <a role="menuitem" href={apiUrl(endpoint+'/print')} target="_blank" rel="noopener noreferrer" onClick={(e)=>e.currentTarget.closest('details')?.removeAttribute('open')}>{lang==='he'?'פתיחה להדפסה / PDF':'Open print view / PDF'}</a>
+                    )}
+                    {activeOnline&&!activeOnline.failed&&!activeOnline.value&&display.pdf&&<a role="menuitem" lang={lang} download={writtenPdfFilename(display.title || title, lang)} href={display.pdf} onClick={(e)=>e.currentTarget.closest('details')?.removeAttribute('open')}>
+                      {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת קובץ PDF'):(draftEdition?'Download draft PDF':'Download formatted PDF')}
+                    </a>}
+                    {activeOnline&&!activeOnline.failed&&!activeOnline.value&&!display.pdf&&<button role="menuitem" type="button" disabled={pdfLoading} onClick={(e)=>{e.currentTarget.closest('details')?.removeAttribute('open');void downloadCurrentPdf();}}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת קובץ PDF':'Download formatted PDF')}</button>}
+                  </div>
+                </details>
                 {token&&<button className="sh-control" type="button" disabled={busy} aria-pressed={adminMode} onClick={()=>{setAdminMode(!adminMode);setEditing(null);setEditError('')}}>{adminMode?'Exit editing':'Edit Written Shiur'}</button>}
                 {editError&&<p role="alert">{editError}</p>}
                 {pdfError&&<p role="alert">{pdfError}</p>}

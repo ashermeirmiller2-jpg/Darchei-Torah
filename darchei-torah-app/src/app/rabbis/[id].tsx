@@ -12,7 +12,7 @@ import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getInstantFolder, getInstantRabbis, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder, getSavedRabbiOverview } from '@/lib/public-catalog-fallback';
 import { warmAudioBatch } from '@/lib/audio-player';
-import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { apiUrl, normalizeRabbiDescription, safeRecordingTimestamp, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 
 type Rabbi = { hotlineId?: string | null; id: string; name: string; description: string; biography: string; photoUrl: string | null };
@@ -50,6 +50,7 @@ export default function RabbiProfile() {
   const [folderQuery, setFolderQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(4);
   const [showBiography, setShowBiography] = useState(false);
+  const [heroPhotoFailed, setHeroPhotoFailed] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const { recent, positions } = useListenerLibrary();
@@ -76,6 +77,7 @@ export default function RabbiProfile() {
     const instantRabbi = hasInitial ? rabbi : (getCachedPublicJson<{ rabbi: Rabbi }>(profilePath, true)?.rabbi || findInstantRabbi(id || '') || null);
     if (!hasInitial) {
       const instantOverview = getCachedPublicJson<Overview>(overviewPath, true) || getSavedRabbiOverview<Recording>(id || '') || null;
+      setHeroPhotoFailed(false);
       setRabbi(instantRabbi);
       setOverview(instantOverview);
       setError(null);
@@ -132,6 +134,14 @@ export default function RabbiProfile() {
     }, 50);
     return () => clearTimeout(timer);
   }, [overview?.latestRecordings, recordings]);
+  const latestRecordings = useMemo(() => {
+    const list = overview?.latestRecordings || [];
+    const sane = list.filter((rec) => safeRecordingTimestamp(rec.recordingDate || rec.recordedAt || rec.createdTime) > 0 || !(rec.recordingDate || rec.recordedAt));
+    return [...sane].sort((a, b) =>
+      safeRecordingTimestamp(b.recordingDate || b.recordedAt || b.createdTime) -
+      safeRecordingTimestamp(a.recordingDate || a.recordedAt || a.createdTime)
+    );
+  }, [overview?.latestRecordings]);
   const recordingSort=useRecordingSort(recordings);
   const total = overview?.recordingCount ?? level?.folder?.recordingCount;
   const countLabel = typeof total === 'number' ? `${total.toLocaleString()} shiurim` : 'Shiur library';
@@ -148,10 +158,10 @@ export default function RabbiProfile() {
     {error && <View accessibilityRole="alert" style={styles.notice}><Text style={styles.body}>{error}</Text>{retryButton}</View>}
     {rabbi && <>
       <View style={[styles.hero, narrow && styles.heroNarrow]}>
-        {rabbi.photoUrl ? (Platform.OS === 'web' ? <img alt={rabbi.name} decoding="async" loading="lazy" src={apiUrl(rabbi.photoUrl)} style={{ ...(narrow ? styles.photoNarrow : styles.photo), objectFit: 'cover', objectPosition: 'center top', display: 'block' } as any} /> : <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} />) : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^Rabbi\s+/i, '').split(/\s+/).map((word) => word[0]).slice(0, 2).join('')}</Text></View>}
+        {rabbi.photoUrl && !heroPhotoFailed ? (Platform.OS === 'web' ? <img alt={rabbi.name} decoding="async" loading="lazy" onError={() => setHeroPhotoFailed(true)} src={apiUrl(rabbi.photoUrl)} style={{ ...(narrow ? styles.photoNarrow : styles.photo), objectFit: 'cover', objectPosition: 'center top', display: 'block' } as any} /> : <Image source={{ uri: apiUrl(rabbi.photoUrl) }} contentFit="cover" contentPosition="top" cachePolicy="memory-disk" onError={() => setHeroPhotoFailed(true)} accessibilityLabel={rabbi.name} style={[styles.photo, narrow && styles.photoNarrow]} />) : <View style={[styles.photo, styles.initialPhoto, narrow && styles.photoNarrow]}><Text style={styles.initials}>{rabbi.name.replace(/^(Rabbi|R'|Reb)\s+/i, '').split(/\s+/).filter(Boolean).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</Text></View>}
         <View style={styles.heroCopy}><Text style={styles.eyebrow}>THE SHIVTI TORAH LIBRARY</Text><Text accessibilityRole="header" style={[styles.title, narrow && styles.titleNarrow]}>{rabbi.name}</Text>
           {rabbi.hotlineId && <Text selectable style={[styles.hotlineId, { color: design.colors.mint }]}>Hotline ID · {rabbi.hotlineId}#</Text>}
-          {Boolean(rabbi.description) && <Text style={styles.heroDescription}>{rabbi.description}</Text>}
+          {Boolean(rabbi.description) && <Text style={styles.heroDescription}>{normalizeRabbiDescription(rabbi.description)}</Text>}
           <View style={styles.heroMeta}><Text style={styles.countPill}>{countLabel}</Text>{Boolean(rabbi.biography) && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showBiography }} onPress={() => setShowBiography((value) => !value)} style={styles.bioButton}><Text style={styles.bioLink}>{showBiography ? 'Close biography' : 'About the Rabbi'}</Text><PublicIcon name={showBiography ? 'left' : 'right'} size={15} color={design.colors.onNavy} /></Pressable>}</View>
         </View>
       </View>
@@ -160,9 +170,9 @@ export default function RabbiProfile() {
         <View style={styles.resumeCopy}><Text style={styles.eyebrowAccent}>CONTINUE LISTENING</Text><Text style={styles.resumeTitle}>{resumeRecording ? normalizeRecordingTitle(resumeRecording.title) : `Your last shiur from ${rabbi.name}`}</Text><Text style={styles.body}>Pick up at {formatPosition(positions[resumeId])}</Text>{resumeError && <Text accessibilityRole="alert" style={styles.body}>{resumeError}</Text>}</View>
         <Pressable accessibilityRole="button" disabled={resuming} onPress={resume} style={styles.primaryButton}>{resuming ? <ActivityIndicator color={design.colors.surface} /> : <PublicIcon name="play" size={17} color={design.colors.surface} filled />}<Text style={styles.primaryText}>{resuming ? 'Loading…' : 'Resume shiur'}</Text></Pressable>
       </View>}
-      {!trail.length && Boolean(overview?.latestRecordings.length) && <View style={styles.section}>
+      {!trail.length && Boolean(latestRecordings.length) && <View style={styles.section}>
         <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.heading}>Latest shiurim</Text><Text style={styles.muted}>Newly recorded</Text></View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.latestShelf}>{overview!.latestRecordings.slice(0, 6).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.latestShelf}>{latestRecordings.slice(0, 6).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</ScrollView>
       </View>}
       <View style={styles.section}>
         <View style={styles.sectionHeading}><View style={styles.sectionCopy}><Text accessibilityRole="header" style={styles.heading}>{trail.at(-1)?.name || 'Browse the library'}</Text><Text style={styles.body}>{trail.length ? 'Choose a folder or listen below.' : 'Explore topics, series, and years.'}</Text></View>

@@ -20,7 +20,7 @@ import { directoryFor, countLabel } from '@/lib/category-catalog';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { prefetchTranscript, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
-import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
+import { apiUrl, normalizeRabbiDescription, toListenerRecording } from '@/lib/public-recordings';
 import { registerAudioWarmElement, warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
@@ -781,9 +781,14 @@ const carouselStyles = StyleSheet.create({
   choiceSubtitle: { color: design.colors.muted, fontSize: 10, marginTop: 4 },
 });
 
+function rabbiInitials(name: string) {
+  return name.replace(/^(Rabbi|R'|Reb)\s+/i, '').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || name.slice(0, 2).toUpperCase();
+}
+
 function RabbiCard({ rabbi }: { rabbi: Rabbi }) {
+  const [photoFailed, setPhotoFailed] = useState(false);
   const prepare = () => { void fetchPublicJson(`/api/recordings/folder/${encodeURIComponent(rabbi.id)}`).catch(() => {}); };
-  return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable onHoverIn={prepare} onFocus={prepare} onPressIn={prepare} style={styles.rabbiCard}>{rabbi.photoUrl ? <Image contentFit="cover" cachePolicy="memory-disk" contentPosition="top" source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbi.name.slice(0, 2).toUpperCase()}</Text></View>}<Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{rabbi.description || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
+  return <Link href={`/rabbis/${rabbi.id}` as never} asChild><Pressable onHoverIn={prepare} onFocus={prepare} onPressIn={prepare} style={styles.rabbiCard}>{rabbi.photoUrl && !photoFailed ? <Image contentFit="cover" cachePolicy="memory-disk" contentPosition="top" onError={() => setPhotoFailed(true)} source={{ uri: apiUrl(rabbi.photoUrl) }} style={styles.rabbiPhoto} /> : <View style={[styles.rabbiPhoto, styles.rabbiFallback]}><Text style={styles.rabbiInitials}>{rabbiInitials(rabbi.name)}</Text></View>}<Text numberOfLines={2} style={styles.rabbiName}>{rabbi.name}</Text><Text numberOfLines={2} style={styles.rabbiDescription}>{normalizeRabbiDescription(rabbi.description) || 'Explore this Rabbi\'s shiurim'}</Text></Pressable></Link>;
 }
 
 function FolderCard({ folder, onPress }: { folder: DriveFolder; onPress: () => void }) {

@@ -1,3 +1,5 @@
+import { safeRecordingTimestamp } from './public-recordings';
+
 const aliases: Record<string, string> = {
   shabbos: 'shabbat',
   shabbath: 'shabbat',
@@ -136,7 +138,7 @@ function getIndexedRows(recordings: any[], collections: any[]): IndexedRow[] {
       recording,
       categories,
       groups,
-      dateMs: Date.parse(dateStr) || 0,
+      dateMs: safeRecordingTimestamp(dateStr),
       dateStr,
     };
   });
