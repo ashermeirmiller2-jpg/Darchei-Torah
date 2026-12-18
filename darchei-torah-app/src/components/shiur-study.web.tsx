@@ -530,6 +530,18 @@ const styles=`
  .sh-head{max-height:27%}.sh-bar{padding-block:1px}.sh-bar button{min-height:32px}
  .sh-foot div{display:none}.sh-pop{max-height:20%}
 }
+@media print{
+ body.sh-printing > :not(#shivti-study-drawer),body:has(#shivti-study-drawer) > :not(#shivti-study-drawer){display:none!important}
+ #shivti-study-drawer{position:static!important;inset:auto!important;width:100%!important;height:auto!important;overflow:visible!important;padding:0!important;--page:#fff;--ink:#111;--muted:#444;--soft:#fff;--tint:#eee}
+ #shivti-study-drawer[data-reading-mode="written"] .sh-head{display:none!important}
+ #shivti-study-drawer .sh-top button,#shivti-study-drawer .sh-controls,#shivti-study-drawer .sh-bar,#shivti-study-drawer .sh-pop,#shivti-study-drawer .sh-edition-tools,#shivti-study-drawer .sh-foot,#shivti-study-drawer .sh-audio-bar,#shivti-study-drawer .sh-note{display:none!important}
+ #shivti-study-drawer .sh-head{background:none!important;color:#111!important;padding:0 0 12px!important;max-height:none!important;border-bottom:1.5px solid #ccc!important}
+ #shivti-study-drawer .sh-head:before{display:none!important}
+ #shivti-study-drawer .sh-kicker,#shivti-study-drawer .sh-kicker span,#shivti-study-drawer .sh-byline,#shivti-study-drawer .sh-byline a{color:#444!important}
+ #shivti-study-drawer .sh-body{overflow:visible!important;padding:12px 0!important;background:#fff!important;color:#111!important}
+ #shivti-study-drawer .sh-edition{border:0!important;box-shadow:none!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+ #shivti-study-drawer .sh-timed button[aria-current],#shivti-study-drawer .sh-timed p[data-sync-line="true"]{background:transparent!important;box-shadow:none!important;color:inherit!important;padding:0!important;margin-inline:0!important}
+}
 `;
 export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
@@ -565,7 +577,8 @@ const glyphs={
   mark:'M6 3h12v18l-6-4-6 4Z',up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7',
   wave:'M2 10v4m4-8v12m4-15v18m4-15v12m4-10v8m4-6v4',
   book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
-  transcript:'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3'
+  transcript:'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3',
+  print:'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z'
 };
 function Glyph({name}:{name:keyof typeof glyphs}){
   return <svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]}/></svg>;
@@ -836,6 +849,17 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
     return ()=>abort.abort();
   },[endpoint,initialEdition,lang,mode,recordingId,updateKey]);
   useEffect(()=>{setAdminMode(false);setEditing(null);setEditError('');setPdfError('')},[recordingId,lang,mode,token]);
+  function printCurrentVersion(){
+    if(typeof window==='undefined')return;
+    setTool(null);
+    document.body.classList.add('sh-printing');
+    const cleanup=()=>{document.body.classList.remove('sh-printing');window.removeEventListener('afterprint',cleanup);};
+    window.addEventListener('afterprint',cleanup);
+    requestAnimationFrame(()=>{
+      window.print();
+      setTimeout(cleanup,1000);
+    });
+  }
   async function downloadCurrentPdf(){
     if(pdfLoading||!display)return;
     setPdfLoading(true);setPdfError('');
@@ -908,6 +932,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         <button className="sh-save" aria-label={saved===null?'Bookmark this position':'Move bookmark here'} title={saved===null?'Bookmark this position':'Move bookmark here'} aria-pressed={saved!==null} onClick={()=>{
           const value=readPosition();saveNumber(editionKey+':bookmark',value);setSaved(value);
         }}><Glyph name="mark"/></button>
+        <button type="button" aria-label={mode==='written'?'Print Written Shiur':'Print raw transcript'} onClick={printCurrentVersion}>
+          <Glyph name="print"/><span>Print</span>
+        </button>
         {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
           <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
         </button>}
@@ -962,6 +989,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
                   {lang==='he'?(draftEdition?'הורדת טיוטת PDF':'הורדת PDF'):(draftEdition?'Download draft PDF':'Download PDF')}
                 </a>}
                 {activeOnline&&!activeOnline.failed&&!activeOnline.value&&!display.pdf&&<button className="sh-download" type="button" disabled={pdfLoading} onClick={()=>void downloadCurrentPdf()}>{pdfLoading?(lang==='he'?'מכין PDF…':'Preparing PDF…'):(lang==='he'?'הורדת PDF':'Download PDF')}</button>}
+                <button className="sh-download" type="button" aria-label="Print Written Shiur" onClick={printCurrentVersion}><Glyph name="print"/><span>{lang==='he'?'הדפסה':'Print'}</span></button>
                 {token&&<button className="sh-control" type="button" disabled={busy} aria-pressed={adminMode} onClick={()=>{setAdminMode(!adminMode);setEditing(null);setEditError('')}}>{adminMode?'Exit editing':'Edit Written Shiur'}</button>}
                 {editError&&<p role="alert">{editError}</p>}
                 {pdfError&&<p role="alert">{pdfError}</p>}
