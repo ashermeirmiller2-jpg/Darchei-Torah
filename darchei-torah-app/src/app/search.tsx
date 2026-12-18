@@ -228,7 +228,7 @@ export default function SearchPage() {
               ) : (
                 <View style={styles.transcriptList}>
                   {transcriptHits.map((hit, idx) => (
-                    <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}` as never} asChild>
+                    <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
                       <Pressable accessibilityRole="link" style={styles.transcriptCard}>
                         <View style={styles.transcriptMetaRow}>
                           <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
