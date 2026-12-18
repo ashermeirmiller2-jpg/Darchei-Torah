@@ -32,10 +32,14 @@
   "functions": {
     "api/audio-chunk.mjs": {
       "maxDuration": 60
+    },
+    "api/semantic-search.mjs": {
+      "maxDuration": 30,
+      "includeFiles": "data/**"
     }
   },
   "rewrites": [
-    { "source": "/api/((?!proxy|audio-chunk|stream).*)", "destination": "/api/proxy?path=/api/$1" },
+    { "source": "/api/((?!proxy|audio-chunk|stream|semantic-search).*)", "destination": "/api/proxy?path=/api/$1" },
     { "source": "/rabbis/:id", "destination": "/rabbis/_id" },
     { "source": "/categories/:id", "destination": "/categories/_id" },
     { "source": "/printable/:id", "destination": "/printable/_id" },

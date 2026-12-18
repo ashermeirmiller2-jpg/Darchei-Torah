@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
@@ -12,6 +12,26 @@ import { getInstantCollections, getInstantHome, isFullCatalogReady, subscribeCat
 import { searchCatalogLocal } from '@/lib/client-search';
 
 type Payload = { results: Recording[]; total?: number; approximate?: boolean; filters: { rabbis: string[]; categories: string[]; collections: string[] } };
+type TranscriptHit = {
+  recordingId: string;
+  title: string;
+  rabbi: string;
+  category: string;
+  startSec: number;
+  snippet: string;
+  score: number;
+  vecScore?: number | null;
+  kwScore?: number;
+};
+function formatTs(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+    : `${m}:${String(rem).padStart(2, '0')}`;
+}
 const historyKey = 'shivti.search.recent.v1';
 const sorts = [['relevance', 'Best match'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['shortest', 'Shortest'], ['title', 'A–Z']];
 const durations = [['', 'Any length'], ['short', 'Up to 20 min'], ['medium', '20–60 min'], ['long', 'Over 60 min']];
@@ -39,6 +59,10 @@ export default function SearchPage() {
   const [draft, setDraft] = useState(q);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [remotePayload, setRemotePayload] = useState<Payload | null>(null);
+  const [transcriptHits, setTranscriptHits] = useState<TranscriptHit[]>([]);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [transcriptMode, setTranscriptMode] = useState<string>('');
+  const [transcriptError, setTranscriptError] = useState('');
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -102,6 +126,43 @@ export default function SearchPage() {
     }, localPayload ? 200 : 0);
     return () => { active = false; clearTimeout(limitTimer); clearTimeout(timer); };
   }, [draft, rabbi, category, collection, duration, sort, from, to, retry, localPayload]);
+
+  useEffect(() => {
+    const queryText = draft.trim();
+    if (Platform.OS !== 'web' || queryText.length < 2) {
+      setTranscriptHits([]);
+      setTranscriptLoading(false);
+      setTranscriptError('');
+      setTranscriptMode('');
+      return;
+    }
+    const controller = new AbortController();
+    setTranscriptLoading(true);
+    setTranscriptError('');
+    const timer = setTimeout(() => {
+      const sp = new URLSearchParams({ q: queryText });
+      if (rabbi) sp.set('rabbi', rabbi);
+      if (category) sp.set('category', category);
+      fetch(`/api/semantic-search?${sp.toString()}`, { signal: controller.signal })
+        .then(async (res) => {
+          if (!res.ok) throw new Error('Transcript search is temporarily unavailable.');
+          return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string }>;
+        })
+        .then((data) => {
+          setTranscriptHits(Array.isArray(data.results) ? data.results : []);
+          setTranscriptMode(data.mode || '');
+        })
+        .catch((err) => {
+          if (err?.name === 'AbortError') return;
+          setTranscriptHits([]);
+          setTranscriptError(err instanceof Error ? err.message : 'Unable to search transcripts.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setTranscriptLoading(false);
+        });
+    }, 320);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [draft, rabbi, category]);
   function remember(query: string) {
     if (!query.trim()) return;
     const next = [query.trim().slice(0, 200), ...recent.filter((value) => value !== query.trim())].slice(0, 6);
@@ -146,6 +207,42 @@ export default function SearchPage() {
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}
         <View style={styles.results}>
+          {Platform.OS === 'web' && draft.trim().length >= 2 && (
+            <View style={styles.transcriptSection}>
+              <View style={styles.transcriptHeader}>
+                <Text accessibilityRole="header" style={styles.transcriptHeading}>Search inside transcripts</Text>
+                <Text style={styles.secondary}>
+                  {transcriptLoading
+                    ? 'Searching spoken words…'
+                    : transcriptError
+                      ? 'Unavailable'
+                      : `${transcriptHits.length} passage${transcriptHits.length === 1 ? '' : 's'}${transcriptMode === 'hybrid' ? ' · Hybrid AI + Keyword' : transcriptMode === 'keyword' ? ' · Keyword match' : ''}`}
+                </Text>
+              </View>
+              {transcriptLoading ? (
+                <View style={styles.transcriptState}><ActivityIndicator size="small" color={design.colors.accent} /><Text style={styles.secondary}>Matching concepts and exact phrases inside transcripts…</Text></View>
+              ) : transcriptError ? (
+                <Text style={styles.secondary}>{transcriptError}</Text>
+              ) : !transcriptHits.length ? (
+                <Text style={styles.secondary}>No matching transcript passages found for this query.</Text>
+              ) : (
+                <View style={styles.transcriptList}>
+                  {transcriptHits.map((hit, idx) => (
+                    <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}` as never} asChild>
+                      <Pressable accessibilityRole="link" style={styles.transcriptCard}>
+                        <View style={styles.transcriptMetaRow}>
+                          <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
+                          {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
+                        </View>
+                        <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>
+                        <Text style={styles.transcriptSnippet} numberOfLines={3}>{hit.snippet}</Text>
+                      </Pressable>
+                    </Link>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
           {loading ? <View style={styles.state}><ActivityIndicator size="large" color={design.colors.accent} /><Text style={styles.description}>Finding your next shiur…</Text></View> : error ? <View accessibilityRole="alert" style={styles.state}><Text style={styles.resultHeading}>We couldn’t reach the library</Text><Text style={styles.description}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={styles.primary}><Text style={styles.primaryText}>Try again</Text></Pressable></View> : !payload?.results.length ? <View style={styles.state}><Text style={styles.resultHeading}>Let’s try another search</Text><Text style={styles.description}>Try fewer words, another spelling, or remove a filter. You can also clear the search to browse the library.</Text><Pressable accessibilityRole="button" onPress={clearFilters}><Text style={styles.textAction}>Remove all filters</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { setDraft(''); router.setParams({ q: '', rabbi: '', category: '', collection: '', duration: '', from: '', to: '' }); }}><Text style={styles.textAction}>Browse all shiurim</Text></Pressable></View> : <>
             <View style={styles.resultsMeta}><Text style={styles.secondary}>{payload.approximate ? 'Includes close spelling matches' : draft.trim() ? 'Matched across titles, Rabbis, topics, and descriptions' : 'Browse the full library'}</Text><Pressable accessibilityRole="button" onPress={() => playAll(payload.results.map(toListenerRecording))}><Text style={styles.textAction}>Play results</Text></Pressable></View>
             <View style={styles.grid}>{payload.results.slice(0, limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>
@@ -165,4 +262,15 @@ const styles = StyleSheet.create({
   toolbar: { marginTop: 30, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16 }, resultHeading: { color: c.ink, fontSize: 21, fontWeight: '600' }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 10 }, choice: { maxWidth: '100%', backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }, choiceActive: { backgroundColor: c.tint, borderColor: c.accent }, choiceText: { color: c.ink, fontSize: 14 }, choiceTextActive: { color: c.accentInk, fontWeight: '700' },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 18 }, workspace: { gap: 24, marginTop: 24, alignItems: 'stretch' }, filters: { backgroundColor: c.surface, padding: 20, borderRadius: 20, borderWidth: 1, borderColor: c.border, alignSelf: 'flex-start', width: '100%' }, filterHeading: { color: c.ink, fontSize: 18, fontWeight: '700' }, filterGroup: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 18, marginTop: 20 }, label: { color: c.ink, fontSize: 14, fontWeight: '700', marginBottom: 6 }, smallInput: { borderWidth: 1, borderColor: c.border, backgroundColor: c.canvas, padding: 12, minHeight: 44, borderRadius: 10, color: c.ink, fontSize: 14, marginTop: 8 }, textAction: { color: c.accentInk, fontSize: 14, fontWeight: '700', paddingVertical: 8 }, errorText: { color: '#a32636', fontSize: 14, lineHeight: 21 },
   results: { flex: 1, minWidth: 0 }, grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 }, resultsMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }, secondary: { color: c.muted, fontSize: 13, lineHeight: 21 }, state: { padding: 28, minHeight: 280, justifyContent: 'center', alignItems: 'flex-start', backgroundColor: c.surface, borderRadius: 20 }, more: { alignSelf: 'center', padding: 16, marginTop: 20 },
+  transcriptSection: { marginBottom: 26, backgroundColor: c.surface, borderRadius: 20, borderWidth: 1, borderColor: c.border, padding: 20 },
+  transcriptHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 14 },
+  transcriptHeading: { color: c.ink, fontFamily: design.editorialFont, fontSize: 22, fontWeight: '400' },
+  transcriptState: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  transcriptList: { gap: 10 },
+  transcriptCard: { borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: 14, backgroundColor: c.canvas, gap: 4 },
+  transcriptMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  transcriptMeta: { color: c.accentInk, fontSize: 12, fontWeight: '700', flex: 1 },
+  transcriptTime: { color: c.accentInk, backgroundColor: c.tint, fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  transcriptTitle: { color: c.ink, fontSize: 15, fontWeight: '700', lineHeight: 21 },
+  transcriptSnippet: { color: c.muted, fontSize: 13, lineHeight: 20 },
 });
