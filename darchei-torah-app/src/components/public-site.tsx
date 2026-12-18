@@ -207,7 +207,7 @@ export function LibraryLoadingState() {
   );
 }
 
-const CardPlayButton = memo(function CardPlayButton({ recordingListener, title, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; title: string; small?: boolean }) {
+export const CardPlayButton = memo(function CardPlayButton({ recordingListener, title, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; title: string; small?: boolean }) {
   const { play } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const playing = activeRecording?.id === recordingListener.id && isPlaying;
@@ -228,7 +228,7 @@ const CardPlayButton = memo(function CardPlayButton({ recordingListener, title, 
   );
 });
 
-const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSeconds, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; skipSeconds: number; small?: boolean }) {
+export const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSeconds, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; skipSeconds: number; small?: boolean }) {
   const { play, seekTo, resumePlayback } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
   const active = activeRecording?.id === recordingListener.id;
@@ -246,7 +246,7 @@ const CardSkipButton = memo(function CardSkipButton({ recordingListener, skipSec
   return <Pressable accessibilityLabel={`Skip to Shiur at ${formatDuration(skipSeconds)}`} onFocus={warmAudio} onHoverIn={warmAudio} onPress={skipToShiur} onPressIn={warmAudio} style={({ pressed }) => [styles.cardSkip, small && styles.cardSkipSmall, pressed && styles.cardActionPressed]}><Text style={[styles.cardSkipText, small && styles.cardSkipTextSmall]}>Skip to Shiur</Text></Pressable>;
 });
 
-const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId, small = false }: { recordingId: string; small?: boolean }) {
+export const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId, small = false }: { recordingId: string; small?: boolean }) {
   const { toggleFavorite } = useListenerActions();
   const { favoriteSet } = useListenerLibrary();
   const favorite = favoriteSet.has(recordingId);
@@ -257,7 +257,7 @@ const CardFavoriteButton = memo(function CardFavoriteButton({ recordingId, small
   );
 });
 
-const CardQueueButton = memo(function CardQueueButton({ recordingListener, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; small?: boolean }) {
+export const CardQueueButton = memo(function CardQueueButton({ recordingListener, small = false }: { recordingListener: ReturnType<typeof toListenerRecording>; small?: boolean }) {
   const { addToQueue } = useListenerActions();
   const { queueIds } = useListenerPlayback();
   const inQueue = queueIds.has(recordingListener.id);
@@ -268,7 +268,7 @@ const CardQueueButton = memo(function CardQueueButton({ recordingListener, small
   );
 });
 
-const CardTranscriptButton = memo(function CardTranscriptButton({
+export const CardTranscriptButton = memo(function CardTranscriptButton({
   recording,
   recordingListener,
   title,
@@ -361,7 +361,7 @@ export const RecordingCard = memo(function RecordingCard({ recording, compact = 
   );
 });
 
-function formatDuration(seconds: number) {
+export function formatDuration(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }

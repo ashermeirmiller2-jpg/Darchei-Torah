@@ -7,6 +7,7 @@ import { hasFullTranscript, transcriptSubjects } from '@/lib/generated-transcrip
 import { bookOf, directoryFor, themeId, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
 import { books, clean, portions } from '@/lib/torah-topics';
 import { categoryHref, TopicTiles } from './category-tiles';
+import { KiddushinBrowser } from './kiddushin-browser';
 import { categoryStyles } from './category-styles';
 
 type Directory=ReturnType<typeof directoryFor>;
@@ -81,6 +82,7 @@ function DirectoryView({catalog:c,id}:{catalog:Directory;id?:string}){
  const order=(a:Topic,b:Topic)=>sort==='popular'?c.items(b.id).length-c.items(a.id).length||alphabetical(a.name,b.name):
    sort==='az'?alphabetical(a.name,b.name):Number(b===c.parsha)-Number(a===c.parsha)||(a.sortOrder??0)-(b.sortOrder??0)||alphabetical(a.name,b.name);
  if(id&&!active)return <section><Link href="/categories">‹ Categories</Link><p>This category is no longer available.</p></section>;
+ if(active&&clean(active.name)==='kiddushin')return <KiddushinBrowser categoryId={active.id} categoryName={label(active)} description={active.description} recordings={c.items(active.id)}/>;
  const showSearch=landing||isParsha||c.children(id).length>0;
  const visibleThemes=(fullSections||term)?themes:themes.slice(0,12);
  const visibleBooks=(fullSections||term||book>=0)?books:books.slice(0,1);
