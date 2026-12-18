@@ -6,6 +6,7 @@ const distDir = path.resolve(process.cwd(), 'dist');
 const aliases = [
   ['rabbis/[id].html', 'rabbis/_id.html'],
   ['categories/[id].html', 'categories/_id.html'],
+  ['printable/[id].html', 'printable/_id.html'],
   ['collections/[id].html', 'collections/_id.html'],
   ['recordings/[id].html', 'recordings/_id.html'],
   ['[hotline].html', '_hotline.html'],

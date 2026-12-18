@@ -54,7 +54,7 @@ export default function SearchPage() {
   const rabbi = read(params.rabbi); const category = read(params.category); const collection = read(params.collection);
   const duration = read(params.duration); const sort = read(params.sort) || 'relevance';
   const from = read(params.from); const to = read(params.to);
-  const active = Object.entries({ rabbi, category, collection, duration, from, to }).filter(([, value]) => value);
+  const active = Object.entries({ rabbi, category, duration, from, to }).filter(([, value]) => value);
   useEffect(() => setDraft(q), [q]);
   useEffect(() => { setFromDraft(from); setToDraft(to); }, [from, to]);
   useEffect(() => subscribeCatalogUpdate(() => setCatalogVersion((v) => v + 1)), []);
@@ -136,13 +136,12 @@ export default function SearchPage() {
         {!wide && <Choice label={`Filters${active.length ? ` (${active.length})` : ''}`} selected={filtersOpen} onPress={() => setFiltersOpen((value) => !value)} />}
         <View style={styles.choices}>{sorts.map(([value, label]) => <Choice key={value} label={label} selected={sort === value} onPress={() => choose('sort', value)} />)}</View>
       </View>
-      {active.length > 0 && <View style={styles.activeFilters}>{active.map(([key, value]) => <Choice key={key} label={`${({ rabbi: 'Rabbi', category: 'Category', collection: 'Collection', duration: 'Length', from: 'From', to: 'To' } as Record<string, string>)[key]}: ${key === 'duration' ? durations.find(([id]) => id === value)?.[1] || value : value} ×`} selected onPress={() => choose(key, '')} />)}<Pressable accessibilityRole="button" onPress={clearFilters}><Text style={styles.textAction}>Clear filters</Text></Pressable></View>}
+      {active.length > 0 && <View style={styles.activeFilters}>{active.map(([key, value]) => <Choice key={key} label={`${({ rabbi: 'Rabbi', category: 'Category', duration: 'Length', from: 'From', to: 'To' } as Record<string, string>)[key]}: ${key === 'duration' ? durations.find(([id]) => id === value)?.[1] || value : value} ×`} selected onPress={() => choose(key, '')} />)}<Pressable accessibilityRole="button" onPress={clearFilters}><Text style={styles.textAction}>Clear filters</Text></Pressable></View>}
       <View style={[styles.workspace, wide && { flexDirection: 'row' }]}>
         {(wide || filtersOpen) && <View style={[styles.filters, wide && { width: 270 }]}>
           <Text style={styles.filterHeading}>Refine your search</Text>
           <FilterGroup label="Rabbi" values={filters.rabbis} selected={rabbi} onChoose={(value) => choose('rabbi', value)} />
           <FilterGroup label="Category" values={filters.categories} selected={category} onChoose={(value) => choose('category', value)} />
-          {filters.collections.length > 0 && <FilterGroup label="Collection" values={filters.collections} selected={collection} onChoose={(value) => choose('collection', value)} />}
           <View style={styles.filterGroup}><Text style={styles.label}>Listening time</Text><View style={styles.choices}>{durations.map(([value, label]) => <Choice key={value} label={label} selected={duration === value} onPress={() => choose('duration', value)} />)}</View></View>
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}

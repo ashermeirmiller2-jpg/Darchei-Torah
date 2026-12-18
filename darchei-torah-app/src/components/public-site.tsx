@@ -16,6 +16,7 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getInstantFolder, getInstantHome, loadFullCatalogSnapshot, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
+import { directoryFor, countLabel } from '@/lib/category-catalog';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { prefetchTranscript, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
@@ -121,13 +122,12 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/favorites', label: 'Library' },
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
-    { href: '/collections', label: 'Collections' },
+    { href: '/printable', label: 'Printable Shiurim' },
   ] as const;
 
   const warmNav = (href: string) => {
     void loadFullCatalogSnapshot();
     if (href === '/rabbis') void fetchPublicJson('/api/rabbis').catch(() => {});
-    if (href === '/collections') void fetchPublicJson('/api/collections').catch(() => {});
   };
 
   return (
@@ -860,7 +860,7 @@ export function PublicBrowse() {
   const destinations = [
     { title: 'Rabbis', href: '/rabbis', description: 'Learn from familiar voices and discover a new teacher.' },
     { title: 'Categories', href: '/categories', description: 'Find your next shiur by subject and subcategory.' },
-    { title: 'Collections', href: '/collections', description: 'Explore curated paths through the Torah library.' },
+    { title: 'Printable Shiurim', href: '/printable', description: 'Read and print shiurim with full transcripts by category.' },
     { title: 'Your Library', href: '/favorites', description: 'Return to the shiurim and playlists you have saved.' },
     { title: 'Privacy Policy', href: '/privacy', description: 'Read how Shivti handles listening and app data.' },
   ];
@@ -869,7 +869,7 @@ export function PublicBrowse() {
       <PublicHeader query={query} setQuery={setQuery} />
       <Text style={styles.pageEyebrow}>THE SHIVTI LIBRARY</Text>
       <Text style={styles.pageTitle}>Find your next shiur</Text>
-      <Text style={styles.pageDescription}>Browse shiurim by Rabbi, topic, or collection, and return to your saved favorites.</Text>
+      <Text style={styles.pageDescription}>Browse shiurim by Rabbi or topic, and return to your saved favorites.</Text>
       <HolidayShelves shelves={holidayShelves} />
       <View style={styles.browseGrid}>{destinations.map((item) => <Link key={item.href} href={item.href as never} asChild>
         <Pressable style={({ pressed }) => [styles.browseCard, pressed && styles.cardActionPressed]}>
@@ -890,6 +890,36 @@ function ContinueListeningSection({ recordings }: { recordings: Recording[] }) {
   );
   if (!continueListening.length) return null;
   return <Shelf title="Continue Where You Left Off" recordings={continueListening} />;
+}
+
+function PrintableShiurimSection({ categories, recordings }: { categories: Category[]; recordings: Recording[] }) {
+  const catalog = useMemo(() => {
+    if (Platform.OS !== 'web' || !categories.length || !recordings.length) return null;
+    const printableRecordings = recordings.filter((recording) => hasFullTranscript(recording.id));
+    if (!printableRecordings.length) return null;
+    return directoryFor({ categories, recordings: printableRecordings });
+  }, [categories, recordings]);
+
+  if (!catalog) return null;
+  const visibleRoots = catalog.roots
+    .filter((topic) => catalog.items(topic.id).length > 0)
+    .sort((a, b) => Number(b.name.toLowerCase() === 'parsha') - Number(a.name.toLowerCase() === 'parsha'));
+  if (!visibleRoots.length) return null;
+
+  return (
+    <View testID="home-printable-section" style={styles.section}>
+      <SectionTitle title="Printable Shiurim" link="/printable" />
+      <View style={styles.shelfSubtitleRow}>
+        <Text style={styles.shelfSubtitle}>Full transcripts & PDF editions</Text>
+        <Text style={styles.shelfDescription}>{countLabel(catalog.all.length)} available to read & print by category</Text>
+      </View>
+      <TopicTiles
+        items={visibleRoots}
+        count={(id) => countLabel(catalog.items(id).length)}
+        hrefFor={(id) => `/printable/${encodeURIComponent(id)}`}
+      />
+    </View>
+  );
 }
 
 export function PublicHome() {
@@ -974,6 +1004,7 @@ export function PublicHome() {
       {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
       <CategoryShelf categories={homeCategories} top />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
+      <PrintableShiurimSection categories={homeCategories} recordings={recordings} />
       <HolidayShelves shelves={payload?.holidayShelves} />
       {Boolean(orderedRabbis.length) ? <View style={styles.section}>{Platform.OS === 'web' ? <RabbiGallery shelf items={orderedRabbis}/> : <><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{orderedRabbis.map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></>}</View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
       <ContinueListeningSection recordings={recordings} />

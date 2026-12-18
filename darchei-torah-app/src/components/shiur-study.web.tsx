@@ -351,7 +351,7 @@ const styles=`
   .sh-admin-edit{margin:8px 0 16px}.sh-admin-edit textarea{width:100%;min-height:9rem;font:inherit;padding:.6rem;border:1px solid #b0c6cf;border-radius:8px}.sh-admin-edit>div{display:flex;flex-wrap:wrap;gap:.5rem}
   .sh-launch{appearance:none;display:inline-flex;align-items:center;gap:.65rem;border:1px solid #dce4eb;border-radius:.8rem;background:#edf5f4;color:#086368;font:700 15px system-ui;padding:.66rem .95rem;min-height:44px;cursor:pointer;margin:0}
   .sh-unavailable{font:15px system-ui;color:#526479;margin:0;padding:.66rem 0}
-  .sh-drawer{position:fixed;inset:0 0 0 auto;z-index:900;width:min(490px,100vw);height:auto;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;box-shadow:-12px 0 55px #102b452b;font:15px system-ui;border-inline-start:1px solid #dce4eb}
+  .sh-drawer{position:fixed;inset:0;z-index:950;width:100vw;height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#172c44;font:15px system-ui;border:0}
   .sh-drawer *{box-sizing:border-box}
   .sh-speaker{display:inline-block;border-radius:999px;background:#edf3f7;color:#274159;padding:2px 8px;margin-top:6px;font-size:12px;font-weight:700}
   .sh-speaker[data-audience=true]{background:#dcefeb;color:#12473f}
@@ -372,7 +372,7 @@ const styles=`
   .sh-draft-note{background:#fff6dd;color:#604505;border:1px solid #e2cc87;border-inline-start:4px solid #a87412}
   .sh-draft-note strong{display:block;margin-block-end:2px}
 
-  .sh-drawer[data-reading-mode=written]{width:min(690px,100vw)}
+  .sh-drawer[data-reading-mode=written]{width:100vw}
   .sh-body[data-written-ready=true]{background:#f5f8f8;padding:0 0 calc(22px + env(safe-area-inset-bottom));scroll-padding-top:68px}
   .sh-edition-tools{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding:9px clamp(14px,4vw,27px);background:#f8fbfb;border-bottom:1px solid #dce4eb}
   .sh-edition-languages{display:flex;align-items:center;gap:4px;padding:2px;background:#edf3f3;border-radius:11px}
@@ -400,8 +400,8 @@ const styles=`
   @media(max-width:520px){.sh-drawer{border-inline-start:0}.sh-head,.sh-body{padding-inline:16px}.sh-body[data-written-ready=true]{padding-inline:0}.sh-edition{width:calc(100% - 22px);margin-block-start:12px}}
 .sh-drawer{
  --ink:#183043;--muted:#52667a;--page:#fff;--soft:#f1f6f7;--line:#dae6ea;--accent:#006b67;--tint:#dff5ef;
- background:var(--page);color:var(--ink);width:min(590px,100vw);container:study / inline-size;
- border:0;box-shadow:-14px 0 60px #071f3a33;overflow:hidden;isolation:isolate
+ background:var(--page);color:var(--ink);width:100vw;container:study / inline-size;
+ border:0;box-shadow:none;overflow:hidden;isolation:isolate
 }
 .sh-drawer[data-paper=paper]{--page:#fcf6e8;--soft:#f5ebd8;--line:#e4d9c2;--ink:#403224;--muted:#715d44;--accent:#765029;--tint:#f5e4c6}
 .sh-drawer[data-paper=night]{color-scheme:dark;--page:#101e2b;--soft:#192d3d;--line:#304757;--ink:#e3edf1;--muted:#afc2d2;--accent:#7ce3d0;--tint:#1c4047}
@@ -418,7 +418,11 @@ const styles=`
 .sh-kicker svg{color:#88eed3;width:24px;height:24px;margin-right:3px}
 .sh-top button{display:grid;place-items:center;background:#ffffff10;border:1px solid #ffffff2b;color:white;min-width:38px;width:38px;height:38px;min-height:38px;border-radius:13px}
 .sh-top button:hover,.sh-controls button:hover{background:#ffffff25}
-.sh-title{font:500 clamp(23px,5cqw,34px)/1.17 Georgia,serif;margin-block:8px 4px;letter-spacing:-.02em}
+.sh-title{font:500 clamp(23px,5cqw,34px)/1.17 Georgia,serif;margin-block:8px 4px;letter-spacing:-.02em;text-align:left}
+.sh-audio-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px max(14px,calc((100% - 840px)/2));background:#102b45;color:#f5f8ff;border-top:1px solid #264761;flex:none}
+.sh-audio-bar button{background:#1c4463;color:#f5f8ff;border:1px solid #38607e;border-radius:999px;min-height:32px;padding:0 11px;font:700 12px system-ui;cursor:pointer}
+.sh-audio-bar button.sh-audio-play{background:#159b95;border-color:#49b4af;color:#fff;padding:0 14px}
+.sh-audio-bar small{color:#b8dcd4;font:600 12px system-ui;font-variant-numeric:tabular-nums;margin-left:auto}
 .sh-byline,.sh-byline a{font:500 14px/1.45 system-ui;color:#c9e7eb}
 .sh-controls{flex-wrap:nowrap;margin-top:16px;gap:4px;background:#00142859;border-radius:15px;padding:4px}
 .sh-controls button{flex:1;justify-content:center;border:0;min-height:41px;border-radius:11px;background:transparent;color:#ddedf2;padding:4px;font-size:14px;line-height:1.3}
@@ -596,7 +600,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
       .catch(()=>{if(!cancelled)setProgress('error');});
     return ()=>{cancelled=true;};
   },[recordingId,retry]);
-  const [wide,setWide]=useState(false);
+  const [wide,setWide]=useState(true);
   const [tool,setTool]=useState<ReaderTool>(null);
   const [size,setSize]=useState(()=>Math.min(28,Math.max(15,getNumber(pref+'size',19))));
   const [paper,setPaper]=useState<Paper>(()=>papers[getNumber(pref+'paper')]||'day');
@@ -714,28 +718,13 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     window.addEventListener('keydown',escape);
     return ()=>window.removeEventListener('keydown',escape);
   },[onClose,tool]);
+  const {activeRecording,isPlaying}=useListenerPlayback();
+  const {status}=useListenerStatus();
+  const {seekBy,pausePlayback,resumePlayback}=useListenerActions();
+  const isCurrentAudio=activeRecording?.id===recordingId;
+  const formatStudyTime=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   useEffect(()=>{
-    let dock:Element|null=null;
-    let frame=0;
-    const reserve=()=>{if(drawer.current)drawer.current.style.bottom=dock?Math.max(0,window.innerHeight-dock.getBoundingClientRect().top+8)+'px':'0';};
-    const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(reserve);
-    const locateDock=()=>{
-      const next=document.querySelector('[data-testid="listening-dock"]');
-      if(next===dock)return;
-      resize?.disconnect();
-      dock=next;
-      if(dock)resize?.observe(dock);
-      reserve();
-    };
-    const scheduleLocate=()=>{
-      if(frame)return;
-      frame=requestAnimationFrame(()=>{frame=0;locateDock();});
-    };
-    scheduleLocate();
-    const changes=new MutationObserver(scheduleLocate);
-    changes.observe(document.body,{subtree:true,childList:true});
-    window.addEventListener('resize',reserve);
-    return ()=>{cancelAnimationFrame(frame);changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
+    if(drawer.current)drawer.current.style.bottom='0';
   },[]);
 
   const draftEdition=packet?.status==='draft';
@@ -820,12 +809,11 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
     finally{setBusy(false)}
   }
   const speakerLabel:Record<Speaker,string>={rabbi:'Rabbi',audience:'Audience question',unclear:'Speaker unclear'};
-  return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} data-wide={wide} data-paper={paper} aria-label="Shivti study sidebar">
+  return <aside id="shivti-study-drawer" ref={drawer} className="sh-drawer" data-reading-mode={mode} data-wide={wide} data-paper={paper} aria-label="Shivti full-screen study reader">
     <header className="sh-head">
       <div className="sh-top">
         <div className="sh-kicker"><Glyph name="wave"/> SHIVTI <span>STUDY</span></div>
-        <button className="sh-expand" aria-label={wide?'Return to sidebar':'Expand reader'} title={wide?'Return to sidebar':'Expand reader'} onClick={()=>reposition(()=>setWide(!wide))}><Glyph name={wide?'shrink':'expand'}/></button>
-        <button className="sh-close" ref={closeButton} aria-label="Close study sidebar" onClick={onClose}><Glyph name="close"/></button>
+        <button className="sh-close" ref={closeButton} aria-label="Close study view" onClick={onClose}><Glyph name="close"/></button>
       </div>
       <h2 className="sh-title" title={title} dir="auto">{title}</h2>
       {rabbi&&<p className="sh-byline" dir="auto">{rabbiHref?<Link testID="recording-metadata-link" href={rabbiHref as never} style={{ textDecorationLine: 'none' }}>{rabbi}</Link>:rabbi}</p>}
@@ -924,5 +912,11 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
         <button aria-label="Back to top" title="Back to top" onClick={()=>jump(0)}><Glyph name="up"/></button>
       </div>
     </footer>}
+    {isCurrentAudio&&<div className="sh-audio-bar">
+      <button type="button" className="sh-audio-play" onClick={()=>(isPlaying?pausePlayback():resumePlayback())}>{isPlaying?'⏸ Pause':'▶ Play'}</button>
+      <button type="button" onClick={()=>seekBy(-15)}>↶ 15s</button>
+      <button type="button" onClick={()=>seekBy(30)}>↷ 30s</button>
+      <small>{formatStudyTime(status.currentTime)} / {formatStudyTime(status.duration)}</small>
+    </div>}
   </aside>;
 }

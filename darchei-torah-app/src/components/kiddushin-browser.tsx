@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocalSearchParams } from 'expo-router';
 import {
   CardFavoriteButton,
@@ -19,12 +19,12 @@ import { clean } from '@/lib/torah-topics';
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const weekdayPrefix = /^(sunday|monday|tuesday|wednesday|thursday|friday|shabbos|saturday),\s/i;
 
-type SeriesGroup = {
+export type SeriesGroup = {
   name: string;
   recordings: Recording[];
 };
 
-type SpeakerGroup = {
+export type SpeakerGroup = {
   name: string;
   photoUrl?: string | null;
   totalCount: number;
@@ -49,7 +49,16 @@ function isDateNamed(r: Recording, title: string): boolean {
   return false;
 }
 
-function sortSeriesRecordings(items: Recording[]): Recording[] {
+function normalizeSeriesLabel(raw: string): string {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  if (/^tisha b['’`]?av$/i.test(cleaned)) return "Tisha B'Av";
+  if (/^lag b['’`]?a?omer$/i.test(cleaned)) return "Lag B'Omer";
+  if (/^pesach\/passover$/i.test(cleaned)) return 'Pesach';
+  return cleaned;
+}
+
+export function sortSeriesRecordings(items: Recording[]): Recording[] {
   const dateCount = items.filter((r) => isDateNamed(r, normalizeRecordingTitle(r.title))).length;
   const mostlyDated = dateCount >= items.length / 2;
   return items.slice().sort((a, b) => {
@@ -62,7 +71,7 @@ function sortSeriesRecordings(items: Recording[]): Recording[] {
   });
 }
 
-function buildSpeakers(recordings: Recording[], fallbackCategory: string): SpeakerGroup[] {
+export function buildSpeakers(recordings: Recording[], fallbackCategory: string): SpeakerGroup[] {
   const bySpeaker = new Map<string, Recording[]>();
   for (const r of recordings) {
     const name = r.rabbiName?.trim() || 'Other Speakers';
@@ -76,7 +85,7 @@ function buildSpeakers(recordings: Recording[], fallbackCategory: string): Speak
     const photoUrl = items.find((r) => r.rabbiPhotoUrl)?.rabbiPhotoUrl || null;
     const subPaths = items.map((r) => (r.folderPath || []).map((f) => f.name.trim()).filter(Boolean).slice(1));
 
-    // Strip a shared intermediate folder (e.g. "Chaburas") when every recording under this speaker has it.
+    // Strip a shared intermediate folder (e.g. "Chaburas", "Parsha", "Holidays") when every recording under this speaker has it and has deeper segments.
     let commonPrefixLen = 0;
     const nonEmptyPaths = subPaths.filter((p) => p.length > 1);
     if (nonEmptyPaths.length === items.length && nonEmptyPaths.length > 0) {
@@ -88,8 +97,9 @@ function buildSpeakers(recordings: Recording[], fallbackCategory: string): Speak
 
     const bySeries = new Map<string, Recording[]>();
     items.forEach((r, idx) => {
-      const sub = subPaths[idx].slice(commonPrefixLen);
-      const seriesName = sub.length > 0 ? sub.join(' · ') : (r.category?.trim() || fallbackCategory);
+      const sub = subPaths[idx].slice(commonPrefixLen).map(normalizeSeriesLabel).filter(Boolean);
+      const rawFallback = normalizeSeriesLabel(r.category?.trim() || fallbackCategory);
+      const seriesName = sub.length > 0 ? sub.join(' · ') : rawFallback || fallbackCategory;
       const list = bySeries.get(seriesName);
       if (list) list.push(r);
       else bySeries.set(seriesName, [r]);
@@ -113,12 +123,12 @@ function buildSpeakers(recordings: Recording[], fallbackCategory: string): Speak
   return speakers.sort((a, b) => b.totalCount - a.totalCount || collator.compare(a.name, b.name));
 }
 
-function kiddushinHref(categoryId: string, speaker?: string, series?: string) {
+function buildCategoryHref(basePath: string, categoryId: string, speaker?: string, series?: string) {
   const params = new URLSearchParams();
   if (speaker) params.set('speaker', speaker);
   if (series) params.set('series', series);
   const qs = params.toString();
-  return (`/categories/${encodeURIComponent(categoryId)}${qs ? `?${qs}` : ''}`) as never;
+  return (`${basePath}/${encodeURIComponent(categoryId)}${qs ? `?${qs}` : ''}`) as never;
 }
 
 function initials(name: string) {
@@ -130,16 +140,26 @@ function initials(name: string) {
     .join('');
 }
 
-export function KiddushinBrowser({
+export function StructuredCategoryBrowser({
   categoryId,
   categoryName,
   description,
   recordings,
+  basePath = '/categories',
+  rootTitle = 'Categories',
+  parentCrumb,
+  embedded = false,
+  highlightTranscripts = false,
 }: {
   categoryId: string;
   categoryName: string;
   description?: string;
   recordings: Recording[];
+  basePath?: string;
+  rootTitle?: string;
+  parentCrumb?: { id: string; name: string };
+  embedded?: boolean;
+  highlightTranscripts?: boolean;
 }) {
   const params = useLocalSearchParams<{ speaker?: string; series?: string }>();
   const speakerParam = typeof params.speaker === 'string' ? params.speaker : '';
@@ -148,11 +168,21 @@ export function KiddushinBrowser({
   const [query, setQuery] = useState('');
   const [reverseOrder, setReverseOrder] = useState(false);
 
+  // Reset search filter when changing speaker or series
+  useEffect(() => {
+    setQuery('');
+    setReverseOrder(false);
+  }, [categoryId, speakerParam, seriesParam]);
+
   const speakers = useMemo(() => buildSpeakers(recordings, categoryName), [recordings, categoryName]);
-  const selectedSpeaker = useMemo(
-    () => (speakerParam ? speakers.find((s) => s.name === speakerParam) : undefined),
-    [speakers, speakerParam]
-  );
+
+  // If a category or subcategory has only one speaker, skip the speaker picker automatically.
+  const autoSingleSpeaker = speakers.length === 1 && !speakerParam;
+  const selectedSpeaker = useMemo(() => {
+    if (speakerParam) return speakers.find((s) => s.name === speakerParam);
+    if (speakers.length === 1) return speakers[0];
+    return undefined;
+  }, [speakers, speakerParam]);
 
   // If a speaker has only one series, skip the series option page and land directly on it.
   const activeSeries = useMemo(() => {
@@ -178,57 +208,91 @@ export function KiddushinBrowser({
     return reverseOrder ? filtered.slice().reverse() : filtered;
   }, [activeSeries, query, reverseOrder]);
 
+  if (!recordings.length) {
+    return (
+      <section aria-label={`${categoryName} shiurim`}>
+        <p role="status">No shiurim listed here yet.</p>
+      </section>
+    );
+  }
+
+  const showBreadcrumbs = !embedded || Boolean(speakerParam || seriesParam);
+  const backHref = selectedSpeaker && activeSeries && selectedSpeaker.series.length > 1
+    ? buildCategoryHref(basePath, categoryId, selectedSpeaker.name)
+    : !autoSingleSpeaker && selectedSpeaker
+      ? buildCategoryHref(basePath, categoryId)
+      : parentCrumb
+        ? buildCategoryHref(basePath, parentCrumb.id)
+        : (basePath as never);
+  const backLabel = selectedSpeaker && activeSeries && selectedSpeaker.series.length > 1
+    ? `‹ All ${selectedSpeaker.name} series`
+    : !autoSingleSpeaker && selectedSpeaker
+      ? `‹ All ${categoryName} speakers`
+      : parentCrumb
+        ? `‹ All ${parentCrumb.name}`
+        : `‹ All ${rootTitle}`;
+
   return (
     <>
-      <nav aria-label="Category path" className="ct-path">
-        <Link href="/categories">Categories</Link>
-        <span>›</span>
-        {selectedSpeaker ? (
-          <Link href={kiddushinHref(categoryId)}>{categoryName}</Link>
-        ) : (
-          <b dir="auto">{categoryName}</b>
-        )}
-        {selectedSpeaker && (
-          <>
-            <span>›</span>
-            {activeSeries && selectedSpeaker.series.length > 1 ? (
-              <Link href={kiddushinHref(categoryId, selectedSpeaker.name)}>{selectedSpeaker.name}</Link>
-            ) : (
+      {showBreadcrumbs && (
+        <nav aria-label="Category path" className="ct-path">
+          <Link href={basePath as never}>{rootTitle}</Link>
+          {parentCrumb && (
+            <>
+              <span>›</span>
+              <Link href={buildCategoryHref(basePath, parentCrumb.id)}>{parentCrumb.name}</Link>
+            </>
+          )}
+          <span>›</span>
+          {selectedSpeaker && !autoSingleSpeaker ? (
+            <Link href={buildCategoryHref(basePath, categoryId)}>{categoryName}</Link>
+          ) : (
+            <b dir="auto">{categoryName}</b>
+          )}
+          {selectedSpeaker && !autoSingleSpeaker && (
+            <>
+              <span>›</span>
+              {activeSeries && selectedSpeaker.series.length > 1 ? (
+                <Link href={buildCategoryHref(basePath, categoryId, selectedSpeaker.name)}>{selectedSpeaker.name}</Link>
+              ) : (
+                <b dir="auto">{selectedSpeaker.name}</b>
+              )}
+            </>
+          )}
+          {selectedSpeaker && autoSingleSpeaker && (
+            <>
+              <span>›</span>
               <b dir="auto">{selectedSpeaker.name}</b>
-            )}
-          </>
-        )}
-        {selectedSpeaker && activeSeries && selectedSpeaker.series.length > 1 && (
-          <>
-            <span>›</span>
-            <b dir="auto">{activeSeries.name}</b>
-          </>
-        )}
-      </nav>
+            </>
+          )}
+          {selectedSpeaker && activeSeries && selectedSpeaker.series.length > 1 && (
+            <>
+              <span>›</span>
+              <b dir="auto">{activeSeries.name}</b>
+            </>
+          )}
+        </nav>
+      )}
 
-      {/* Level 3: Series recording rows (also shown immediately when speaker has only 1 series) */}
+      {/* Level 3: Series recording rows (also shown immediately when speaker/series is singular) */}
       {selectedSpeaker && activeSeries ? (
         <section aria-label={activeSeries.name}>
-          <div className="ct-intro">
-            <div>
-              <small>{selectedSpeaker.name.toUpperCase()}</small>
-              <h1 dir="auto">{activeSeries.name}</h1>
-              <p>
-                {countLabel(activeSeries.recordings.length)} · Numbered in series order
-              </p>
-            </div>
-            <div className="kd-header-actions">
-              {selectedSpeaker.series.length > 1 ? (
-                <Link className="kd-back-link" href={kiddushinHref(categoryId, selectedSpeaker.name)}>
-                  ‹ All {selectedSpeaker.name} series
+          {(!embedded || Boolean(speakerParam || seriesParam) || autoSingleSpeaker) && (
+            <div className="ct-intro">
+              <div>
+                <small>{`${categoryName} · ${selectedSpeaker.name}`.toUpperCase()}</small>
+                <h1 dir="auto">{activeSeries.name}</h1>
+                <p>
+                  {countLabel(activeSeries.recordings.length)} · Numbered in series order
+                </p>
+              </div>
+              <div className="kd-header-actions">
+                <Link className="kd-back-link" href={backHref}>
+                  {backLabel}
                 </Link>
-              ) : (
-                <Link className="kd-back-link" href={kiddushinHref(categoryId)}>
-                  ‹ All {categoryName} speakers
-                </Link>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="ct-tools">
             <input
@@ -255,7 +319,12 @@ export function KiddushinBrowser({
           {numberedRows.length > 0 ? (
             <div className="kd-rows" role="list">
               {numberedRows.map(({ recording, number }) => (
-                <SeriesRecordingRow key={recording.id} recording={recording} number={number} />
+                <SeriesRecordingRow
+                  key={recording.id}
+                  recording={recording}
+                  number={number}
+                  highlightTranscripts={highlightTranscripts}
+                />
               ))}
             </div>
           ) : (
@@ -267,22 +336,24 @@ export function KiddushinBrowser({
         <section aria-label={`${selectedSpeaker.name} series`}>
           <div className="ct-intro">
             <div>
-              <small>{categoryName.toUpperCase()} SPEAKER</small>
+              <small>{`${categoryName} SPEAKER`.toUpperCase()}</small>
               <h1 dir="auto">{selectedSpeaker.name}</h1>
               <p>
                 {selectedSpeaker.series.length} series · {countLabel(selectedSpeaker.totalCount)}
               </p>
             </div>
-            <Link className="kd-back-link" href={kiddushinHref(categoryId)}>
-              ‹ All speakers
-            </Link>
+            {!autoSingleSpeaker && (
+              <Link className="kd-back-link" href={buildCategoryHref(basePath, categoryId)}>
+                ‹ All {categoryName} speakers
+              </Link>
+            )}
           </div>
 
           <div className="kd-series-list">
             {selectedSpeaker.series.map((series) => (
               <Link
                 key={series.name}
-                href={kiddushinHref(categoryId, selectedSpeaker.name, series.name)}
+                href={buildCategoryHref(basePath, categoryId, selectedSpeaker.name, series.name)}
                 className="kd-series-item"
               >
                 <div>
@@ -295,24 +366,33 @@ export function KiddushinBrowser({
           </div>
         </section>
       ) : (
-        /* Level 1: Kiddushin separated by speaker */
+        /* Level 1: Category separated by speaker */
         <section aria-label={`${categoryName} speakers`}>
-          <div className="ct-intro">
-            <div>
-              <small>SHIVTI CATEGORIES</small>
-              <h1 dir="auto">{categoryName}</h1>
-              <p>
+          {embedded ? (
+            <div className="ct-line">
+              <h2>Browse by Speaker</h2>
+              <small className="kd-count-pill">
                 {speakers.length} speakers · {countLabel(recordings.length)}
-                {description ? ' · ' + description : ''}
-              </p>
+              </small>
             </div>
-          </div>
+          ) : (
+            <div className="ct-intro">
+              <div>
+                <small>{rootTitle.toUpperCase()}</small>
+                <h1 dir="auto">{categoryName}</h1>
+                <p>
+                  {speakers.length} speakers · {countLabel(recordings.length)}
+                  {description ? ' · ' + description : ''}
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="kd-speakers">
             {speakers.map((speaker) => (
               <Link
                 key={speaker.name}
-                href={kiddushinHref(categoryId, speaker.name)}
+                href={buildCategoryHref(basePath, categoryId, speaker.name)}
                 className="kd-speaker-item"
               >
                 <span className="kd-avatar">
@@ -340,7 +420,24 @@ export function KiddushinBrowser({
   );
 }
 
-function SeriesRecordingRow({ recording, number }: { recording: Recording; number: number }) {
+export function KiddushinBrowser(props: {
+  categoryId: string;
+  categoryName: string;
+  description?: string;
+  recordings: Recording[];
+}) {
+  return <StructuredCategoryBrowser {...props} />;
+}
+
+export function SeriesRecordingRow({
+  recording,
+  number,
+  highlightTranscripts = false,
+}: {
+  recording: Recording;
+  number: number;
+  highlightTranscripts?: boolean;
+}) {
   const rawTitle = normalizeRecordingTitle(recording.title) || recording.name;
   const dateOnly = isDateNamed(recording, rawTitle);
   const rowTitle = dateOnly ? `Shiur ${number}` : `Shiur ${number} — ${rawTitle}`;
@@ -352,6 +449,7 @@ function SeriesRecordingRow({ recording, number }: { recording: Recording; numbe
   const recordingListener = useMemo(() => toListenerRecording(recording), [recording]);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const duration = recording.durationSeconds ? formatDuration(recording.durationSeconds) : '';
+  const printable = hasFullTranscript(recording.id);
 
   return (
     <div className="kd-row" role="listitem">
@@ -370,13 +468,22 @@ function SeriesRecordingRow({ recording, number }: { recording: Recording; numbe
       </Link>
       <div className="kd-row-actions">
         {duration ? <span className="kd-dur">{duration}</span> : null}
+        {highlightTranscripts && printable && (
+          <CardTranscriptButton
+            recording={recording}
+            recordingListener={recordingListener}
+            title={rowTitle}
+            collection={false}
+            small
+          />
+        )}
         <CardPlayButton recordingListener={recordingListener} title={rowTitle} small />
         {skipSeconds !== null && (
           <CardSkipButton recordingListener={recordingListener} skipSeconds={skipSeconds} small />
         )}
         <CardFavoriteButton recordingId={recording.id} small />
         <CardQueueButton recordingListener={recordingListener} small />
-        {hasFullTranscript(recording.id) && (
+        {!highlightTranscripts && printable && (
           <CardTranscriptButton
             recording={recording}
             recordingListener={recordingListener}
