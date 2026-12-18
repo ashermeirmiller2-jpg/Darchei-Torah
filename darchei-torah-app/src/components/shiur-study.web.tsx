@@ -14,7 +14,7 @@ export function prefetchTranscript(recordingId: string): Promise<Packet | null> 
   if (packetCache.has(recordingId)) return Promise.resolve(packetCache.get(recordingId) ?? null);
   const existing = packetPending.get(recordingId);
   if (existing) return existing;
-  const req = fetch('/shivti-transcripts/' + encodeURIComponent(recordingId) + '.json')
+  const req = fetch('/shivti-transcripts/' + encodeURIComponent(recordingId) + '.json?v=2')
     .then(async (r) => {
       if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('application/json'))) return null;
       if (!r.ok) throw Error('Transcript fetch failed');

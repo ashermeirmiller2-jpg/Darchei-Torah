@@ -336,16 +336,18 @@ export const RecordingCard = memo(function RecordingCard({ recording, compact = 
       </Link>}
 
       <View style={[styles.cardBody, compact && styles.cardBodyCompact]}>
-        <Link href={`/recordings/${recording.id}` as never} asChild>
-          <Pressable accessibilityRole="link" onPress={onOpen}>
-            <Text style={styles.cardTitle}>{title}</Text>
-          </Pressable>
-        </Link>
-        <RecordingTopicLabel recording={recording} style={styles.cardCategory} onNavigate={onOpen} />
-        {compact && Platform.OS !== 'web'
-          ? <Text numberOfLines={1} style={styles.cardMeta}>{recording.durationSeconds ? formatDuration(recording.durationSeconds) : ''}</Text>
-          : <RecordingRabbiLabel recording={recording} style={styles.cardMeta} onNavigate={onOpen} suffix={recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />}
-        {recording.hotlineId && <Text selectable style={styles.hotlineCode}>Hotline ID · {recording.hotlineId}#</Text>}
+        <View>
+          <Link href={`/recordings/${recording.id}` as never} asChild>
+            <Pressable accessibilityRole="link" onPress={onOpen}>
+              <Text numberOfLines={compact ? undefined : 2} style={[styles.cardTitle, !compact && styles.cardTitleFixed]}>{title}</Text>
+            </Pressable>
+          </Link>
+          <RecordingTopicLabel recording={recording} style={styles.cardCategory} onNavigate={onOpen} />
+          {compact && Platform.OS !== 'web'
+            ? <Text numberOfLines={1} style={styles.cardMeta}>{recording.durationSeconds ? formatDuration(recording.durationSeconds) : ''}</Text>
+            : <RecordingRabbiLabel recording={recording} style={styles.cardMeta} onNavigate={onOpen} suffix={recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />}
+          {recording.hotlineId && <Text selectable style={styles.hotlineCode}>Hotline ID · {recording.hotlineId}#</Text>}
+        </View>
         <View style={styles.cardActions}>
           <CardPlayButton recordingListener={recordingListener} title={title} />
           {skipSeconds !== null && <CardSkipButton recordingListener={recordingListener} skipSeconds={skipSeconds} />}
@@ -497,7 +499,9 @@ const TimeFrameBuilder = memo(function TimeFrameBuilder({ recordings }: { record
 });
 
 function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
+  const router = useRouter();
   const [expanded, setExpanded] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const first = recordings[0];
   const title = normalizeRecordingTitle(first.title);
   const recordingListener = useMemo(() => toListenerRecording(first), [first]);
@@ -505,9 +509,9 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
   const rabbiName = first.rabbiName || 'this Rabbi';
   const portraitUrl = first.rabbiPhotoUrl || first.coverUrl;
   const portraitHref = Platform.OS === 'web' && first.rabbiName && first.rabbiPhotoUrl ? recordingBrowseHref('rabbis', first.rabbiId) : undefined;
-  const avatar = portraitUrl
-    ? <Image contentFit="cover" contentPosition="top" source={{ uri: apiUrl(portraitUrl) }} style={styles.parshaAvatar} />
-    : <View style={[styles.parshaAvatar, styles.parshaAvatarFallback]}><Text style={styles.parshaAvatarText}>{rabbiName.slice(0, 2).toUpperCase()}</Text></View>;
+  const avatar = portraitUrl && !avatarFailed
+    ? <Image contentFit="cover" contentPosition="top" onError={() => setAvatarFailed(true)} source={{ uri: apiUrl(portraitUrl) }} style={styles.parshaAvatar} />
+    : <View style={[styles.parshaAvatar, styles.parshaAvatarFallback]}><Text style={styles.parshaAvatarText}>{rabbiInitials(rabbiName)}</Text></View>;
 
   return <View style={styles.parshaUniformCard}>
     <View style={styles.parshaCardHeader}>
@@ -519,11 +523,13 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
     </View>
     <View style={styles.parshaCardBody}>
       <View>
-        <Link href={`/recordings/${first.id}` as never} asChild>
-          <Pressable accessibilityRole="link">
-            <Text numberOfLines={2} style={styles.parshaCardTitle}>{title}</Text>
-          </Pressable>
-        </Link>
+        <View style={styles.parshaTitleWrap}>
+          <Link href={`/recordings/${first.id}` as never} asChild>
+            <Pressable accessibilityRole="link">
+              <Text numberOfLines={2} style={styles.parshaCardTitle}>{title}</Text>
+            </Pressable>
+          </Link>
+        </View>
         <Text numberOfLines={1} style={styles.parshaCardMeta}>
           {[first.durationSeconds ? formatDuration(first.durationSeconds) : '', first.hotlineId ? `Hotline ${first.hotlineId}#` : ''].filter(Boolean).join(' · ') || 'Shiur'}
         </Text>
@@ -533,7 +539,7 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
         {skipSeconds !== null && <CardSkipButton recordingListener={recordingListener} skipSeconds={skipSeconds} small />}
         <CardFavoriteButton recordingId={first.id} small />
         <CardQueueButton recordingListener={recordingListener} small />
-        <Pressable accessibilityLabel="Download recording" onPress={() => triggerDownload(first.id)} style={({ pressed }) => [styles.cardActionButton, styles.cardActionButtonSmall, pressed && styles.cardActionPressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Download recording" onPress={() => triggerDownload(first.id)} style={({ pressed }) => [styles.cardActionButton, styles.cardActionButtonSmall, pressed && styles.cardActionPressed]}>
           <PublicIcon name="download" size={14} />
         </Pressable>
         {Platform.OS === 'web' && hasFullTranscript(first.id) && <CardTranscriptButton recording={first} recordingListener={recordingListener} title={title} collection={false} small />}
@@ -550,12 +556,14 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
         <PublicIcon name={expanded ? 'minus' : 'plus'} size={14} />
       </Pressable>
     ) : (
-      <Link href={`/recordings/${first.id}` as never} asChild>
-        <Pressable accessibilityRole="link" accessibilityLabel={`View details for ${title}`} style={({ pressed }) => [styles.parshaCardFooter, pressed && styles.cardActionPressed]}>
-          <Text style={styles.parshaFooterText}>View shiur</Text>
-          <Text style={styles.parshaFooterArrow}>↗</Text>
-        </Pressable>
-      </Link>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`View details for ${title}`}
+        onPress={() => router.push(`/recordings/${first.id}` as never)}
+        style={({ pressed }) => [styles.parshaCardFooter, pressed && styles.cardActionPressed]}>
+        <Text style={styles.parshaFooterText}>View shiur</Text>
+        <Text style={styles.parshaFooterArrow}>↗</Text>
+      </Pressable>
     )}
     {expanded && <StackBrowser title={rabbiName} cover={first.rabbiPhotoUrl || first.coverUrl} onClose={() => setExpanded(false)} items={recordings} render={recording => <RecordingCard recording={recording} compact collection onOpen={() => setExpanded(false)} />} />}
   </View>;
@@ -1276,14 +1284,14 @@ const styles = StyleSheet.create({
   sectionTitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', marginBottom: 20 },
   sectionTitle: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 29, fontWeight: '400', letterSpacing: -0.7 },
   viewAll: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', paddingVertical: 6 },
-  shelf: { alignItems: 'flex-start', gap: 20, paddingBottom: 20, paddingTop: 6 },
+  shelf: { alignItems: 'stretch', gap: 20, paddingBottom: 20, paddingTop: 6 },
   shelfSubtitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: -8, marginBottom: 14 },
   shelfSubtitle: { backgroundColor: design.colors.mint, borderRadius: 8, color: design.colors.accentInk, fontSize: 11, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 7 },
   shelfDescription: { color: design.colors.muted, fontSize: 12 },
   parshaShelf: { paddingTop: 16 },
   parshaNativeCardWrap: { width: 210 },
   parshaUniformCard: { backgroundColor: design.colors.surface, borderColor: '#c4d9d4', borderRadius: 16, borderWidth: 1, flex: 1, height: '100%', justifyContent: 'space-between', overflow: 'hidden' },
-  parshaCardHeader: { alignItems: 'center', backgroundColor: design.colors.navy, flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  parshaCardHeader: { alignItems: 'center', backgroundColor: design.colors.navy, flexDirection: 'row', gap: 10, height: 68, paddingHorizontal: 12, paddingVertical: 10 },
   parshaAvatar: { backgroundColor: design.colors.navyRaised, borderRadius: 10, height: 36, width: 36 },
   parshaAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
   parshaAvatarText: { color: design.colors.mint, fontSize: 12, fontWeight: '700' },
@@ -1291,10 +1299,11 @@ const styles = StyleSheet.create({
   parshaRabbiName: { color: design.colors.surface, fontSize: 13, fontWeight: '700', lineHeight: 17 },
   parshaCount: { color: design.colors.mint, fontSize: 10, fontWeight: '600', marginTop: 2 },
   parshaCardBody: { flex: 1, justifyContent: 'space-between', padding: 12 },
+  parshaTitleWrap: { minHeight: 38 },
   parshaCardTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '600', letterSpacing: -0.2, lineHeight: 19 },
   parshaCardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
   parshaCardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 10 },
-  parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 38, paddingHorizontal: 12 },
+  parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', height: 38, justifyContent: 'space-between', minHeight: 38, paddingHorizontal: 12, width: '100%' },
   parshaFooterText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700' },
   parshaFooterArrow: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700' },
   parshaStack: { paddingTop: 10, width: 254 },
@@ -1309,10 +1318,11 @@ const styles = StyleSheet.create({
   stackToggle: { alignItems: 'center', backgroundColor: design.colors.tint, flexDirection: 'row', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 18 },
   stackToggleText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
   stackToggleIcon: { color: design.colors.accentInk, fontSize: 20 },
-  recordingCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 20, borderWidth: 1, overflow: 'hidden', width: 254, shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.04, shadowRadius: 18 },
-  cardBody: { minHeight: 172, padding: 18 },
+  recordingCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 20, borderWidth: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', width: 254, shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.04, shadowRadius: 18 },
+  cardBody: { flex: 1, justifyContent: 'space-between', minHeight: 184, padding: 18 },
   cardCategory: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.3, textTransform: 'uppercase' },
   cardTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '600', letterSpacing: -0.25, lineHeight: 23, marginTop: 9 },
+  cardTitleFixed: { minHeight: 46 },
   hotlineCode: { color: design.colors.accentInk, fontSize: 11, fontWeight: '600', marginTop: 10, fontVariant: ['tabular-nums'] },
   cardMeta: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
