@@ -60,21 +60,27 @@ export function usePlayShiurForStudy() {
 }
 export function ShiurStudyProvider({children}: {children: ReactNode}) {
   const pathname=usePathname();
+  const currentPath=typeof window!=='undefined'?window.location.pathname:pathname;
   const [request,setRequest]=useState<Request|null>(null);
   const nextRevision=useRef(0);
   const open=useCallback((info:StudyInfo, trigger?:unknown)=>{
     if(!hasFullTranscript(info.recordingId))return;
+    const targetPath=typeof window!=='undefined'?window.location.pathname:pathname;
     const element=typeof HTMLElement!=='undefined'&&trigger instanceof HTMLElement?trigger:
       typeof document!=='undefined'&&typeof HTMLElement!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
-    setRequest({...info,pathname,revision:++nextRevision.current,trigger:element});
+    setRequest({...info,pathname:targetPath,revision:++nextRevision.current,trigger:element});
   },[pathname]);
   const refresh=useCallback((info:StudyInfo)=>{
-    setRequest(current=>current?.recordingId===info.recordingId&&current.pathname===pathname&&
+    const targetPath=typeof window!=='undefined'?window.location.pathname:pathname;
+    setRequest(current=>current?.recordingId===info.recordingId&&current.pathname===targetPath&&
       (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref||current.onPlay!==info.onPlay)
       ? {...current,...info}:current);
   },[pathname]);
-  useEffect(()=>{setRequest(current=>current&&current.pathname!==pathname?null:current)},[pathname]);
-  const selected=request?.pathname===pathname?request:null;
+  useEffect(()=>{
+    const targetPath=typeof window!=='undefined'?window.location.pathname:pathname;
+    setRequest(current=>current&&current.pathname!==targetPath?null:current);
+  },[pathname]);
+  const selected=request?.pathname===currentPath?request:null;
   const close=useCallback(()=>{
     setRequest(null);
     if(selected?.trigger?.isConnected)selected.trigger.focus();
