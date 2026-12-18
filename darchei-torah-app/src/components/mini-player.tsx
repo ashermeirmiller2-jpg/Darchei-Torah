@@ -8,6 +8,7 @@ import { usePathname } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
@@ -117,12 +118,17 @@ export function MiniPlayer() {
     setPlaybackRate(nextRate);
   };
 
-  return (
+  const dockTree = (
     <>
       <View
         onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
         testID="listening-dock"
-        style={[styles.container, isDesktop && styles.containerDesktop, { paddingBottom: Math.max(10, insets.bottom) }]}
+        style={[
+          styles.container,
+          isDesktop && styles.containerDesktop,
+          Platform.OS === 'web' && ({ pointerEvents: 'auto' } as any),
+          { paddingBottom: Math.max(10, insets.bottom) },
+        ]}
       >
         <View style={styles.topRow}>
           <Pressable
@@ -330,7 +336,7 @@ export function MiniPlayer() {
         <View pointerEvents="box-none" style={[styles.panelAnchor, { bottom: Math.max(118, dockHeight + 22) }]}>
           <ScrollView
             testID="now-playing-panel"
-            style={[styles.panel, { maxHeight: Math.max(240, height - dockHeight - 44) }]}
+            style={[styles.panel, Platform.OS === 'web' && ({ pointerEvents: 'auto' } as any), { maxHeight: Math.max(240, height - dockHeight - 44) }]}
             contentContainerStyle={styles.panelContent}
             showsVerticalScrollIndicator
           >
@@ -503,6 +509,26 @@ export function MiniPlayer() {
       )}
     </>
   );
+
+  if (Platform.OS === 'web' && hydrated && typeof document !== 'undefined') {
+    return createPortal(
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          pointerEvents: 'none',
+          zIndex: 1000,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+        }}
+      >
+        {dockTree}
+      </div>,
+      document.body
+    );
+  }
+  return dockTree;
 }
 
 const styles = StyleSheet.create({
