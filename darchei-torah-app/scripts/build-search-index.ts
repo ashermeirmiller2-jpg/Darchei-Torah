@@ -8,14 +8,13 @@ const DATA_DIR = path.join(ROOT, 'data');
 const CHUNKS_OUT = path.join(DATA_DIR, 'search-chunks.json');
 const VECTORS_OUT = path.join(DATA_DIR, 'search-vectors.bin');
 
-const MODEL = 'gemini-embedding-001';
+const MODEL = 'text-embedding-3-small';
 const DIMENSIONS = 512;
 const CHUNK_WORDS = 400;
 const CHUNK_OVERLAP = 50;
 const STRIDE = CHUNK_WORDS - CHUNK_OVERLAP;
-// Free-tier Gemini embedding quota is 100 embed requests/minute (each item in batchEmbedContents counts as 1).
-const BATCH_SIZE = 50;
-const BATCH_DELAY_MS = 31000;
+// OpenAI allows up to 300,000 tokens/request; Hebrew-heavy chunks average ~600 tokens, so 300/batch stays safely under the cap.
+const BATCH_SIZE = 300;
 const CHECKPOINT_META = path.join(DATA_DIR, '.search-index-progress.json');
 const CHECKPOINT_VEC = path.join(DATA_DIR, '.search-vectors-partial.bin');
 
@@ -155,49 +154,48 @@ function buildChunks(catalog: Map<string, { title: string; rabbi: string; catego
 }
 
 async function embedBatch(apiKey: string, inputs: string[]): Promise<number[][]> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:batchEmbedContents?key=${encodeURIComponent(apiKey)}`;
+  const url = 'https://api.openai.com/v1/embeddings';
   const body = {
-    requests: inputs.map((text) => ({
-      model: `models/${MODEL}`,
-      content: { parts: [{ text }] },
-      taskType: 'RETRIEVAL_DOCUMENT',
-      outputDimensionality: DIMENSIONS,
-    })),
+    model: MODEL,
+    input: inputs,
+    dimensions: DIMENSIONS,
   };
 
-  for (let attempt = 1; attempt <= 8; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
       body: JSON.stringify(body),
     });
     if (res.ok) {
-      const json = await res.json() as { embeddings?: Array<{ values?: number[] }> };
-      const embeddings = json.embeddings;
-      if (!Array.isArray(embeddings) || embeddings.length !== inputs.length) {
-        throw new Error(`Unexpected embedding count: got ${embeddings?.length}, expected ${inputs.length}`);
+      const json = await res.json() as { data?: Array<{ index: number; embedding?: number[] }> };
+      const items = json.data;
+      if (!Array.isArray(items) || items.length !== inputs.length) {
+        throw new Error(`Unexpected embedding count: got ${items?.length}, expected ${inputs.length}`);
       }
-      return embeddings.map((e) => e.values || []);
+      items.sort((a, b) => a.index - b.index);
+      return items.map((e) => e.embedding || []);
     }
     const errText = await res.text();
-    if ((res.status === 429 || res.status >= 500) && attempt < 8) {
-      const delayMatch = errText.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
-      const suggestedMs = delayMatch ? Math.ceil(Number(delayMatch[1]) * 1000) + 1000 : 0;
-      const delay = Math.max(suggestedMs, Math.min(65000, 5000 * attempt));
-      console.warn(`Batch HTTP ${res.status} (${errText.slice(0, 180).replace(/\s+/g, ' ')}), retrying in ${Math.round(delay / 1000)}s (attempt ${attempt}/8)...`);
+    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+      const delay = Math.min(30000, 2000 * Math.pow(2, attempt - 1));
+      console.warn(`Batch HTTP ${res.status}, retrying in ${Math.round(delay / 1000)}s (attempt ${attempt}/5)...`);
       await new Promise((r) => setTimeout(r, delay));
       continue;
     }
-    throw new Error(`Gemini batchEmbedContents failed (${res.status}): ${errText.slice(0, 400)}`);
+    throw new Error(`OpenAI embeddings failed (${res.status}): ${errText.slice(0, 400)}`);
   }
-  throw new Error('Exhausted retries calling Gemini batchEmbedContents');
+  throw new Error('Exhausted retries calling OpenAI embeddings');
 }
 
 async function main() {
   loadEnvLocal();
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
-    throw new Error('Missing GEMINI_API_KEY in environment or .env.local');
+    throw new Error('Missing OPENAI_API_KEY in environment or .env.local');
   }
 
   const catalog = loadCatalogMap();
@@ -242,7 +240,7 @@ async function main() {
     console.log(`Embedded batch ${b + 1}/${totalBatches} (${end}/${chunks.length} chunks)`);
 
     if (b + 1 < totalBatches) {
-      await new Promise((r) => setTimeout(r, BATCH_DELAY_MS));
+      await new Promise((r) => setTimeout(r, 250));
     }
   }
 

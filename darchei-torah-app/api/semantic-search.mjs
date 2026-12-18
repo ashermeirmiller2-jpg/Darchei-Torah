@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MODEL = 'gemini-embedding-001';
+const MODEL = 'text-embedding-3-small';
 const DIMENSIONS = 512;
 const RRF_K = 60;
 const TOP_K = 10;
@@ -72,15 +72,16 @@ function l2Normalize(values) {
 }
 
 async function embedQuery(query, apiKey) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:embedContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
+  const res = await fetch('https://api.openai.com/v1/embeddings', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
     body: JSON.stringify({
-      model: `models/${MODEL}`,
-      content: { parts: [{ text: query }] },
-      taskType: 'RETRIEVAL_QUERY',
-      outputDimensionality: DIMENSIONS,
+      model: MODEL,
+      input: query,
+      dimensions: DIMENSIONS,
     }),
   });
   if (!res.ok) {
@@ -88,7 +89,7 @@ async function embedQuery(query, apiKey) {
     throw new Error(`Embedding API error (${res.status}): ${err.slice(0, 200)}`);
   }
   const data = await res.json();
-  const values = data?.embedding?.values;
+  const values = data?.data?.[0]?.embedding;
   if (!Array.isArray(values) || values.length === 0) {
     throw new Error('Embedding API returned empty values');
   }
@@ -163,7 +164,7 @@ export default async function handler(req, res) {
   }
 
   const queryTokens = [...new Set(tokenize(q))];
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY;
   let queryVec = null;
   let usedVectors = false;
 
