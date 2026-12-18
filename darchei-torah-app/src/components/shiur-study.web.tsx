@@ -39,8 +39,8 @@ type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: str
 type Speaker = 'rabbi'|'audience'|'unclear';
 type Turn = {speaker: Speaker; text: string};
 type Packet = {words?: Cue[]; status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
-type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string};
-type Props = StudyInfo & {startOpen?: boolean; onPlay?: () => void};
+type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; onPlay?: () => void};
+type Props = StudyInfo & {startOpen?: boolean};
 type Request = StudyInfo & {pathname: string; revision: number; trigger: HTMLElement|null};
 type StudyController = {
   selectedId?: string;
@@ -70,7 +70,7 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
   },[pathname]);
   const refresh=useCallback((info:StudyInfo)=>{
     setRequest(current=>current?.recordingId===info.recordingId&&current.pathname===pathname&&
-      (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref)
+      (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref||current.onPlay!==info.onPlay)
       ? {...current,...info}:current);
   },[pathname]);
   useEffect(()=>{setRequest(current=>current&&current.pathname!==pathname?null:current)},[pathname]);
@@ -135,26 +135,30 @@ function transcriptRuns(text: string) {
 }
 type Cue = {word:string; start:number; end:number; paragraphIndex:number};
 
-function readCues(value:unknown, paragraphs:string[]):Cue[] | undefined {
+function readCues(value:unknown, paragraphs:string[], timeUnit?:unknown):Cue[] | undefined {
   if (!Array.isArray(value) || !value.length) return;
+  const scale = timeUnit === 'ms' || timeUnit === 'milliseconds' ? 0.001 : 1;
   const cues:Cue[]=[];
   const lines=paragraphs.map(()=>[] as string[]);
-  let previousEnd=0;
+  let previousStart=0;
   let previousParagraph=0;
   for (const item of value) {
     if (!isRecord(item)) return;
     const {word,start,end,paragraphIndex}=item;
     if (typeof word!=='string' || !word.trim() ||
         typeof start!=='number' || typeof end!=='number' ||
-        !Number.isFinite(start) || !Number.isFinite(end) || start<previousEnd || end<=start ||
+        !Number.isFinite(start) || !Number.isFinite(end) || start<0 || end<start ||
         typeof paragraphIndex!=='number' || !Number.isInteger(paragraphIndex) ||
         paragraphIndex<previousParagraph || paragraphIndex>=lines.length) return;
+    const s = Math.max(start * scale, previousStart);
+    const e = Math.max(end * scale, s + 0.01);
     lines[paragraphIndex].push(word);
-    cues.push({word,start,end,paragraphIndex});
-    previousEnd=end;
+    cues.push({word,start:s,end:e,paragraphIndex});
+    previousStart=s;
     previousParagraph=paragraphIndex;
   }
-  if (lines.every((line,i)=>line.join(' ')===paragraphs[i])) return cues;
+  const norm = (s:string) => s.replace(/\s+/gu,' ').trim();
+  if (lines.every((line,i)=>norm(line.join(' '))===norm(paragraphs[i]))) return cues;
 }
 
 const lineCache = new WeakMap<Cue[], Cue[][][]>();
@@ -194,11 +198,14 @@ function groupCueLines(cues: Cue[]): Cue[][][] {
   return grouped;
 }
 
-function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
+function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number}) {
   const {activeRecording}=useListenerPlayback();
   const {player}=useListenerStatus();
   const root=useRef<HTMLDivElement>(null);
   const selected=activeRecording?.id===recordingId;
+  const pendingSeek=useRef<number|null>(null);
+  const followRef=useRef(followAudio);
+  followRef.current=followAudio;
   const lines=useMemo(()=>groupCueLines(cues),[cues]);
 
   const [shown,setShown]=useState(12);
@@ -209,42 +216,76 @@ function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
     return ()=>clearTimeout(timer);
   },[lines.length]);
 
+  useEffect(()=>{
+    if (selected && pendingSeek.current!==null) {
+      const target=pendingSeek.current;
+      pendingSeek.current=null;
+      void player.seekTo(target);
+      player.play();
+    }
+  },[player,selected]);
+
   const handleClick=useCallback((event:React.MouseEvent<HTMLDivElement>)=>{
-    if (!selected) return;
     const target=(event.target as HTMLElement|null)?.closest('button[data-s]') as HTMLButtonElement|null;
     if (!target) return;
     const start=Number(target.dataset.s);
     if (!Number.isFinite(start)) return;
+    if (!selected) {
+      if (!onPlay) return;
+      pendingSeek.current=start;
+      onPlay();
+      return;
+    }
     void player.seekTo(start);
     player.play();
-  },[player,selected]);
+  },[onPlay,player,selected]);
 
   useEffect(()=>{
     const container=root.current;
     if (!container || !selected) return;
     const nodes=container.querySelectorAll('button');
     const panel=container.closest<HTMLElement>('.sh-body');
+    const onManualScroll=()=>onUserScroll();
+    panel?.addEventListener('wheel',onManualScroll,{passive:true});
+    panel?.addEventListener('touchmove',onManualScroll,{passive:true});
     let current=-1;
+    let activeLine:HTMLElement|null=null;
+    let lastTime=-1;
+    let forceScroll=syncNonce>0;
     let frame=0;
     function sync(){
       const time=player.currentTime;
+      const jumped=lastTime>=0 && Math.abs(time-lastTime)>1.2;
+      lastTime=time;
       let low=0, high=cues.length;
       while (low<high) {
         const mid=Math.floor((low+high)/2);
         if (cues[mid].start<=time) low=mid+1;
         else high=mid;
       }
-      const index=low && time<cues[low-1].end ? low-1 : -1;
-      if (index!==current) {
-        nodes[current]?.removeAttribute('aria-current');
-        current=index;
-        const node=nodes[index];
-        if (node && panel) {
-          node.setAttribute('aria-current','true');
+      const prev=low>0 ? cues[low-1] : undefined;
+      const index=prev && time <= prev.end + 2.5 ? low-1 : -1;
+      if (index!==current || forceScroll || jumped) {
+        if (index!==current) {
+          nodes[current]?.removeAttribute('aria-current');
+          activeLine?.removeAttribute('data-sync-line');
+          current=index;
+          const node=nodes[index];
+          if (node) {
+            node.setAttribute('aria-current','true');
+            activeLine=node.closest('p');
+            activeLine?.setAttribute('data-sync-line','true');
+          } else {
+            activeLine=null;
+          }
+        }
+        const node=nodes[current];
+        if (node && panel && (followRef.current || forceScroll || jumped)) {
+          forceScroll=false;
           const rect=node.getBoundingClientRect();
           const view=panel.getBoundingClientRect();
-          if (rect.top<view.top+8 || rect.bottom>view.bottom-16) {
-            panel.scrollTop+=rect.top-view.top-view.height*0.38;
+          if (rect.top<view.top+16 || rect.bottom>view.bottom-24) {
+            panel.scrollTop+=rect.top-view.top-view.height*0.36;
           }
         }
       }
@@ -253,18 +294,21 @@ function TimedTranscript({cues,recordingId}:{cues:Cue[];recordingId:string}) {
     frame=requestAnimationFrame(sync);
     return ()=>{
       cancelAnimationFrame(frame);
+      panel?.removeEventListener('wheel',onManualScroll);
+      panel?.removeEventListener('touchmove',onManualScroll);
       nodes[current]?.removeAttribute('aria-current');
+      activeLine?.removeAttribute('data-sync-line');
     };
-  },[cues,player,selected,shown]);
+  },[cues,onUserScroll,player,selected,shown,syncNonce]);
 
   return <div ref={root} className="sh-timed" onClick={handleClick}>
     {lines.slice(0,shown).map((line,i)=><p key={i} dir="ltr">
       {line.map((phrase,j)=><Fragment key={j}>
         {j>0 && ' '}
         <bdi dir={hasHebrewChar(phrase[0].word)?'rtl':'ltr'}>
-          {phrase.map(({word,start},k)=><Fragment key={start}>
+          {phrase.map(({word,start},k)=><Fragment key={k}>
             {k>0 && ' '}
-            <button type="button" data-s={start} disabled={!selected}>{word}</button>
+            <button type="button" data-s={start} disabled={!selected && !onPlay}>{word}</button>
           </Fragment>)}
         </bdi>
       </Fragment>)}
@@ -338,7 +382,7 @@ function parsePacket(v:unknown,id:string):Packet|null {
     const e=parseWrittenDraft(v.writtenDraft[lang],id,lang);
     if(e)writtenDraft[lang]=e;
   }
-  return {words:readCues(v.words,v.paragraphs),status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
+  return {words:readCues(v.words,v.paragraphs,v.timeUnit),status:v.status,paragraphs:v.paragraphs,turns:parseTurns(v.turns,v.paragraphs),written,writtenDraft};
 }
 type LiveEdition = {id:string; lang:'en'|'he'; revision:string; edition:Edition; directPdf:boolean};
 function parseLiveEdition(v:unknown,id:string,lang:'en'|'he'):LiveEdition|null {
@@ -447,6 +491,10 @@ const styles=`
 .sh-drawer .sh-timed button{display:inline-block;direction:inherit;font:inherit;line-height:1.4;padding:0;margin:0;border:0;color:inherit;background:transparent;border-radius:4px}
   .sh-timed button:enabled:hover{text-decoration:underline;text-underline-offset:3px}
   .sh-drawer .sh-timed button[aria-current]{background:#ffdc70;color:#172b32;box-shadow:0 0 0 2px #ffdc70}
+  .sh-drawer .sh-timed p[data-sync-line="true"]{background:var(--soft);border-radius:8px;padding:4px 8px;margin-inline:-8px}
+  .sh-sync-pill{display:inline-flex;align-items:center;gap:6px;background:var(--soft);color:var(--ink);border-radius:999px;padding:0 10px;min-height:32px;font:650 12px system-ui;margin-left:4px}
+  .sh-sync-pill[aria-pressed="true"]{background:var(--tint);color:var(--accent)}
+  .sh-sync-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
   .sh-body article p{text-align:start;margin-block:0 1.1em;white-space:pre-line}
 .sh-body article [dir=rtl],.sh-body .sh-edition[lang=he]{font-family:"Noto Serif Hebrew",David,"Times New Roman",serif;line-height:1.82}
 .sh-body .sh-edition[lang=he]{font-size:1.1em}
@@ -490,18 +538,18 @@ export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,on
   const available=hasFullTranscript(recordingId);
   useEffect(()=>{
     if(!available)return;
-    const info={recordingId,title,rabbi,rabbiHref};
+    const info={recordingId,title,rabbi,rabbiHref,onPlay};
     if(startOpen&&launchedFromLink.current!==recordingId){
       launchedFromLink.current=recordingId;
       open(info,launcher.current);
     } else refresh(info);
-  },[available,startOpen,recordingId,title,rabbi,rabbiHref,open,refresh]);
+  },[available,startOpen,recordingId,title,rabbi,rabbiHref,onPlay,open,refresh]);
   if(!available)return startOpen?<p role="status" className="sh-unavailable">This shiur’s full transcript isn’t available yet.</p>:null;
   const expanded=selectedId===recordingId;
   const warm=()=>{ void prefetchTranscript(recordingId).catch(()=>{}); };
   return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onMouseEnter={warm} onFocus={warm} onPointerDown={warm} onClick={event=>{
     onPlay?.();
-    open({recordingId,title,rabbi,rabbiHref},event.currentTarget);
+    open({recordingId,title,rabbi,rabbiHref,onPlay},event.currentTarget);
   }}>
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
   </button>;
@@ -571,7 +619,7 @@ function findText(root:HTMLElement,query:string){
 const papers:Paper[]=['day','paper','night'];
 const pref='shivti:reader:2:';
 
-function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo & {onClose:()=>void}){
+function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:StudyInfo & {onClose:()=>void}){
   const initialCached=packetCache.has(recordingId)?packetCache.get(recordingId)??null:undefined;
   const [mode,setMode]=useState<Mode>('transcript');
   const [lang,setLang]=useState<'en'|'he'>(()=>{
@@ -723,8 +771,38 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
   const {seekBy,pausePlayback,resumePlayback}=useListenerActions();
   const isCurrentAudio=activeRecording?.id===recordingId;
   const formatStudyTime=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+  const [followAudio,setFollowAudio]=useState(true);
+  const [syncNonce,setSyncNonce]=useState(0);
+  const [dockMounted,setDockMounted]=useState(false);
+  const handleUserScroll=useCallback(()=>setFollowAudio(false),[]);
   useEffect(()=>{
-    if(drawer.current)drawer.current.style.bottom='0';
+    let dock:Element|null=null;
+    let frame=0;
+    const reserve=()=>{
+      setDockMounted(Boolean(dock));
+      if(drawer.current){
+        drawer.current.style.bottom='0';
+        drawer.current.style.paddingBottom=dock?Math.max(0,window.innerHeight-dock.getBoundingClientRect().top+10)+'px':'0px';
+      }
+    };
+    const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(reserve);
+    const locateDock=()=>{
+      const next=document.querySelector('[data-testid="listening-dock"]');
+      if(next===dock){reserve();return;}
+      resize?.disconnect();
+      dock=next;
+      if(dock)resize?.observe(dock);
+      reserve();
+    };
+    const scheduleLocate=()=>{
+      if(frame)return;
+      frame=requestAnimationFrame(()=>{frame=0;locateDock();});
+    };
+    scheduleLocate();
+    const changes=new MutationObserver(scheduleLocate);
+    changes.observe(document.body,{subtree:true,childList:true});
+    window.addEventListener('resize',reserve);
+    return ()=>{cancelAnimationFrame(frame);changes.disconnect();resize?.disconnect();window.removeEventListener('resize',reserve);};
   },[]);
 
   const draftEdition=packet?.status==='draft';
@@ -830,6 +908,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
         <button className="sh-save" aria-label={saved===null?'Bookmark this position':'Move bookmark here'} title={saved===null?'Bookmark this position':'Move bookmark here'} aria-pressed={saved!==null} onClick={()=>{
           const value=readPosition();saveNumber(editionKey+':bookmark',value);setSaved(value);
         }}><Glyph name="mark"/></button>
+        {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
+          <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
+        </button>}
       </nav>
       {tool==='find'&&<div className="sh-pop sh-find">
         <input aria-label="Search this text" type="search" dir="auto" ref={search} placeholder="Find a word or phrase" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1)}}}/>
@@ -856,7 +937,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
               {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
             </div>)}</article>
@@ -912,7 +993,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onClose}:StudyInfo 
         <button aria-label="Back to top" title="Back to top" onClick={()=>jump(0)}><Glyph name="up"/></button>
       </div>
     </footer>}
-    {isCurrentAudio&&<div className="sh-audio-bar">
+    {isCurrentAudio&&!dockMounted&&<div className="sh-audio-bar">
       <button type="button" className="sh-audio-play" onClick={()=>(isPlaying?pausePlayback():resumePlayback())}>{isPlaying?'⏸ Pause':'▶ Play'}</button>
       <button type="button" onClick={()=>seekBy(-15)}>↶ 15s</button>
       <button type="button" onClick={()=>seekBy(30)}>↷ 30s</button>

@@ -304,7 +304,7 @@ export const CardTranscriptButton = memo(function CardTranscriptButton({
         playForStudy(recordingListener);
         // Reveal the non-modal study drawer behind compact collection pickers.
         if (collection) onOpen?.();
-        study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId)}, event.currentTarget);
+        study.open({recordingId: recording.id, title: title || 'Recording', rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: () => playForStudy(recordingListener)}, event.currentTarget);
       }}
       style={({ pressed }) => [styles.cardActionButton, small && styles.cardActionButtonSmall, pressed && styles.cardActionPressed]}
     ><PublicIcon name="transcript" size={small ? 15 : 18} /></Pressable>

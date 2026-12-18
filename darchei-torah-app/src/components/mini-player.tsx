@@ -53,8 +53,8 @@ export function MiniPlayer() {
   } = useListener();
   const [dismissed, setDismissed] = useState<string | null>(null);
   useEffect(() => {
-    if (status.playing) setDismissed(null);
-  }, [status.playing, activeRecording?.id]);
+    if (status.playing || (activeRecording?.id && study.selectedId === activeRecording.id)) setDismissed(null);
+  }, [status.playing, activeRecording?.id, study.selectedId]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
@@ -523,7 +523,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     maxWidth: 1180,
     width: '96%',
-    zIndex: 12,
+    zIndex: 1000,
     shadowColor: '#071c30',
     shadowOffset: { width: 0, height: 14 },
     shadowOpacity: 0.28,
@@ -556,7 +556,7 @@ const styles = StyleSheet.create({
   resumeButtonCompact: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
   resumeButton: { alignSelf: 'center', backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 8, paddingHorizontal: 11, paddingVertical: 6 },
   resumeText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '800' },
-  panelAnchor: { position: 'absolute', right: 24, bottom: 150, zIndex: 20 },
+  panelAnchor: { position: 'absolute', right: 24, bottom: 150, zIndex: 1010 },
   panel: { backgroundColor: '#fcfdfc', borderColor: '#cfddd9', borderRadius: 26, borderWidth: 1, width: 396, shadowColor: '#102b45', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.2, shadowRadius: 40 },
   panelContent: { padding: 18 },
   panelHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
