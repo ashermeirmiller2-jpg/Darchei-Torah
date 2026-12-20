@@ -519,7 +519,7 @@ const TimeFrameBuilder = memo(function TimeFrameBuilder({ recordings }: { record
   );
 });
 
-function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
+function ParshaUniformCard({ recordings, parshaName }: { recordings: Recording[]; parshaName?: string }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -531,7 +531,12 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
     void loadShiurInsights().then((b) => { if (active) setSummary(b.summaries[first.id] || null); });
     return () => { active = false; };
   }, [first?.id]);
-  const title = summary?.title || normalizeRecordingTitle(first.title);
+  const rawTitle = summary?.title || normalizeRecordingTitle(first.title);
+  const title = rawTitle;
+  const showParshaLabel = Boolean(
+    parshaName &&
+      !rawTitle.toLowerCase().includes(parshaName.replace(/^par(?:shas|ashas|shat|sha)\s+/i, '').toLowerCase())
+  );
   const recordingListener = useMemo(() => toListenerRecording(first), [first]);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const rabbiName = first.rabbiName || 'this Rabbi';
@@ -552,6 +557,11 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
     <View style={styles.parshaCardBody}>
       <View>
         <View style={styles.parshaTitleWrap}>
+          {showParshaLabel && (
+            <Text numberOfLines={1} style={{ fontSize: 10.5, fontWeight: '700', color: design.colors.accentInk, letterSpacing: 0.4, marginBottom: 2 }}>
+              {parshaName}
+            </Text>
+          )}
           <Link href={`/recordings/${first.id}` as never} asChild>
             <Pressable accessibilityRole="link">
               <Text numberOfLines={2} style={styles.parshaCardTitle}>{title}</Text>
@@ -636,7 +646,7 @@ function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRa
     {groupByRabbi ? (
       Platform.OS === 'web' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 205px), 1fr))', gridAutoRows: '1fr', gap: 12, paddingTop: 4 }}>
-          {groups.map((group) => <ParshaUniformCard key={group.key} recordings={group.recordings} />)}
+          {groups.map((group) => <ParshaUniformCard key={group.key} recordings={group.recordings} parshaName={subtitle} />)}
         </div>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={[styles.shelf, styles.parshaShelf]}>
