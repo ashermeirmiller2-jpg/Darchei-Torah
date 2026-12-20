@@ -10,6 +10,9 @@ import { toListenerRecording } from '@/lib/public-recordings';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { getInstantCollections, getInstantHome, isFullCatalogReady, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { searchCatalogLocal } from '@/lib/client-search';
+import { directoryFor, type Catalog } from '@/lib/category-catalog';
+import { matchTopicsFuzzy } from '@/lib/topic-search';
+import { categoryHref } from '@/components/category-tiles';
 
 type Payload = { results: Recording[]; total?: number; approximate?: boolean; filters: { rabbis: string[]; categories: string[]; collections: string[] } };
 type TranscriptHit = {
@@ -151,6 +154,46 @@ export default function SearchPage() {
   }, [catalogVersion, draft, rabbi, category, collection, duration, sort, from, to]);
 
   const payload = localPayload || remotePayload;
+
+  const matchingTopics = useMemo(() => {
+    const qTrim = draft.trim();
+    if (qTrim.length < 2) return [];
+    const home = getInstantHome<Catalog>();
+    const fuzzy = matchTopicsFuzzy(qTrim, 8);
+    if (!fuzzy.length) return [];
+    const dir = home?.recordings?.length ? directoryFor(home) : null;
+    const allTopics = dir ? [...dir.subjectsList, ...dir.roots, ...dir.byId.values()] : [];
+    const findTopicEntry = (name: string) => {
+      const target = name.toLowerCase();
+      return allTopics.find((t) => t.name.toLowerCase() === target);
+    };
+    const seenIds = new Set<string>();
+    const out: Array<{ name: string; kind: 'topic' | 'holiday'; href: string; count: number; matchedBy?: string }> = [];
+    for (const f of fuzzy) {
+      const entry = findTopicEntry(f.name);
+      if (entry) {
+        if (seenIds.has(entry.id)) continue;
+        seenIds.add(entry.id);
+        out.push({
+          name: entry.name,
+          kind: f.kind,
+          href: categoryHref(entry.id),
+          count: dir ? dir.items(entry.id).length : 0,
+          matchedBy: f.matchedBy,
+        });
+      } else {
+        // Fallback: jump directly to /categories filtered by this topic name
+        out.push({
+          name: f.name,
+          kind: f.kind,
+          href: `/categories?q=${encodeURIComponent(f.name)}`,
+          count: 0,
+          matchedBy: f.matchedBy,
+        });
+      }
+    }
+    return out;
+  }, [catalogVersion, draft]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !payload?.results?.length) return;
@@ -299,6 +342,28 @@ export default function SearchPage() {
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}
         <View style={styles.results}>
+          {matchingTopics.length > 0 && (
+            <View style={styles.topicsSection}>
+              <View style={styles.transcriptHeader}>
+                <Text accessibilityRole="header" style={styles.transcriptHeading}>Matching Topics</Text>
+                <Link href="/categories" asChild>
+                  <Pressable accessibilityRole="link"><Text style={styles.textAction}>Browse all topics →</Text></Pressable>
+                </Link>
+              </View>
+              <View style={styles.topicPillsRow}>
+                {matchingTopics.map((t) => (
+                  <Link key={t.href + t.name} href={t.href as never} asChild>
+                    <Pressable accessibilityRole="link" style={styles.topicPill}>
+                      <Text style={styles.topicPillName}>{t.name}</Text>
+                      <Text style={styles.topicPillMeta}>
+                        {t.count > 0 ? `${t.count} shiurim · ` : t.kind === 'holiday' ? 'Holiday · ' : 'Topic · '}Open →
+                      </Text>
+                    </Pressable>
+                  </Link>
+                ))}
+              </View>
+            </View>
+          )}
           {Platform.OS === 'web' && draft.trim().length >= 2 && (
             <View style={styles.transcriptSection}>
               <View style={styles.transcriptHeader}>
@@ -405,4 +470,9 @@ const styles = StyleSheet.create({
   cardSummaryText: { color: c.ink, fontSize: 13.5, lineHeight: 20, backgroundColor: c.tint, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: 4 },
   cardSummaryPending: { color: c.accentInk, fontSize: 12, fontStyle: 'italic', marginTop: 2 },
   transcriptSnippet: { color: c.muted, fontSize: 12.5, lineHeight: 19, marginTop: 2 },
+  topicsSection: { marginBottom: 20, backgroundColor: c.surface, borderRadius: 20, borderWidth: 1, borderColor: c.border, padding: 18 },
+  topicPillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  topicPill: { backgroundColor: c.tint, borderWidth: 1, borderColor: c.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
+  topicPillName: { color: c.accentInk, fontSize: 15, fontWeight: '700' },
+  topicPillMeta: { color: c.muted, fontSize: 12, fontWeight: '600' },
 });

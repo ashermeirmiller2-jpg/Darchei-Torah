@@ -27,6 +27,7 @@ import { registerAudioWarmElement, warmAudioBatch, warmAudioSource } from '@/lib
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel } from '@/components/recording-browse-metadata';
 import { buildListeningSession } from '@/lib/listening-session';
 import { groupParshaRecordings } from '@/lib/parsha-groups';
+import { useThemeMode } from '@/lib/theme-mode';
 import { publicDesign as design } from '@/constants/public-design';
 import { PublicIcon } from '@/components/public-icon';
 
@@ -113,6 +114,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
   const { activeRecording } = useListenerPlayback();
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
+  const [themeMode, toggleTheme] = useThemeMode();
   useEffect(() => setHydrated(true), []);
   useEffect(() => { trackPublicPage(pathname); }, [pathname]);
   const isMobile = hydrated && width < 760;
@@ -167,6 +169,19 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
           <Text style={styles.searchSubmitText}>Search</Text>
         </Pressable>
       </View>
+      {Platform.OS === 'web' && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={themeMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          accessibilityState={{ checked: themeMode === 'dark' }}
+          onPress={toggleTheme}
+          style={[styles.navItem, { borderWidth: 1, borderColor: design.colors.border, paddingHorizontal: 11, marginLeft: 8, backgroundColor: themeMode === 'dark' ? '#193449' : design.colors.surface }]}
+        >
+          <Text style={[styles.navText, { color: themeMode === 'dark' ? '#7ce3d0' : design.colors.accentInk, fontSize: 13 }]}>
+            {hydrated ? (themeMode === 'dark' ? '☀ Light' : '☾ Dark') : '☾ Dark'}
+          </Text>
+        </Pressable>
+      )}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.navScroll} contentContainerStyle={styles.nav}>
         {navItems.map((item) => {

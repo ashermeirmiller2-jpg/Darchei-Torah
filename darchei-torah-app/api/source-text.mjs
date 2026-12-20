@@ -15,29 +15,34 @@ function cacheSet(map, key, value) {
 }
 
 function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&(nbsp|thinsp|ensp|emsp);/gi, ' ')
-    .replace(/&(zwnj|zwj|lrm|rlm|shy);/gi, '')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&mdash;/gi, '—')
-    .replace(/&ndash;/gi, '–')
-    .replace(/&hellip;/gi, '…')
-    .replace(/&rsquo;/gi, '’')
-    .replace(/&lsquo;/gi, '‘')
-    .replace(/&rdquo;/gi, '”')
-    .replace(/&ldquo;/gi, '“')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
-      const code = parseInt(h, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#(\d+);/g, (_, n) => {
-      const code = Number(n);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    });
+  let s = String(str || '');
+  // Decode twice to handle double-encoded entities like "&amp;thinsp;" from Sefaria.
+  for (let pass = 0; pass < 2; pass++) {
+    s = s
+      .replace(/&amp;/gi, '&')
+      .replace(/&(nbsp|thinsp|ensp|emsp);/gi, ' ')
+      .replace(/&(zwnj|zwj|lrm|rlm|shy);/gi, '')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&mdash;/gi, '—')
+      .replace(/&ndash;/gi, '–')
+      .replace(/&hellip;/gi, '…')
+      .replace(/&rsquo;/gi, '’')
+      .replace(/&lsquo;/gi, '‘')
+      .replace(/&rdquo;/gi, '”')
+      .replace(/&ldquo;/gi, '“')
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+        const code = parseInt(h, 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);/g, (_, n) => {
+        const code = Number(n);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      });
+  }
+  return s;
 }
 
 function normalizeHebrewMarks(str) {

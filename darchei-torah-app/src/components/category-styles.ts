@@ -74,4 +74,11 @@ export const categoryStyles=`
 .kd-row{flex-wrap:wrap;gap:10px;padding:12px}
 .kd-row-actions{width:100%;justify-content:flex-end;padding-left:46px}
 }
+.ct-topic-groups{display:grid;grid-template-columns:1fr;gap:18px;margin-top:16px}
+.ct-topic-group{background:#fff;border:1px solid #dce6ec;border-radius:18px;padding:18px 20px}
+.ct-group-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin-bottom:12px}
+.ct-group-title{font:700 18px/1.25 Georgia,serif;color:#086864;margin:0}
+.ct-group-sub{font:500 13px system-ui;color:#546a7b;margin:0}
+.ct-topic-group .ct-links{margin-top:0}
+.ct-topic-group .ct-links a{padding:12px 15px;border-radius:12px;font-size:14.5px}
 `;

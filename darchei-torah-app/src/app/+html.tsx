@@ -16,7 +16,7 @@ export default function Root({ children }: PropsWithChildren) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{window.__SHIVTI_CATALOG_PROMISE__=fetch('/shivti-catalog.json').then(function(r){return r.ok?r.json():null}).catch(function(){return null});}catch(e){}",
+              "try{var t=localStorage.getItem('shivti:theme');if(t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';document.documentElement.style.colorScheme='dark';}}catch(e){}try{window.__SHIVTI_CATALOG_PROMISE__=fetch('/shivti-catalog.json').then(function(r){return r.ok?r.json():null}).catch(function(){return null});}catch(e){}",
           }}
         />
       </head>

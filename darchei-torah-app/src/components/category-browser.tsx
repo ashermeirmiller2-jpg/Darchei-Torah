@@ -6,6 +6,7 @@ import { getInstantHome, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { bookOf, directoryFor, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
 import { books, clean, portions } from '@/lib/torah-topics';
+import { getMatchingTopicNames, TOPIC_GROUPS } from '@/lib/topic-search';
 import { categoryHref, TopicTiles } from './category-tiles';
 import { buildSpeakers, StructuredCategoryBrowser } from './kiddushin-browser';
 
@@ -137,7 +138,13 @@ function DirectoryView({
     [c, isParsha, landing, parshaRows]
   );
   const count = (targetId: string) => countLabel(c.items(targetId).length);
-  const topicMatch = (t: Topic) => matches(t.name + ' ' + (t.description || ''), term);
+  const fuzzyTopicNames = useMemo(() => (term.length >= 2 ? getMatchingTopicNames(query) : null), [query, term]);
+  const topicMatch = (t: Topic) => {
+    if (!term) return true;
+    if (matches(t.name + ' ' + (t.description || ''), term)) return true;
+    if (fuzzyTopicNames && fuzzyTopicNames.has(t.name)) return true;
+    return false;
+  };
   const hasVisibleCount = (t: Topic) => !onlyTranscripts || c.items(t.id).length > 0;
 
   const others = (
@@ -294,14 +301,44 @@ function DirectoryView({
       {landing && !!themes.length && (
         <section>
           <h2>Explore by topic</h2>
-          <p>Topics are matched from shiur titles and available transcripts.</p>
-          <div className="ct-links">
-            {visibleThemes.sort(order).map((t) => (
-              <Link key={t.id} href={hrefFor(t.id) as never}>
-                {t.name}
-                <small>{count(t.id)}</small>
-              </Link>
-            ))}
+          <p>Organized by subject — type any topic, Hebrew word, or similar phrase to find it instantly.</p>
+          <div className="ct-topic-groups">
+            {(() => {
+              const sorted = [...visibleThemes].sort(order);
+              const byName = new Map(sorted.map((t) => [t.name, t]));
+              const used = new Set<string>();
+              const groups = TOPIC_GROUPS.map((g) => {
+                const items = g.names.map((n) => byName.get(n)).filter((t): t is Topic => Boolean(t));
+                items.forEach((t) => used.add(t.name));
+                return { ...g, items };
+              }).filter((g) => g.items.length > 0);
+              const leftovers = sorted.filter((t) => !used.has(t.name));
+              if (leftovers.length > 0) {
+                groups.push({
+                  id: 'other-topics',
+                  title: 'More Topics & Holidays',
+                  subtitle: 'Additional subjects and occasions',
+                  names: leftovers.map((t) => t.name),
+                  items: leftovers,
+                });
+              }
+              return groups.map((g) => (
+                <div key={g.id} className="ct-topic-group">
+                  <div className="ct-group-head">
+                    <h3 className="ct-group-title">{g.title}</h3>
+                    <p className="ct-group-sub">{g.subtitle}</p>
+                  </div>
+                  <div className="ct-links">
+                    {g.items.map((t) => (
+                      <Link key={t.id} href={hrefFor(t.id) as never}>
+                        {t.name}
+                        <small>{count(t.id)}</small>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ));
+            })()}
           </div>
         </section>
       )}
