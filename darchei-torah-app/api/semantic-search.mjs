@@ -421,14 +421,17 @@ async function summarizeHits(query, hits, apiKey) {
         {
           role: 'system',
           content:
-            'You are a careful Torah library assistant. For EACH numbered shiur transcript excerpt below, write a concise 1-to-2 sentence summary ' +
-            'describing ONLY what THAT specific excerpt says (what the listener is about to jump to). ' +
+            'You are a careful Torah library assistant. The user searched the shiur transcripts for a specific query. ' +
+            'For EACH numbered transcript excerpt below, write a concise 1-to-2 sentence summary that:\n' +
+            '1. Clearly explains HOW that specific excerpt connects to the user\'s search query (even if the connection is conceptual or uses a related Hebrew/English term).\n' +
+            '2. Summarizes what the Rabbi says right at that moment (what the listener is about to jump to).\n' +
+            'Be direct and specific — never start with filler like "This excerpt discusses". ' +
             'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
             'Respond with ONLY valid JSON in this exact shape: {"summaries":["summary for [1]","summary for [2]",...]} with one entry per excerpt in exact order.',
         },
         {
           role: 'user',
-          content: `Search topic: ${query}\n\nExcerpts (${top.length} total):\n${context}`,
+          content: `User's search query: "${query}"\n\nExcerpts (${top.length} total):\n${context}`,
         },
       ],
     }),
