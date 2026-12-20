@@ -47,7 +47,7 @@ export default function RecordingDetailsPage() {
   const router = useRouter();
   const { play, toggleFavorite, addToQueue, seekTo, resumePlayback } = useListenerActions();
   const { activeRecording, isPlaying } = useListenerPlayback();
-  const { isFavorite } = useListenerLibrary();
+  const { isFavorite, positions } = useListenerLibrary();
   const playForStudy = usePlayShiurForStudy();
   const studyController = useShiurStudy();
   const [details, setDetails] = useState<{recording:Recording;related:Recording[]} | null>(() => (validId ? getInstantRecordingDetails(validId) : null));
@@ -161,6 +161,23 @@ export default function RecordingDetailsPage() {
     playForStudy(known);
   };
   const skipSeconds = recording && typeof recording.shiurStartSeconds === 'number' && recording.shiurStartSeconds > 0 && recording.shiurSkipEnabled !== false ? recording.shiurStartSeconds : null;
+  const [shareLabel, setShareLabel] = useState('↗ Share');
+  const shareRecording = async () => {
+    if (!recording) return;
+    const savedAt = Math.floor(positions[recording.id] || 0);
+    const at = activeRecording?.id === recording.id && savedAt > 5 ? savedAt : startAtParam;
+    const path = `/recordings/${encodeURIComponent(recording.id)}${at > 0 ? `?t=${at}${hasFullTranscript(recording.id) ? '&study=transcript' : ''}` : ''}`;
+    const url = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}${path}` : `https://shivti3.vercel.app${path}`;
+    const text = `${title}${recording.rabbiName ? ` — ${recording.rabbiName}` : ''}${at > 0 ? ` (from ${formatDuration(at)})` : ''}`;
+    try {
+      const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+      if (nav?.share) { await nav.share({ title: text, text, url }); return; }
+      if (nav?.clipboard?.writeText) { await nav.clipboard.writeText(`${text}\n${url}`); }
+      else if (typeof window !== 'undefined') { window.prompt('Copy this link:', url); return; }
+      setShareLabel('✓ Link copied');
+      setTimeout(() => setShareLabel('↗ Share'), 2500);
+    } catch { /* user dismissed the share sheet */ }
+  };
   const showSkipButton = skipSeconds !== null && activeRecording?.id !== recording?.id;
   const coverUrl = recording?.coverUrl || recording?.rabbiPhotoUrl;
   const coverImage = coverUrl ? <Image contentFit="cover" contentPosition="top" source={{ uri: apiUrl(coverUrl) }} style={StyleSheet.absoluteFill} transition={0} /> : <Text style={styles.coverFallback}>SHIUR</Text>;
@@ -179,7 +196,7 @@ export default function RecordingDetailsPage() {
         </View>
       </> : <View accessibilityRole="progressbar" accessibilityLabel="Loading recording details" style={styles.detailLoader}><ActivityIndicator color="#2d6cdf" /><Text style={styles.meta}>Loading recording details…</Text></View>}
     </View>}
-    <View style={styles.actions}>{recording && <><Pressable accessibilityRole="button" onPress={() => { play(toListenerRecording(recording), queuedSet, startAtParam > 0 ? startAtParam : undefined); if (Platform.OS === 'web' && startAtParam > 0 && hasFullTranscript(recording.id)) { studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio }); } }} style={styles.primary}><Text style={styles.primaryText}>{startAtParam > 0 ? `▶  Play from ${formatDuration(startAtParam)}` : '▶  Play recording'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>{isFavorite(recording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => addToQueue(toListenerRecording(recording))} style={styles.secondary}><Text style={styles.secondaryText}>＋ Queue</Text></Pressable><Pressable accessibilityRole="button" onPress={() => triggerDownload(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download</Text></Pressable></>}
+    <View style={styles.actions}>{recording && <><Pressable accessibilityRole="button" onPress={() => { play(toListenerRecording(recording), queuedSet, startAtParam > 0 ? startAtParam : undefined); if (Platform.OS === 'web' && startAtParam > 0 && hasFullTranscript(recording.id)) { studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio }); } }} style={styles.primary}><Text style={styles.primaryText}>{startAtParam > 0 ? `▶  Play from ${formatDuration(startAtParam)}` : '▶  Play recording'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>{isFavorite(recording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => addToQueue(toListenerRecording(recording))} style={styles.secondary}><Text style={styles.secondaryText}>＋ Queue</Text></Pressable><Pressable accessibilityRole="button" onPress={() => triggerDownload(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share this shiur" onPress={() => void shareRecording()} style={styles.secondary}><Text style={styles.secondaryText}>{shareLabel}</Text></Pressable></>}
       {Platform.OS === 'web' && validId && (recording || !validId.startsWith('torahanytime-')) && <ShiurStudy key={validId} recordingId={validId} title={title} rabbi={recording?.rabbiName || undefined} rabbiHref={recordingBrowseHref('rabbis', recording?.rabbiId)} startOpen={study === 'transcript' || startAtParam > 0} onPlay={startStudyAudio} />}
     </View>{recording && showSkipButton && <Pressable accessibilityRole="button" accessibilityLabel={`Skip to shiur at ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`} onPress={() => { if (activeRecording?.id === recording.id) { seekTo(skipSeconds); if (!isPlaying) resumePlayback(); } else { play(toListenerRecording(recording), queuedSet, skipSeconds); } }} style={styles.skipButton}><Text style={styles.skipButtonText}>{`Skip to Shiur · ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`}</Text></Pressable>}
     {Platform.OS === 'web' && recording && chapters.length > 0 && (
