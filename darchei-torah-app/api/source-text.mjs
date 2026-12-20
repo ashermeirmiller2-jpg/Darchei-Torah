@@ -3,7 +3,7 @@ const interlinearCache = new Map();
 const translateCache = new Map();
 
 const MAX_CACHE = 400;
-const CHUNK_SIZE = 65;
+const CHUNK_SIZE = 28;
 const MAX_INTERLINEAR_WORDS = 260;
 
 function cacheSet(map, key, value) {
@@ -188,23 +188,45 @@ async function generateInterlinearPairs(he, enContext, refLabel) {
 
   const system =
     'You produce ArtScroll-style word-by-word interlinear English glosses for Hebrew/Aramaic Torah texts. ' +
-    'For each numbered line "N: WORD", return its concise 1-3 word English meaning in context (including prefixes like that/and/the/in/to/from when attached) in a JSON object {"1":"...","2":"...",...} using the exact string numbers as keys. ' +
-    'Never skip, merge, or shift a number. Keep punctuation markers or lone symbols as "". For Talmudic/Rabbinic abbreviations (e.g. ת"ר, ר"ל, אע"פ), give the clear English phrase.';
+    'Given numbered Hebrew/Aramaic words, return ONLY valid JSON: {"items":[{"i":1,"h":"exact word","e":"1-3 word English gloss"}, ...]}. ' +
+    'CRITICAL: Echo each exact word verbatim in "h" and translate ONLY THAT SINGLE WORD (plus its attached prefixes like ש/ו/ה/ב/ל/מ) in "e". ' +
+    'Never borrow the meaning of the previous or next word. Never skip or merge a word. ' +
+    'For citation abbreviations like (ישעיה נה ו), translate each token strictly (e.g. (Isaiah, 55, 6)). Use spaces (not slashes) between English words (e.g. "and accepted", "in what"). For multi-word idioms like אף על פי, give literal/short gloss per word (even, though, that).';
 
   const chunkResults = await Promise.all(
     chunks.map(async (chunk) => {
-      const lines = chunk.words.map((w, idx) => `${idx + 1}: ${w}`).join('\n');
+      const lines = chunk.words.map((w, idx) => `${idx + 1}. ${w}`).join('\n');
       const user =
         `Source: ${refLabel}\n` +
-        (enContext ? `English context (for accuracy only): ${enContext.slice(0, 1200)}\n` : '') +
-        `\nWords:\n${lines}`;
-      const glossMap = await callOpenAiJson(system, user, 1200);
+        (enContext ? `Reference translation (context only — do NOT shift words to match English word order): ${enContext.slice(0, 1200)}\n` : '') +
+        `\nTranslate EACH word individually:\n${lines}`;
+      const parsed = await callOpenAiJson(system, user, 1400);
+      const items = Array.isArray(parsed?.items) ? parsed.items : [];
+      const byIndex = new Map();
+      const byNormHe = new Map();
+      const normHe = (s) => String(s || '').replace(/[\u0591-\u05C7"'.,;:!?()[\]]+/g, '').trim();
+      for (const it of items) {
+        if (!it || typeof it !== 'object') continue;
+        const idxNum = Number(it.i);
+        const gloss = typeof it.e === 'string' ? it.e.trim() : '';
+        if (Number.isInteger(idxNum) && idxNum >= 1 && idxNum <= chunk.words.length) {
+          byIndex.set(idxNum, { he: String(it.h || ''), en: gloss });
+        }
+        const nh = normHe(it.h);
+        if (nh && !byNormHe.has(nh)) byNormHe.set(nh, gloss);
+      }
       return chunk.words.map((word, idx) => {
-        const rawGloss = glossMap?.[String(idx + 1)];
-        return {
-          he: word,
-          en: typeof rawGloss === 'string' ? rawGloss.trim() : '',
-        };
+        const direct = byIndex.get(idx + 1);
+        const expectedNorm = normHe(word);
+        let en = '';
+        if (direct && (!direct.he || normHe(direct.he) === expectedNorm)) {
+          en = direct.en;
+        } else if (byNormHe.has(expectedNorm)) {
+          en = byNormHe.get(expectedNorm);
+        } else if (direct) {
+          en = direct.en;
+        }
+        return { he: word, en: en.replace(/\//g, ' ').replace(/\s+/g, ' ').trim() };
       });
     })
   );
