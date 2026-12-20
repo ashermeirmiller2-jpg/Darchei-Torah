@@ -540,6 +540,24 @@ const styles=`
  .sh-controls button{gap:5px;font-size:13px}.sh-controls button svg{width:16px}
  .sh-type{gap:2px;padding-inline:4px}
 }
+@media(max-width:640px){
+ .sh-head{padding:calc(8px + env(safe-area-inset-top)) 14px 8px!important;max-height:none!important}
+ .sh-top{float:right;margin-left:8px}
+ .sh-top .sh-kicker,.sh-byline{display:none!important}
+ .sh-top button{width:34px;min-width:34px;height:34px;min-height:34px;border-radius:10px}
+ .sh-title{font-size:16px!important;line-height:34px!important;margin:0 42px 0 0!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .sh-controls{clear:both;margin-top:8px!important;padding:3px!important;border-radius:12px!important}
+ .sh-controls button{min-height:34px!important;font-size:13px!important;padding:3px 6px!important}
+ .sh-bar{padding:3px 8px!important;gap:2px!important;overflow-x:auto;flex-wrap:nowrap}
+ .sh-bar button{min-height:34px!important;padding:0 8px!important;font-size:12px!important}
+ .sh-bar button span:not(.sh-sync-dot){display:none!important}
+ .sh-sync-pill{min-height:30px!important;padding:0 9px!important;font-size:11px!important;white-space:nowrap;flex:none}
+ .sh-sync-dot{display:inline-block!important}
+ .sh-foot{display:none!important}
+ .sh-body>article,.sh-body>p,.sh-body>div[role=status]{width:calc(100% - 28px)!important;margin:14px auto!important}
+ .sh-body .sh-note,.sh-body .sh-written-draft{font-size:11.5px!important;line-height:1.38!important;padding:7px 10px!important;margin-block:0 12px!important}
+ .sh-body{font-size:17px;line-height:1.68}
+}
 @media(max-width:590px){.sh-expand{display:none!important}}
 @media(max-height:610px){
  .sh-head{padding:4px 12px 6px;max-height:32%}.sh-title{font-size:18px;margin-block:3px}.sh-controls{margin-top:4px}.sh-top .sh-kicker,.sh-byline{display:none}

@@ -81,12 +81,13 @@ const Cover = memo(function Cover({ recording, large = false, mobile = false }: 
           loading="lazy"
           onError={() => setFailedUrl(artworkUrl || null)}
           src={imageSource.uri}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', display: 'block' }}
         />
       ) : (
         <Image
           cachePolicy="memory-disk"
           contentFit="cover"
+          contentPosition="top"
           onError={() => setFailedUrl(artworkUrl || null)}
           source={imageSource}
           style={styles.coverImage}
@@ -1260,7 +1261,7 @@ const styles = StyleSheet.create({
   featuredPlay: { alignSelf: 'flex-start', backgroundColor: design.colors.ink, borderRadius: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10 },
   featuredPlayText: { color: design.colors.surface, fontSize: 12, fontWeight: '800' },
   heroMobile: { flexDirection: 'column' },
-  cover: { backgroundColor: design.colors.tint, height: 120, overflow: 'hidden', width: '100%' },
+  cover: { backgroundColor: design.colors.tint, height: 196, overflow: 'hidden', width: '100%' },
   coverLarge: { height: '100%', minHeight: 250, width: '34%' },
   coverLargeMobile: { minHeight: 210, width: '100%' },
   coverImage: { ...StyleSheet.absoluteFill },
@@ -1341,7 +1342,7 @@ const styles = StyleSheet.create({
   download: { color: design.colors.accentInk, fontSize: 18 },
   playIcon: { color: design.colors.surface, fontSize: 11, fontWeight: '800' },
   rabbiCard: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 22, borderWidth: 1, padding: 12, width: 210 },
-  rabbiPhoto: { backgroundColor: design.colors.tint, borderRadius: 14, height: 162, width: '100%' },
+  rabbiPhoto: { backgroundColor: design.colors.tint, borderRadius: 14, height: 186, width: '100%' },
   rabbiFallback: { alignItems: 'center', justifyContent: 'center' },
   rabbiInitials: { color: design.colors.accent, fontSize: 38, fontWeight: '800' },
   rabbiName: { color: design.colors.ink, fontSize: 16, fontWeight: '600', marginTop: 14, paddingHorizontal: 4 },
