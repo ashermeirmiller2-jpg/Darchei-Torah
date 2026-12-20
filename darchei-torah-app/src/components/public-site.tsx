@@ -332,8 +332,28 @@ export const CardTranscriptButton = memo(function CardTranscriptButton({
   );
 });
 
+function extractParshaLabel(recording: Recording): string | null {
+  const hay = [
+    recording.title || '',
+    recording.categoryName || '',
+    (recording as { collectionName?: string }).collectionName || '',
+    (recording as { folderName?: string }).folderName || '',
+  ].join(' · ');
+  const en = hay.match(/\b(Par(?:shas|ashas|shat|ashat|sha)\s+[A-Za-z'’-]+(?:\s+(?:Lecha|Sarah|Yosef|Yaakov|Chukosai|Vayeilech|Haazinu|Habracha|Bamidbar|Nitzavim|Masei|Pekudei|Vayakhel))?)\b/i);
+  if (en) return en[1].trim();
+  const he = hay.match(/(פרשת\s+[\u0590-\u05FF"'׳״]+(?:\s+[\u0590-\u05FF"'׳״]+)?)/u);
+  if (he) return he[1].trim();
+  return null;
+}
+
 export const RecordingCard = memo(function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
   const title = normalizeRecordingTitle(recording.title);
+  const parshaLabel = useMemo(() => {
+    const label = extractParshaLabel(recording);
+    if (!label) return null;
+    const core = label.replace(/^(?:parshas|parashas|parshat|parashat|parsha|פרשת)\s+/i, '').trim().toLowerCase();
+    return core && !title.toLowerCase().includes(core) ? label : null;
+  }, [recording, title]);
   const recordingListener = useMemo(() => toListenerRecording(recording), [recording]);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const cardRef = useRef<View | null>(null);
@@ -358,6 +378,11 @@ export const RecordingCard = memo(function RecordingCard({ recording, compact = 
 
       <View style={[styles.cardBody, compact && styles.cardBodyCompact]}>
         <View>
+          {parshaLabel && (
+            <Text numberOfLines={1} style={{ fontSize: 10.5, fontWeight: '700', color: design.colors.accentInk, letterSpacing: 0.4, marginBottom: 2 }}>
+              {parshaLabel}
+            </Text>
+          )}
           <Link href={`/recordings/${recording.id}` as never} asChild>
             <Pressable accessibilityRole="link" onPress={onOpen}>
               <Text numberOfLines={compact ? undefined : 2} style={[styles.cardTitle, !compact && styles.cardTitleFixed]}>{title}</Text>
