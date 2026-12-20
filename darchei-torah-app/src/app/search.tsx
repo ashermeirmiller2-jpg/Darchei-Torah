@@ -21,6 +21,7 @@ type TranscriptHit = {
   rabbi: string;
   category: string;
   startSec: number;
+  approxTime?: boolean;
   snippet: string;
   score: number;
   vecScore?: number | null;
@@ -28,7 +29,8 @@ type TranscriptHit = {
   phraseMatch?: boolean;
   confidence?: 'Strong' | 'Related' | 'Weak';
   matchedTerms?: string[];
-  matchReason?: 'phrase' | 'terms' | 'semantic' | 'rabbi';
+  matchReason?: 'phrase' | 'terms' | 'semantic' | 'rabbi' | 'source' | 'daf' | 'story';
+  sourceBadge?: string;
 };
 
 function normHe(s: string) {
@@ -435,7 +437,12 @@ export default function SearchPage() {
           {Platform.OS === 'web' && draft.trim().length >= 2 && (
             <View style={styles.transcriptSection}>
               <View style={styles.transcriptHeader}>
-                <Text accessibilityRole="header" style={styles.transcriptHeading}>Search inside transcripts</Text>
+                <View style={{ gap: 2 }}>
+                  <Text accessibilityRole="header" style={styles.transcriptHeading}>Search inside transcripts</Text>
+                  <Text style={styles.secondary}>
+                    Searching 134 transcribed shiurim of 1,244 total — matching title &amp; rabbi results appear below
+                  </Text>
+                </View>
                 <Text style={styles.secondary}>
                   {transcriptLoading
                     ? 'Searching spoken words…'
@@ -471,19 +478,27 @@ export default function SearchPage() {
                           <View style={styles.transcriptMetaRow}>
                             <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
                             <View style={styles.transcriptBadges}>
-                              <Text
-                                style={[
-                                  styles.confBadge,
-                                  conf === 'Strong' ? styles.confStrong : conf === 'Weak' ? styles.confWeak : styles.confRelated,
-                                ]}
-                                {...(Platform.OS === 'web' && hit.vecScore != null ? { title: `Hybrid ${hit.score} · Cosine ${hit.vecScore.toFixed(2)} · KW ${hit.kwScore ?? 0}` } : {})}
-                              >
-                                {conf} match
-                              </Text>
-                              {isRelevant === true && <Text style={[styles.confBadge, styles.confStrong]}>✓ Relevant</Text>}
-                              {isRelevant === false && <Text style={[styles.confBadge, styles.confWeak]}>Loose match</Text>}
+                              {hit.sourceBadge ? (
+                                <Text style={[styles.confBadge, styles.confStrong]}>{hit.sourceBadge}</Text>
+                              ) : (
+                                <Text
+                                  style={[
+                                    styles.confBadge,
+                                    conf === 'Strong' ? styles.confStrong : conf === 'Weak' ? styles.confWeak : styles.confRelated,
+                                  ]}
+                                  {...(Platform.OS === 'web' && hit.vecScore != null ? { title: `Hybrid ${hit.score} · Cosine ${hit.vecScore.toFixed(2)} · KW ${hit.kwScore ?? 0}` } : {})}
+                                >
+                                  {conf} match
+                                </Text>
+                              )}
+                              {isRelevant === true && !hit.sourceBadge && <Text style={[styles.confBadge, styles.confStrong]}>✓ Relevant</Text>}
+                              {isRelevant === false && !hit.sourceBadge && <Text style={[styles.confBadge, styles.confWeak]}>Loose match</Text>}
                               {isSemanticOnly && <Text style={styles.semanticBadge}>Semantic match</Text>}
-                              {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
+                              {hit.startSec > 0 && (
+                                <Text style={styles.transcriptTime}>
+                                  Jump to {hit.approxTime ? `~${formatTs(hit.startSec)} approx` : formatTs(hit.startSec)}
+                                </Text>
+                              )}
                             </View>
                           </View>
                           <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>

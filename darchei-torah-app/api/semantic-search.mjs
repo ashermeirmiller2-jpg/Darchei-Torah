@@ -17,8 +17,325 @@ const RELATIVE_VEC_DROP = 0.12;
 const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
 
 let cachedSummariesByRec = null;
+let cachedStructured = null;
 const summaryResultCache = new Map();
 const MAX_SUMMARY_CACHE = 120;
+const CATALOG_TOTAL = 1244;
+
+const TITLE_TYPO_FIXES = new Map([
+  ['הקדה לזמן חריף', 'הקדמה לזמן חורף'],
+]);
+
+const EDITORIAL_BRACKET_RE = /\[\s*[^\]\n]{2,90}\b(?:omitted|redacted|inaudible|unclear|crosstalk|unintelligible|aside|exchange|laughter|applause|silence|music|pause|personal details)\b[^\]\n]*\]/gi;
+
+const SOURCE_CANON_REPLACEMENTS = [
+  [/\brambam\b|\bרמב"?ם\b/gi, 'mishneh torah'],
+  [/\bhilchos\b|\bhilchot\b|\bhilkhot\b|\blaws of\b|\bהלכות\b/gi, ''],
+  [/\btalmud torah\b|\bתלמוד תורה\b/gi, 'torah study'],
+  [/\bteshuvah\b|\bteshuva\b|\btshuva\b|\bתשובה\b/gi, 'repentance'],
+  [/\bberachos\b|\bberachot\b|\bbrachos\b|\bbrachot\b|\bברכות\b/gi, 'berakhot'],
+  [/\bshabbos\b|\bshabos\b|\bשבת\b/gi, 'shabbat'],
+  [/\bkidushin\b|\bקידושין\b|\bקדושין\b/gi, 'kiddushin'],
+  [/\bkesuvos\b|\bketuvos\b|\bכתובות\b/gi, 'ketubot'],
+  [/\byevamos\b|\bיבמות\b/gi, 'yevamot'],
+  [/\bmakkos\b|\bמכות\b/gi, 'makkot'],
+  [/\bbava kama\b|\bבבא קמא\b/gi, 'bava kamma'],
+  [/\bbava basra\b|\bבבא בתרא\b/gi, 'bava batra'],
+  [/\bbava metzi'?a\b|\bבבא מציעא\b/gi, 'bava metzia'],
+  [/\brosh hashana\b|\bראש השנה\b/gi, 'rosh hashanah'],
+  [/\bsukkos\b|\bsuccos\b|\bsuccot\b|\bסוכות\b/gi, 'sukkot'],
+  [/\bshavuos\b|\bשבועות\b/gi, 'shavuot'],
+  [/\bmegila\b|\bמגילה\b/gi, 'megillah'],
+  [/\bgitin\b|\bגיטין\b/gi, 'gittin'],
+  [/\btaanis\b|\bתענית\b/gi, 'taanit'],
+  [/\bbeitza\b|\bביצה\b/gi, 'beitzah'],
+  [/\bchagiga\b|\bחגיגה\b/gi, 'chagigah'],
+  [/\bavoda zara\b|\bעבודה זרה\b/gi, 'avodah zarah'],
+  [/\bbereishis\b|\bbereshit\b|\bבראשית\b/gi, 'genesis'],
+  [/\bshemos\b|\bshemot\b|\bשמות\b/gi, 'exodus'],
+  [/\bvayikra\b|\bויקרא\b/gi, 'leviticus'],
+  [/\bbamidbar\b|\bבמדבר\b/gi, 'numbers'],
+  [/\bdevarim\b|\bדברים\b/gi, 'deuteronomy'],
+  [/\bgemara\b|\bgemora\b|\bגמרא\b/gi, ''],
+  [/\bchumash\b|\bחומש\b/gi, ''],
+  [/\bsefer\b|\bספר\b/gi, ''],
+];
+
+const GADOL_PHRASES = [
+  { canonical: 'Chofetz Chaim', aliases: ['chofetz chaim', 'chafetz chaim', 'חפץ חיים'] },
+  { canonical: 'Baal Shem Tov', aliases: ['baal shem tov', 'בעל שם טוב'] },
+  { canonical: 'Chazon Ish', aliases: ['chazon ish', 'חזון איש'] },
+  { canonical: 'Rav Chaim', aliases: ['rav chaim', 'rabbi chaim', 'reb chaim', 'ר חיים', 'רב חיים'] },
+  { canonical: 'Vilna Gaon', aliases: ['vilna gaon', 'the gra', 'גר"א', 'גרא'] },
+  { canonical: 'Steipler', aliases: ['steipler', 'סטייפלר'] },
+  { canonical: 'Rav Moshe', aliases: ['rav moshe feinstein', 'rav moshe'] },
+  { canonical: 'Alter of Slabodka', aliases: ['alter of slabodka', 'alter of novardok', 'alter of kelm'] },
+];
+
+const MASECHTOT_NAMES = [
+  'berakhot', 'shabbat', 'eruvin', 'pesachim', 'shekalim', 'yoma', 'sukkot', 'sukkah', 'beitzah',
+  'rosh hashanah', 'taanit', 'megillah', 'moed katan', 'chagigah', 'yevamot', 'ketubot', 'nedarim',
+  'nazir', 'sotah', 'gittin', 'kiddushin', 'bava kamma', 'bava metzia', 'bava batra', 'sanhedrin',
+  'makkot', 'shavuot', 'shevuot', 'avodah zarah', 'horayot', 'zevachim', 'menachot', 'chullin',
+  'bechorot', 'arachin', 'temurah', 'keritot', 'meilah', 'niddah', 'avot', 'pirkei avot',
+];
+
+function canonicalizeSourceText(str) {
+  let s = normalizeHebrew(String(str || '')).toLowerCase();
+  for (const [re, rep] of SOURCE_CANON_REPLACEMENTS) {
+    s = s.replace(re, ` ${rep} `);
+  }
+  return s.replace(/[:.,;'"()[\]-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function loadStructuredLayers() {
+  if (cachedStructured) return cachedStructured;
+  const base = path.join(process.cwd(), 'public');
+  const readJson = (name) => {
+    try {
+      const p = path.join(base, name);
+      if (!fs.existsSync(p)) return null;
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
+    } catch {
+      return null;
+    }
+  };
+  const sourcesRaw = readJson('shivti-sources.json');
+  const dafRaw = readJson('shivti-daf-index.json');
+  const storiesRaw = readJson('shivti-stories.json');
+  const chazaraRaw = readJson('shivti-chazara.json') || {};
+  const lightRaw = readJson('shivti-light.json');
+
+  const metaByRec = new Map();
+  for (const item of lightRaw?.items || []) {
+    if (item?.id) metaByRec.set(item.id, { rabbi: item.rabbi || '', category: item.category || 'Shmuzin', title: item.title || '' });
+  }
+
+  const sources = (sourcesRaw?.index || []).map((entry) => ({
+    ref: entry.ref || '',
+    label: entry.label || entry.ref || '',
+    category: entry.category || 'Source',
+    canon: canonicalizeSourceText(entry.ref || entry.label || ''),
+    canonLabel: canonicalizeSourceText(entry.label || ''),
+    shiurim: Array.isArray(entry.shiurim) ? entry.shiurim : [],
+  }));
+
+  const dafs = [];
+  for (const [masechta, entries] of Object.entries(dafRaw?.byMasechta || {})) {
+    const canonM = canonicalizeSourceText(masechta);
+    const list = Array.isArray(entries) ? entries : Object.entries(entries || {});
+    for (const pair of list) {
+      const dafStr = String(pair?.[0] || '').toLowerCase();
+      const links = Array.isArray(pair?.[1]) ? pair[1] : [];
+      dafs.push({ masechta, canonM, daf: dafStr, links });
+    }
+  }
+
+  const chazaraCitations = [];
+  for (const [recId, cz] of Object.entries(chazaraRaw)) {
+    const meta = metaByRec.get(recId) || { rabbi: '', category: 'Shmuzin', title: '' };
+    const refs = Array.isArray(cz?.marehMekomos) ? cz.marehMekomos : [];
+    for (const r of refs) {
+      chazaraCitations.push({
+        recordingId: recId,
+        ref: r,
+        canon: canonicalizeSourceText(r),
+        rabbi: meta.rabbi,
+        category: meta.category,
+        title: cz?.title || meta.title,
+        snippet: cz?.kasha ? `${r} — ${cz.kasha}` : `Cited in Chazara: ${r}`,
+      });
+    }
+  }
+
+  const stories = (storiesRaw?.stories || []).map((s) => ({
+    ...s,
+    normGadol: normalizeForMatch(s.gadol || ''),
+    normMiddah: normalizeForMatch(s.middah || ''),
+    normSnippet: normalizeForMatch(s.snippet || ''),
+  }));
+
+  cachedStructured = { sources, dafs, chazaraCitations, stories, metaByRec };
+  return cachedStructured;
+}
+
+function detectGadolPhrases(rawQuery) {
+  const normQ = ` ${normalizeForMatch(rawQuery)} `;
+  const found = [];
+  const stripTokens = new Set();
+  for (const g of GADOL_PHRASES) {
+    for (const a of g.aliases) {
+      const na = normalizeForMatch(a);
+      if (na && normQ.includes(` ${na} `)) {
+        found.push(g);
+        for (const t of na.split(' ')) {
+          if (t.length > 1) stripTokens.add(t);
+        }
+        break;
+      }
+    }
+  }
+  return { found, stripTokens };
+}
+
+function findStructuredHits(rawQuery, topicQuery, explicitRabbiFilter, categoryFilter, seriesFilter, displayTitleMap) {
+  const { sources, dafs, chazaraCitations } = loadStructuredLayers();
+  const { stories } = loadStructuredLayers();
+  const canonQ = canonicalizeSourceText(topicQuery || rawQuery);
+  const normQ = normalizeForMatch(topicQuery || rawQuery);
+  const hasRefNumbers = /\b\d+\s*[ab]?\b|\b\d+\s+\d+\b/.test(canonQ);
+  const isStoryQuery = /\b(story|stories|maaseh|maiseh|anecdote|tale|מעשה|סיפור)\b/i.test(rawQuery);
+  const { found: gadols } = detectGadolPhrases(rawQuery);
+
+  const hits = [];
+  const seenKey = new Set();
+
+  const passesFilters = (rabbi, category, title) => {
+    if (explicitRabbiFilter && !String(rabbi || '').toLowerCase().includes(explicitRabbiFilter)) return false;
+    if (categoryFilter && !String(category || '').toLowerCase().includes(categoryFilter)) return false;
+    if (seriesFilter) {
+      const hay = `${category || ''} ${title || ''}`.toLowerCase();
+      if (!hay.includes(seriesFilter)) return false;
+    }
+    return true;
+  };
+
+  const pushHit = (h) => {
+    const key = h.recordingId;
+    if (!key || seenKey.has(key)) return;
+    if (!passesFilters(h.rabbi, h.category, h.title)) return;
+    seenKey.add(key);
+    hits.push(h);
+  };
+
+  // 1a. Exact Sefaria source matches (e.g. "Rambam Hilchos Talmud Torah 1:1")
+  if (canonQ.length >= 4 && hasRefNumbers) {
+    for (const s of sources) {
+      const exact = s.canon === canonQ || s.canonLabel === canonQ || (canonQ.length >= 7 && (s.canon.includes(canonQ) || s.canonLabel.includes(canonQ)));
+      if (!exact) continue;
+      for (const sh of s.shiurim) {
+        const cleanTitle = cleanDisplayTitle(displayTitleMap.get(sh.id) || sh.title, sh.rabbi);
+        pushHit({
+          recordingId: sh.id,
+          title: cleanTitle,
+          rabbi: sh.rabbi || '',
+          category: 'Shmuzin',
+          startSec: Number(sh.startSec) || 0,
+          approxTime: false,
+          snippet: `Verified Sefaria citation: ${s.label || s.ref}.`,
+          score: 1.5,
+          vecScore: null,
+          kwScore: 100,
+          phraseMatch: true,
+          confidence: 'Strong',
+          matchedTerms: [s.ref],
+          matchReason: 'source',
+          sourceBadge: 'Verified Citation',
+        });
+      }
+    }
+  }
+
+  // 1b. Exact Masechta + Daf/Amud matches (e.g. "Berachos 10a", "Kiddushin 29b")
+  const dafMatch = canonQ.match(/\b([a-z]+(?:\s+[a-z]+)?)\s+(\d{1,3})\s*([ab])\b/);
+  if (dafMatch) {
+    const qMasechta = dafMatch[1].trim();
+    const qDaf = `${dafMatch[2]}${dafMatch[3]}`;
+    const isKnownMasechta = MASECHTOT_NAMES.some((m) => m === qMasechta || qMasechta.endsWith(m));
+    if (isKnownMasechta) {
+      const targetCanon = `${qMasechta.replace(/^.*\b(berakhot|shabbat|eruvin|pesachim|shekalim|yoma|sukkot|sukkah|beitzah|rosh hashanah|taanit|megillah|moed katan|chagigah|yevamot|ketubot|nedarim|nazir|sotah|gittin|kiddushin|bava kamma|bava metzia|bava batra|sanhedrin|makkot|shavuot|shevuot|avodah zarah|horayot|zevachim|menachot|chullin|bechorot|arachin|temurah|keritot|meilah|niddah|avot)\b/, '$1')} ${qDaf}`;
+      for (const d of dafs) {
+        if ((d.canonM === qMasechta || qMasechta.endsWith(d.canonM)) && d.daf === qDaf) {
+          for (const lk of d.links) {
+            const cleanTitle = cleanDisplayTitle(displayTitleMap.get(lk.recordingId) || lk.title, lk.rabbi);
+            pushHit({
+              recordingId: lk.recordingId,
+              title: cleanTitle,
+              rabbi: lk.rabbi || '',
+              category: lk.category || 'Shmuzin',
+              startSec: Number(lk.startSec) || 0,
+              approxTime: false,
+              snippet: stripEditorialNotes(lk.snippet || `Daf Index match: ${d.masechta} ${d.daf}.`),
+              score: 1.45,
+              vecScore: null,
+              kwScore: 95,
+              phraseMatch: true,
+              confidence: 'Strong',
+              matchedTerms: [`${d.masechta} ${d.daf}`],
+              matchReason: 'daf',
+              sourceBadge: 'Daf Index',
+            });
+          }
+        }
+      }
+      for (const cz of chazaraCitations) {
+        if (cz.canon === targetCanon || cz.canon.includes(targetCanon)) {
+          const cleanTitle = cleanDisplayTitle(displayTitleMap.get(cz.recordingId) || cz.title, cz.rabbi);
+          pushHit({
+            recordingId: cz.recordingId,
+            title: cleanTitle,
+            rabbi: cz.rabbi || '',
+            category: cz.category || 'Shmuzin',
+            startSec: 0,
+            approxTime: false,
+            snippet: stripEditorialNotes(cz.snippet),
+            score: 1.4,
+            vecScore: null,
+            kwScore: 90,
+            phraseMatch: true,
+            confidence: 'Strong',
+            matchedTerms: [cz.ref],
+            matchReason: 'source',
+            sourceBadge: 'Chazara Citation',
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Federated verified stories (e.g. "story about the Chofetz Chaim")
+  if (gadols.length > 0 || isStoryQuery) {
+    const gadolNorms = new Set(gadols.map((g) => normalizeForMatch(g.canonical)));
+    const qTokens = tokenizeNormalized(normQ, true).filter((t) => !['story', 'stories', 'maaseh', 'anecdote', 'tale'].includes(t));
+    for (const s of stories) {
+      let matched = false;
+      if (gadolNorms.size > 0 && gadolNorms.has(s.normGadol)) {
+        matched = true;
+      } else if (isStoryQuery && qTokens.length > 0) {
+        matched = qTokens.some((t) => s.normMiddah.includes(t) || s.normGadol.includes(t));
+      }
+      if (!matched) continue;
+      const cleanTitle = cleanDisplayTitle(displayTitleMap.get(s.recordingId) || s.title, s.rabbi);
+      pushHit({
+        recordingId: s.recordingId,
+        title: cleanTitle,
+        rabbi: s.rabbi || '',
+        category: 'Shmuzin',
+        startSec: Number(s.startSec) || 0,
+        approxTime: Boolean(s.isEstimatedTime),
+        snippet: stripEditorialNotes(s.snippet || `${s.gadol} story (${s.middah}).`),
+        score: 1.35,
+        vecScore: null,
+        kwScore: 85,
+        phraseMatch: true,
+        confidence: 'Strong',
+        matchedTerms: [s.gadol, s.middah].filter(Boolean),
+        matchReason: 'story',
+        sourceBadge: `Verified Story · ${s.gadol}`,
+      });
+      if (hits.length >= 12) break;
+    }
+  }
+
+  return hits;
+}
+
+function stripEditorialNotes(str) {
+  return String(str || '')
+    .replace(EDITORIAL_BRACKET_RE, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
 
 function loadSummaryLayer() {
   if (cachedSummariesByRec) return cachedSummariesByRec;
@@ -159,8 +476,10 @@ function levenshtein(a, b, maxDist) {
 function cleanDisplayTitle(rawTitle, rabbi) {
   let t = String(rawTitle || '').trim();
   t = t.replace(/\.mp3$/i, '');
+  if (TITLE_TYPO_FIXES.has(t)) t = TITLE_TYPO_FIXES.get(t);
   t = t.replace(/^Copy of\s+[A-Za-z0-9_-]*\s*/i, '');
   t = t.replace(/^R['’]?\s*Feldst(?:ei|ie)n\s*(?:Shmuz)?\s*[—–-]\s*/i, '');
+  if (/^\d{4,}$/.test(t)) return rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
   // Turn pure date/time/parsha header filenames into clean Parsha titles when possible.
   const dateHeader = t.match(/^(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Shabbos),\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}(?:,\s*\d{1,2}:\d{2}\s*(?:AM|PM))?(?:\s*[—–-]\s*(.+))?$/i);
   if (dateHeader) {
@@ -213,6 +532,7 @@ function loadIndex() {
   const normTexts = new Array(chunks.length);
   const tokenSets = new Array(chunks.length);
   const displayTitles = new Array(chunks.length);
+  const displayTitleMap = new Map();
   const dfMap = new Map();
   const indexedRabbis = new Set();
 
@@ -220,6 +540,7 @@ function loadIndex() {
     const c = chunks[i];
     indexedRabbis.add(c.rabbi);
     displayTitles[i] = cleanDisplayTitle(c.title, c.rabbi);
+    if (!displayTitleMap.has(c.recordingId)) displayTitleMap.set(c.recordingId, displayTitles[i]);
     const fullStr = `${c.rabbi} ${displayTitles[i]} ${c.category} ${c.text}`;
     normTexts[i] = normalizeForMatch(c.text);
     const toks = new Set(tokenizeNormalized(fullStr, true));
@@ -273,6 +594,8 @@ function loadIndex() {
     normTexts,
     tokenSets,
     displayTitles,
+    displayTitleMap,
+    transcribedCount: displayTitleMap.size,
     dfMap,
     idfMap,
     vocab,
@@ -339,13 +662,20 @@ function shortLastNames(rabbis) {
 }
 
 function expandTerms(topicQuery, index) {
-  const rawTokens = tokenizeNormalized(topicQuery, true);
+  const { found: gadols, stripTokens } = detectGadolPhrases(topicQuery);
+  const rawTokens = tokenizeNormalized(topicQuery, true).filter((t) => !stripTokens.has(t));
   const groups = [];
   const didYouMeanSuggestions = [];
   const normTopic = normalizeForMatch(topicQuery);
 
+  // Treat multi-word Gadol names as atomic phrase groups (never match bare "chaim").
+  for (const g of gadols) {
+    const forms = [...new Set(g.aliases.map((a) => normalizeForMatch(a)).filter(Boolean))];
+    groups.push({ primary: normalizeForMatch(g.canonical), exact: forms, fuzzy: [] });
+  }
+
   // Check multi-word phrase aliases (e.g. "mena lan" -> "מנלן")
-  if (index.termAliases.has(normTopic)) {
+  if (index.termAliases.has(normTopic) && !gadols.length) {
     const forms = index.termAliases.get(normTopic);
     groups.push({ primary: normTopic, exact: forms, fuzzy: [] });
   }
@@ -394,7 +724,7 @@ function expandTerms(topicQuery, index) {
 
 /** Build a snippet centered on the matched terms with ~1 sentence context on each side. */
 function makeContextSnippet(text, matchTerms, maxChars = 320) {
-  const clean = String(text || '').replace(/\s+/gu, ' ').trim();
+  const clean = stripEditorialNotes(text);
   if (clean.length <= maxChars) return clean;
   const normClean = normalizeForMatch(clean);
   const ratio = clean.length / Math.max(1, normClean.length);
@@ -640,7 +970,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { chunks, vectors, normTexts, tokenSets, displayTitles, idfMap, indexedRabbis, rabbiAliases } = index;
+  const { chunks, vectors, normTexts, tokenSets, displayTitles, displayTitleMap, transcribedCount, idfMap, indexedRabbis, rabbiAliases } = index;
 
   // Problem 7: Detect explicit rabbi in the query (exact normalized alias match, NEVER fuzzy).
   const detectedRabbi = detectRabbi(q, rabbiAliases);
@@ -659,6 +989,17 @@ export default async function handler(req, res) {
   const activeRabbi = detectedRabbi?.rabbi || '';
   const topicQuery = detectedRabbi ? detectedRabbi.topicQuery : q;
 
+  // Federated structured intent router: exact Sefaria citations, Daf/Amud index, Chazara mareh mekomos, and verified Gadol stories.
+  const structuredHits = findStructuredHits(
+    q,
+    topicQuery,
+    explicitRabbiFilter || (activeRabbi ? activeRabbi.toLowerCase() : ''),
+    categoryFilter,
+    seriesFilter,
+    displayTitleMap
+  );
+  const structuredRecIds = new Set(structuredHits.map((h) => h.recordingId));
+
   // Filter candidate chunks strictly on metadata (never snippet mentions).
   const candidateIndices = [];
   for (let i = 0; i < chunks.length; i++) {
@@ -673,9 +1014,9 @@ export default async function handler(req, res) {
     candidateIndices.push(i);
   }
 
-  if (!candidateIndices.length) {
+  if (!candidateIndices.length && !structuredHits.length) {
     res.statusCode = 200;
-    res.end(JSON.stringify({ results: [], query: q, totalChunks: chunks.length }));
+    res.end(JSON.stringify({ results: [], query: q, totalChunks: chunks.length, transcribedCount, catalogTotal: CATALOG_TOTAL, structuredCount: 0 }));
     return;
   }
 
@@ -710,6 +1051,10 @@ export default async function handler(req, res) {
       query: q,
       mode: 'rabbi-filter',
       activeRabbi,
+      transcribedCount,
+      catalogTotal: CATALOG_TOTAL,
+      structuredCount: 0,
+      totalMatches: results.length,
       totalChunks: chunks.length,
     }));
     return;
@@ -881,18 +1226,15 @@ export default async function handler(req, res) {
       continue;
     }
     const recId = chunks[idx].recordingId;
+    if (structuredRecIds.has(recId)) continue;
     const count = perShiur.get(recId) || 0;
     if (count >= MAX_PER_SHIUR) continue;
     perShiur.set(recId, count + 1);
     allDeduped.push(entry);
-    if (allDeduped.length >= 50) break;
+    if (allDeduped.length + structuredHits.length >= 50) break;
   }
 
-  const totalMatches = allDeduped.length;
-  const fused = allDeduped.slice(offset, offset + limit);
-  const hasMore = offset + fused.length < totalMatches;
-
-  const results = fused.map(([idx, rrfScore]) => {
+  const mappedVecResults = allDeduped.map(([idx, rrfScore]) => {
     const c = chunks[idx];
     const vs = vecScores.get(idx) ?? 0;
     const kw = kwScores.get(idx) ?? 0;
@@ -909,6 +1251,7 @@ export default async function handler(req, res) {
       rabbi: c.rabbi,
       category: c.category,
       startSec: c.startSec,
+      approxTime: Boolean(c.approxTime),
       snippet: makeContextSnippet(c.text, snippetTerms),
       score: Number(rrfScore.toFixed(6)),
       vecScore: usedVectors ? Number(vs.toFixed(4)) : null,
@@ -919,6 +1262,11 @@ export default async function handler(req, res) {
       matchReason,
     };
   });
+
+  const combinedAll = [...structuredHits, ...mappedVecResults];
+  const totalMatches = combinedAll.length;
+  const results = combinedAll.slice(offset, offset + limit);
+  const hasMore = offset + results.length < totalMatches;
 
   // Server-side calibration log (Problem 9)
   if (results.length > 0) {
@@ -942,6 +1290,9 @@ export default async function handler(req, res) {
     limit,
     totalMatches,
     hasMore,
+    structuredCount: structuredHits.length,
+    transcribedCount,
+    catalogTotal: CATALOG_TOTAL,
     activeRabbi: activeRabbi || undefined,
     didYouMean: didYouMean && didYouMean.toLowerCase() !== topicQuery.toLowerCase() ? didYouMean : undefined,
     notice: notice || undefined,
