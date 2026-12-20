@@ -26,6 +26,28 @@ function formatTime(value: number) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
+type LightMapEntry = { savedPct: number; cutExamples: number; keepSegments: Array<[number, number]> };
+let cachedLightMap: Map<string, LightMapEntry> | null = null;
+let lightPending: Promise<Map<string, LightMapEntry>> | null = null;
+function loadLightMap(): Promise<Map<string, LightMapEntry>> {
+  if (cachedLightMap) return Promise.resolve(cachedLightMap);
+  if (lightPending) return lightPending;
+  lightPending = fetch('/shivti-light.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      const m = new Map<string, LightMapEntry>();
+      for (const it of d?.items || []) {
+        if (it?.id && it?.hasAudioSkip && Array.isArray(it.keepSegments) && it.keepSegments.length > 1) {
+          m.set(it.id, { savedPct: Number(it.savedPct || 0), cutExamples: Number(it.cutExamples || 0), keepSegments: it.keepSegments });
+        }
+      }
+      cachedLightMap = m;
+      return m;
+    })
+    .catch(() => new Map<string, LightMapEntry>());
+  return lightPending;
+}
+
 export function MiniPlayer() {
   const pathname = usePathname();
   const study = useShiurStudy();
@@ -55,6 +77,32 @@ export function MiniPlayer() {
   } = useListener();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [chapters, setChapters] = useState<ShiurChapter[]>([]);
+  const [lightEntry, setLightEntry] = useState<LightMapEntry | null>(null);
+  const [lightModeOn, setLightModeOn] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !activeRecording?.id) { setLightEntry(null); setLightModeOn(false); return; }
+    let active = true;
+    void loadLightMap().then((m) => { if (active) setLightEntry(m.get(activeRecording.id) || null); });
+    return () => { active = false; };
+  }, [activeRecording?.id]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !lightModeOn || !lightEntry || !status.playing) return;
+    const segs = lightEntry.keepSegments;
+    const timer = setInterval(() => {
+      const t = player.currentTime;
+      for (let i = 0; i < segs.length; i++) {
+        const [s, e] = segs[i];
+        if (t < s - 0.15) {
+          void player.seekTo(s);
+          return;
+        }
+        if (t >= s - 0.15 && t <= e + 0.15) return;
+      }
+      const last = segs[segs.length - 1];
+      if (last && t > last[1] + 0.2) player.pause();
+    }, 280);
+    return () => clearInterval(timer);
+  }, [lightModeOn, lightEntry, status.playing, player]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !activeRecording?.id) { setChapters([]); return; }
     let active = true;
@@ -205,6 +253,20 @@ export function MiniPlayer() {
               >
                 <Text style={styles.seekControlText}>{playbackRate}x</Text>
               </Pressable>
+              {lightEntry && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ checked: lightModeOn }}
+                  accessibilityLabel="Light Mode — skips all the extra stuff"
+                  onPress={() => setLightModeOn((v) => !v)}
+                  {...(Platform.OS === 'web' ? { title: `Light Mode: skips all the extra stuff (${lightEntry.savedPct}% shorter)` } : {})}
+                  style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
+                >
+                  <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
+                    {lightModeOn ? '⚡ Light ON · skips extra' : '⚡ Light Mode'}
+                  </Text>
+                </Pressable>
+              )}
               {canContinue && (
                 <Pressable
                   accessibilityRole="button"
@@ -352,6 +414,19 @@ export function MiniPlayer() {
             >
               <Text style={styles.seekControlText}>{playbackRate}x</Text>
             </Pressable>
+            {lightEntry && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ checked: lightModeOn }}
+                accessibilityLabel="Light Mode — skips all the extra stuff"
+                onPress={() => setLightModeOn((v) => !v)}
+                style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
+              >
+                <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
+                  {lightModeOn ? '⚡ Light ON' : '⚡ Light'}
+                </Text>
+              </Pressable>
+            )}
             {canContinue && (
               <Pressable
                 accessibilityRole="button"
