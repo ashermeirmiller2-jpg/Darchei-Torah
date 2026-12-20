@@ -6,6 +6,7 @@ const destinations = [
   ['Rabbis', '/rabbis', 'Listen by teacher and voice.'],
   ['Categories', '/categories', 'Explore Torah by subject.'],
   ['Printable Shiurim', '/printable', 'Read and print shiurim with full transcripts by category.'],
+  ['Sources', '/sources', 'Browse verified Gemara, Rashi, Ramban, and Halacha citations on Sefaria.'],
   ['Library', '/favorites', 'Your saved recordings and playlists.'],
   ['Privacy Policy', '/privacy', 'How Shivti handles listening and app data.'],
 ];

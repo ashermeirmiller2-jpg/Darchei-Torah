@@ -97,6 +97,7 @@ export default function RecordingDetailsPage() {
   const [chapters, setChapters] = useState<ShiurChapter[]>([]);
   const [vecRelated, setVecRelated] = useState<Array<{ recording: Recording; crossRabbi: boolean; sim: number }>>([]);
   const [shiurSummary, setShiurSummary] = useState<ShiurSummary | null>(null);
+  const [onlineSources, setOnlineSources] = useState<Array<{ label: string; ref: string; heRef?: string; url: string; category: string; startSec: number }>>([]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !validId) return;
     let active = true;
@@ -115,6 +116,16 @@ export default function RecordingDetailsPage() {
         .filter((x): x is { recording: Recording; crossRabbi: boolean; sim: number } => Boolean(x));
       setVecRelated(resolved);
     });
+    void fetch('/shivti-sources.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && Array.isArray(json?.byRecording?.[validId])) {
+          setOnlineSources(json.byRecording[validId]);
+        } else if (active) {
+          setOnlineSources([]);
+        }
+      })
+      .catch(() => {});
     return () => { active = false; };
   }, [validId]);
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
@@ -171,6 +182,46 @@ export default function RecordingDetailsPage() {
               <Text style={styles.chapterTime}>{formatChapterTime(ch.startSec)}</Text>
               <Text style={styles.chapterLabel}>{ch.label}</Text>
             </Pressable>
+          ))}
+        </View>
+      </View>
+    )}
+    {Platform.OS === 'web' && recording && onlineSources.length > 0 && (
+      <View style={styles.chaptersBox}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <Text style={[styles.chaptersHeading, { marginBottom: 0 }]}>Mareh Mekomos (Verified on Sefaria)</Text>
+          <Link href={'/sources' as never} asChild>
+            <Pressable accessibilityRole="link"><Text style={{ color: design.colors.accentInk, fontSize: 12, fontWeight: '700' }}>All Sources →</Text></Pressable>
+          </Link>
+        </View>
+        <View style={styles.chaptersList}>
+          {onlineSources.map((src, idx) => (
+            <View key={`${src.ref}-${idx}`} style={[styles.chapterPill, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+              <a
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: '#086368', fontWeight: 700, fontSize: 13.5, textDecoration: 'none', flex: 1, minWidth: 160 }}
+              >
+                {src.label} ↗
+              </a>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ color: design.colors.muted, fontSize: 11.5 }}>{src.category}</Text>
+                {src.startSec > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      play(toListenerRecording(recording), queuedSet, src.startSec);
+                      if (hasFullTranscript(recording.id)) {
+                        studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio });
+                      }
+                    }}
+                  >
+                    <Text style={styles.chapterTime}>{formatChapterTime(src.startSec)}</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
           ))}
         </View>
       </View>

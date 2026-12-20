@@ -6,7 +6,8 @@ import { publicDesign as design } from '@/constants/public-design';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { formatChapterTime, loadShiurInsights, type ShiurChapter } from '@/lib/shiur-insights';
 
 import { getShiurSkipSeconds, useListener } from '@/components/listener-provider';
 import { SeekBar } from '@/components/seek-bar';
@@ -51,6 +52,23 @@ export default function FullPlayer() {
     resumeFromSavedPosition,
   } = useListener();
   useFocusEffect(useCallback(() => () => savePosition(), [savePosition]));
+  const [chapters, setChapters] = useState<ShiurChapter[]>([]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !activeRecording?.id) { setChapters([]); return; }
+    let active = true;
+    void loadShiurInsights().then((b) => { if (active) setChapters(b.chapters[activeRecording.id] || []); });
+    return () => { active = false; };
+  }, [activeRecording?.id]);
+  const activeChapterIdx = useMemo(() => {
+    if (!chapters.length) return -1;
+    let idx = 0;
+    for (let i = 0; i < chapters.length; i++) {
+      if (status.currentTime + 0.5 >= chapters[i].startSec) idx = i;
+    }
+    return idx;
+  }, [chapters, status.currentTime]);
+  const prevChapter = activeChapterIdx > 0 ? chapters[activeChapterIdx - 1] : null;
+  const nextChapter = activeChapterIdx >= 0 && activeChapterIdx + 1 < chapters.length ? chapters[activeChapterIdx + 1] : null;
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -220,6 +238,40 @@ export default function FullPlayer() {
           <SleepTimerControls />
         </View>
 
+        {chapters.length > 0 && (
+          <View style={styles.chaptersCard}>
+            <View style={styles.chaptersHeader}>
+              <Text style={styles.chaptersTitle}>Chapters ({chapters.length})</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {prevChapter && (
+                  <Pressable accessibilityRole="button" onPress={() => { void seekTo(prevChapter.startSec); player.play(); }} style={styles.chapterNavBtn}>
+                    <Text style={styles.chapterNavText}>‹ Prev Ch</Text>
+                  </Pressable>
+                )}
+                {nextChapter && (
+                  <Pressable accessibilityRole="button" onPress={() => { void seekTo(nextChapter.startSec); player.play(); }} style={styles.chapterNavBtn}>
+                    <Text style={styles.chapterNavText}>Next Ch ›</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+            {chapters.map((ch, idx) => {
+              const isCurrent = idx === activeChapterIdx;
+              return (
+                <Pressable
+                  key={`${ch.startSec}-${idx}`}
+                  accessibilityRole="button"
+                  onPress={() => { void seekTo(ch.startSec); player.play(); }}
+                  style={[styles.chapterRow, isCurrent && styles.chapterRowActive]}
+                >
+                  <Text style={[styles.chapterTime, isCurrent && styles.chapterTimeActive]}>{formatChapterTime(ch.startSec)}</Text>
+                  <Text numberOfLines={1} style={[styles.chapterLabel, isCurrent && styles.chapterLabelActive]}>{ch.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
         <View style={styles.queueHeader}>
           <Text style={styles.queueTitle}>Up Next</Text>
           {queue.length > 1 && (
@@ -300,4 +352,15 @@ const styles = StyleSheet.create({
   queueSpeaker: { color: design.colors.muted, fontSize: 11, marginTop: 4 },
   emptyText: { alignSelf: 'flex-start', color: design.colors.muted, marginTop: 10 },
   empty: { color: design.colors.muted, margin: 30 },
+  chaptersCard: { width: '100%', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 18, gap: 4 },
+  chaptersHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  chaptersTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '800' },
+  chapterNavBtn: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  chapterNavText: { color: design.colors.accentInk, fontSize: 11.5, fontWeight: '700' },
+  chapterRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 9 },
+  chapterRowActive: { backgroundColor: design.colors.tint },
+  chapterTime: { color: design.colors.muted, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'], minWidth: 40 },
+  chapterTimeActive: { color: design.colors.accentInk },
+  chapterLabel: { color: design.colors.ink, fontSize: 13, flex: 1 },
+  chapterLabelActive: { color: design.colors.accentInk, fontWeight: '700' },
 });

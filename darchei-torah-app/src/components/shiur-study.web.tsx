@@ -214,7 +214,7 @@ function splitEdgePunct(word: string): [string, string, string] {
   return [match[1], match[2], match[3]];
 }
 
-function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number}) {
+function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce,chapters}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number;chapters?:ShiurChapter[]}) {
   const {activeRecording}=useListenerPlayback();
   const {player}=useListenerStatus();
   const root=useRef<HTMLDivElement>(null);
@@ -242,9 +242,9 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
   },[player,selected]);
 
   const handleClick=useCallback((event:React.MouseEvent<HTMLDivElement>)=>{
-    const target=(event.target as HTMLElement|null)?.closest('button[data-s]') as HTMLButtonElement|null;
+    const target=(event.target as HTMLElement|null)?.closest('button[data-s],button[data-chapter-s]') as HTMLButtonElement|null;
     if (!target) return;
-    const start=Number(target.dataset.s);
+    const start=Number(target.dataset.s ?? target.dataset.chapterS);
     if (!Number.isFinite(start)) return;
     if (!selected) {
       if (!onPlay) return;
@@ -259,7 +259,7 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
   useEffect(()=>{
     const container=root.current;
     if (!container || !selected) return;
-    const nodes=container.querySelectorAll('button');
+    const nodes=container.querySelectorAll('p button[data-s]');
     const panel=container.closest<HTMLElement>('.sh-body');
     const onManualScroll=()=>onUserScroll();
     panel?.addEventListener('wheel',onManualScroll,{passive:true});
@@ -317,11 +317,36 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
     };
   },[cues,onUserScroll,player,selected,shown,syncNonce]);
 
+  const chapterMarkers = useMemo(() => {
+    const map = new Map<number, ShiurChapter>();
+    if (!chapters?.length || !lines.length) return map;
+    let nextIdx = 0;
+    for (let i = 0; i < lines.length && nextIdx < chapters.length; i++) {
+      const lineStart = lines[i][0]?.[0]?.start ?? 0;
+      const lineEnd = lines[i][lines[i].length - 1]?.at(-1)?.end ?? lineStart;
+      while (nextIdx < chapters.length && (chapters[nextIdx].startSec <= lineEnd + 0.5 || chapters[nextIdx].startSec <= lineStart + 1.5)) {
+        if (!map.has(i)) map.set(i, chapters[nextIdx]);
+        nextIdx += 1;
+      }
+    }
+    return map;
+  }, [chapters, lines]);
+
   return <div ref={root} className="sh-timed" onClick={handleClick}>
     {lines.slice(0,shown).map((line,i)=>{
+      const ch = chapterMarkers.get(i);
       const hasLatin = line.some(phrase => phrase.some(c => /\p{Script=Latin}/u.test(c.word)));
       const pDir: 'ltr'|'rtl' = hasLatin ? 'ltr' : 'rtl';
-      return <p key={i} dir={pDir}>
+      return <Fragment key={i}>
+      {ch && (
+        <h3 className="sh-chapter-heading">
+          <button type="button" data-chapter-s={ch.startSec} disabled={!selected && !onPlay}>
+            <small>{formatChapterTime(ch.startSec)}</small>
+            <span>{ch.label}</span>
+          </button>
+        </h3>
+      )}
+      <p dir={pDir}>
       {line.map((phrase,j)=>{
         const isHeb = hasHebrewChar(phrase[0].word);
         if (!isHeb || pDir === 'rtl') {
@@ -358,7 +383,7 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
           {(phrase.length === 1 ? firstTrail : lastTrail) && <bdi dir="ltr">{phrase.length === 1 ? firstTrail : lastTrail}</bdi>}
         </Fragment>;
       })}
-    </p>;})}
+    </p></Fragment>;})}
   </div>;
 }
 
@@ -627,6 +652,11 @@ const styles=`
 .sh-chazara-pills{display:flex;flex-wrap:wrap;gap:6px}
 .sh-chazara-pills span{font:600 12.5px system-ui;background:var(--soft);border:1px solid var(--line);color:var(--ink);padding:4px 9px;border-radius:8px}
 .sh-outline-section{font:800 10.5px system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);padding:6px 11px 2px}
+.sh-chapter-heading{margin:24px 0 10px;padding:10px 0 6px;border-top:1px solid var(--line)}
+.sh-chapter-heading:first-child{margin-top:4px;border-top:0}
+.sh-chapter-heading button{display:flex!important;align-items:center;gap:10px;width:100%;text-align:start;background:none;border:0;padding:4px 0;color:var(--ink);font:700 17px/1.3 Georgia,serif;cursor:pointer}
+.sh-chapter-heading button small{font:800 11.5px system-ui;color:var(--accent);background:var(--tint);padding:2px 8px;border-radius:999px;font-variant-numeric:tabular-nums;flex:none}
+.sh-chapter-heading button:hover span{text-decoration:underline;text-underline-offset:3px}
 `;
 export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
@@ -1066,7 +1096,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce} chapters={chaptersList}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
               {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
             </div>)}</article>

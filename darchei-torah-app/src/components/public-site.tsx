@@ -126,6 +126,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/printable', label: 'Printable Shiurim' },
+    { href: '/sources', label: 'Sources' },
   ] as const;
 
   const warmNav = (href: string) => {
@@ -912,6 +913,7 @@ export function PublicBrowse() {
     { title: 'Rabbis', href: '/rabbis', description: 'Learn from familiar voices and discover a new teacher.' },
     { title: 'Categories', href: '/categories', description: 'Find your next shiur by subject and subcategory.' },
     { title: 'Printable Shiurim', href: '/printable', description: 'Read and print shiurim with full transcripts by category.' },
+    { title: 'Sources', href: '/sources', description: 'Browse every cited Gemara, Rashi, Ramban, and Halacha source verified on Sefaria.' },
     { title: 'Your Library', href: '/favorites', description: 'Return to the shiurim and playlists you have saved.' },
     { title: 'Privacy Policy', href: '/privacy', description: 'Read how Shivti handles listening and app data.' },
   ];
@@ -1055,10 +1057,10 @@ export function PublicHome() {
       {error && <View accessibilityRole="alert" style={styles.refreshNotice}><Text style={styles.stateText}>Showing your saved library. {error}</Text><Pressable accessibilityRole="button" onPress={() => setRetryToken((token) => token + 1)} style={styles.searchSubmit}><Text style={styles.searchSubmitText}>Refresh</Text></Pressable></View>}
       <CategoryShelf categories={homeCategories} top />
       {parshaTitle && <Shelf title="Explore This Week’s Parsha" subtitle={parshaTitle} recordings={parshaRecordings} groupByRabbi />}
+      <ContinueListeningSection recordings={recordings} />
       <PrintableShiurimSection categories={homeCategories} recordings={recordings} />
       <HolidayShelves shelves={payload?.holidayShelves} />
       {Boolean(orderedRabbis.length) ? <View style={styles.section}>{Platform.OS === 'web' ? <RabbiGallery shelf items={orderedRabbis}/> : <><SectionTitle title="Rabbis" link="/rabbis" /><ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar contentContainerStyle={styles.shelf}>{orderedRabbis.map((rabbi) => <RabbiCard key={rabbi.id} rabbi={rabbi} />)}</ScrollView></>}</View> : <FolderSection folders={payload?.folders || []} onOpen={(folder) => router.push(`/?folder=${encodeURIComponent(folder.id)}` as never)} />}
-      <ContinueListeningSection recordings={recordings} />
       {Boolean(payload?.trending?.length) && <Shelf title="Trending" recordings={payload?.trending || []} />}
     </>}
     <ContributorFooter />
