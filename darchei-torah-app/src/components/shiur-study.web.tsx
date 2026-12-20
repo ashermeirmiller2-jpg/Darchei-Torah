@@ -807,6 +807,74 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
   const [reportFix,setReportFix]=useState('');
   const [reportNote,setReportNote]=useState('');
   const [reportState,setReportState]=useState<'idle'|'sending'|'done'|'error'>('idle');
+  // Mesivta Mode: double-click word lookup + personal vocabulary list
+  type VocabEntry = { word: string; term: string; meaning: string; literal?: string; lang?: string; count: number; lastSeen: number };
+  const [vocabOpen,setVocabOpen]=useState(false);
+  const [vocabList,setVocabList]=useState<VocabEntry[]>(()=>{
+    try{const raw=localStorage.getItem('shivti:vocab:v1');const p=JSON.parse(raw||'[]');return Array.isArray(p)?p:[];}catch{return [];}
+  });
+  const [activeDef,setActiveDef]=useState<{word:string;loading:boolean;term?:string;meaning?:string;literal?:string;lang?:string;error?:string}|null>(null);
+  function saveVocab(next:VocabEntry[]){
+    setVocabList(next);
+    try{localStorage.setItem('shivti:vocab:v1',JSON.stringify(next));}catch{}
+  }
+  const lookupWord=useCallback((rawWord:string,context:string)=>{
+    const word=rawWord.trim().replace(/[\u0591-\u05c7]/g,'').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');
+    if(!word||word.length<2)return;
+    setActiveDef({word,loading:true});
+    fetch(`/api/define-term?word=${encodeURIComponent(word)}&context=${encodeURIComponent(context.slice(0,260))}`)
+      .then(async r=>{if(!r.ok)throw Error('Could not look up word');return r.json();})
+      .then(d=>{
+        const entry={word,term:String(d.term||word),meaning:String(d.meaning||''),literal:String(d.literal||''),lang:String(d.lang||'')};
+        setActiveDef({...entry,loading:false});
+        setVocabList(prev=>{
+          const key=word.toLowerCase();
+          const existing=prev.find(x=>x.word.toLowerCase()===key);
+          const next=existing
+            ? prev.map(x=>x.word.toLowerCase()===key?{...x,...entry,count:x.count+1,lastSeen:Date.now()}:x)
+            : [{...entry,count:1,lastSeen:Date.now()},...prev];
+          next.sort((a,b)=>b.count-a.count||b.lastSeen-a.lastSeen);
+          const trimmed=next.slice(0,120);
+          try{localStorage.setItem('shivti:vocab:v1',JSON.stringify(trimmed));}catch{}
+          return trimmed;
+        });
+      })
+      .catch(()=>setActiveDef({word,loading:false,error:'Could not look up that word right now.'}));
+  },[]);
+  function handleBodyDoubleClick(e:React.MouseEvent<HTMLDivElement>){
+    if(mode==='chazara')return;
+    const sel=window.getSelection?.()?.toString().trim()||'';
+    const target=e.target as HTMLElement|null;
+    const raw=sel || (target?.closest('button[data-s]')?.textContent||'');
+    const context=(target?.closest('p')?.textContent||'').slice(0,280);
+    if(raw && raw.split(/\s+/).length<=3){
+      lookupWord(raw,context);
+    }
+  }
+  // Per-shiur timestamped Notes
+  type ShiurNote = { id: string; text: string; timeSec?: number; createdAt: number };
+  const notesStorageKey = `shivti:notes:${recordingId}`;
+  const [notesOpen,setNotesOpen]=useState(false);
+  const [notes,setNotes]=useState<ShiurNote[]>(()=>{
+    try{const raw=localStorage.getItem(`shivti:notes:${recordingId}`);const p=JSON.parse(raw||'[]');return Array.isArray(p)?p:[];}catch{return [];}
+  });
+  const [noteDraft,setNoteDraft]=useState('');
+  const [noteWithTs,setNoteWithTs]=useState(true);
+  const [notesCopied,setNotesCopied]=useState(false);
+  useEffect(()=>{
+    try{const raw=localStorage.getItem(notesStorageKey);const p=JSON.parse(raw||'[]');setNotes(Array.isArray(p)?p:[]);}catch{setNotes([]);}
+  },[notesStorageKey]);
+  function persistNotes(next:ShiurNote[]){
+    setNotes(next);
+    try{localStorage.setItem(notesStorageKey,JSON.stringify(next));}catch{}
+  }
+  function addNote(){
+    const text=noteDraft.trim();
+    if(!text)return;
+    const timeSec=noteWithTs&&isCurrentAudio&&status.currentTime>0?Math.floor(status.currentTime):undefined;
+    persistNotes([{id:`n-${Date.now()}`,text,timeSec,createdAt:Date.now()},...notes]);
+    setNoteDraft('');
+  }
   async function submitMistakeReport(e:React.FormEvent){
     e.preventDefault();
     if(!reportWrong.trim()||reportState==='sending')return;
@@ -1184,6 +1252,12 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         {(mode==='transcript'||mode==='written')&&<button type="button" aria-label="Report a mistake" onClick={()=>{setReportOpen(true);setReportState('idle');}}>
           <span>Report mistake</span>
         </button>}
+        <button type="button" aria-expanded={notesOpen} aria-label="Class notes" onClick={()=>{setNotesOpen(v=>!v);setVocabOpen(false);}}>
+          <span>Notes{notes.length?` (${notes.length})`:''}</span>
+        </button>
+        <button type="button" aria-expanded={vocabOpen} aria-label="Mesivta vocabulary list" onClick={()=>{setVocabOpen(v=>!v);setNotesOpen(false);}}>
+          <span>Vocab{vocabList.length?` (${vocabList.length})`:''}</span>
+        </button>
         {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
           <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
         </button>}
@@ -1211,7 +1285,51 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         {papers.map((p,i)=><button key={p} aria-pressed={paper===p} onClick={()=>{setPaper(p);saveNumber(pref+'paper',i)}}>{p}</button>)}
       </div>}
     </>}
-        <div className="sh-body" tabIndex={0} aria-label="Reading area" style={{fontSize:size}} data-written-ready={mode==='written'&&!!display} ref={body}>
+        {notesOpen&&<div className="sh-pop" style={{maxHeight:'38%',padding:'12px max(14px,calc((100% - 840px)/2))',display:'flex',flexDirection:'column',gap:8}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+            <strong style={{fontSize:13.5}}>My notes for this shiur</strong>
+            <div style={{display:'flex',gap:6}}>
+              {notes.length>0&&<button type="button" onClick={()=>{
+                const txt=notes.map(n=>`${n.timeSec!==undefined?`[${formatStudyTime(n.timeSec)}] `:''}${n.text}`).join('\n');
+                void navigator.clipboard?.writeText(txt).then(()=>{setNotesCopied(true);setTimeout(()=>setNotesCopied(false),1500);});
+              }}>{notesCopied?'Copied!':'Copy notes'}</button>}
+              <button type="button" onClick={()=>setNotesOpen(false)} aria-label="Close notes"><Glyph name="close"/></button>
+            </div>
+          </div>
+          <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
+            <input value={noteDraft} onChange={e=>setNoteDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addNote();}}} placeholder="Write a note, kasha, or takeaway…" style={{flex:1,minWidth:180,padding:'8px 10px',borderRadius:9,border:'1px solid var(--line)',background:'var(--page)',color:'var(--ink)',fontSize:14}}/>
+            {isCurrentAudio&&<label style={{fontSize:12,display:'inline-flex',alignItems:'center',gap:4,color:'var(--muted)'}}><input type="checkbox" checked={noteWithTs} onChange={e=>setNoteWithTs(e.target.checked)}/>{formatStudyTime(status.currentTime)}</label>}
+            <button type="button" onClick={addNote} disabled={!noteDraft.trim()} style={{background:'var(--accent)',color:'#fff',borderRadius:9,padding:'0 14px',minHeight:36,fontWeight:700}}>Save</button>
+          </div>
+          {notes.length===0?<small style={{color:'var(--muted)'}}>No notes yet. Double-click any word in the transcript to look up its meaning (Mesivta Mode).</small>:<div style={{display:'flex',flexDirection:'column',gap:6}}>
+            {notes.map(n=><div key={n.id} style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:8,padding:'7px 10px',borderRadius:9,background:'var(--page)',border:'1px solid var(--line)'}}>
+              <div style={{fontSize:13.5,lineHeight:1.4,flex:1}}>
+                {n.timeSec!==undefined&&<button type="button" onClick={()=>jumpAudioTo(n.timeSec!)} style={{minHeight:22,padding:'1px 7px',marginRight:6,borderRadius:999,background:'var(--tint)',color:'var(--accent)',fontSize:11.5,fontWeight:700}}>{formatStudyTime(n.timeSec)}</button>}
+                <span dir="auto">{n.text}</span>
+              </div>
+              <button type="button" aria-label="Delete note" onClick={()=>persistNotes(notes.filter(x=>x.id!==n.id))} style={{minHeight:24,padding:'0 6px',fontSize:14}}>×</button>
+            </div>)}
+          </div>}
+        </div>}
+        {vocabOpen&&<div className="sh-pop" style={{maxHeight:'38%',padding:'12px max(14px,calc((100% - 840px)/2))',display:'flex',flexDirection:'column',gap:8}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}>
+            <strong style={{fontSize:13.5}}>Mesivta Mode · My Vocabulary ({vocabList.length})</strong>
+            <div style={{display:'flex',gap:6}}>
+              {vocabList.length>0&&<button type="button" onClick={()=>saveVocab([])}>Clear all</button>}
+              <button type="button" onClick={()=>setVocabOpen(false)} aria-label="Close vocabulary"><Glyph name="close"/></button>
+            </div>
+          </div>
+          {vocabList.length===0?<small style={{color:'var(--muted)'}}>Double-click any Aramaic, Hebrew, or Yeshivish word in the transcript to see what it means and build your personal vocabulary list.</small>:<div style={{display:'flex',flexDirection:'column',gap:6}}>
+            {vocabList.map(v=><div key={v.word} style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:8,padding:'7px 10px',borderRadius:9,background:'var(--page)',border:'1px solid var(--line)'}}>
+              <div style={{fontSize:13,lineHeight:1.4,flex:1}}>
+                <strong dir="auto">{v.term}</strong> <small style={{color:'var(--accent)',fontWeight:700}}>· {v.count}× looked up</small>
+                <div style={{color:'var(--muted)',marginTop:2}}>{v.meaning}</div>
+              </div>
+              <button type="button" aria-label={`Remove ${v.word}`} onClick={()=>saveVocab(vocabList.filter(x=>x.word!==v.word))} style={{minHeight:24,padding:'0 6px',fontSize:14}}>×</button>
+            </div>)}
+          </div>}
+        </div>}
+        <div className="sh-body" tabIndex={0} aria-label="Reading area" style={{fontSize:size}} data-written-ready={mode==='written'&&!!display} ref={body} onDoubleClick={handleBodyDoubleClick}>
           {(progress==='idle'||progress==='loading')&&<p role="status">Loading study text…</p>}
           {progress==='error'&&<div role="status"><p>Study text couldn’t load.</p><button type="button" className="sh-control" onClick={()=>setRetry(n=>n+1)}>Try again</button></div>}
           {mode==='transcript'&&progress==='missing'&&<p role="status">This shiur’s transcript isn’t ready yet.</p>}
@@ -1348,6 +1466,23 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
       <small>{formatStudyTime(status.currentTime)} / {formatStudyTime(status.duration)}</small>
     </div>}
     {activeSource&&<SourceReaderModal source={activeSource} theme={paper} lang={mode==='written'?lang:'en'} onJumpToTime={jumpAudioTo} onClose={()=>setActiveSource(null)}/>}
+    {activeDef&&<div role="dialog" aria-label="Word definition" style={{position:'fixed',bottom:20,left:'50%',transform:'translateX(-50%)',zIndex:1180,width:'min(440px,calc(100% - 28px))',background:'var(--page,#fff)',color:'var(--ink,#172c44)',border:'1px solid var(--accent,#087f83)',borderRadius:16,padding:'14px 16px',fontFamily:'system-ui',boxShadow:'0 16px 40px rgba(9,24,38,.28)'}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10}}>
+        <div>
+          <span style={{fontSize:10.5,fontWeight:800,letterSpacing:'.08em',textTransform:'uppercase',color:'var(--accent,#087f83)'}}>Mesivta Mode{activeDef.lang?` · ${activeDef.lang}`:''}</span>
+          <div style={{fontSize:18,fontWeight:700,marginTop:2}} dir="auto">{activeDef.term||activeDef.word}</div>
+        </div>
+        <button type="button" aria-label="Close definition" onClick={()=>setActiveDef(null)} style={{background:'transparent',border:0,fontSize:20,color:'var(--muted,#52667a)',cursor:'pointer',padding:'0 4px'}}>×</button>
+      </div>
+      {activeDef.loading?<p style={{margin:'8px 0 0',fontSize:13.5,color:'var(--muted,#52667a)'}}>Looking up meaning…</p>:activeDef.error?<p style={{margin:'8px 0 0',fontSize:13.5,color:'#991b1b'}}>{activeDef.error}</p>:<>
+        <p style={{margin:'8px 0 0',fontSize:14,lineHeight:1.45}}>{activeDef.meaning}</p>
+        {activeDef.literal?<p style={{margin:'5px 0 0',fontSize:12.5,color:'var(--muted,#52667a)'}}>Literal: <em>{activeDef.literal}</em></p>:null}
+        <div style={{marginTop:8,display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:11.5,color:'var(--accent,#087f83)',fontWeight:650}}>
+          <span>Saved to My Vocab</span>
+          <button type="button" onClick={()=>{setActiveDef(null);setVocabOpen(true);setNotesOpen(false);}} style={{background:'var(--tint,#edf5f4)',color:'var(--accent,#087f83)',border:0,borderRadius:999,padding:'4px 10px',fontSize:11.5,fontWeight:700,cursor:'pointer'}}>View Vocab ({vocabList.length})</button>
+        </div>
+      </>}
+    </div>}
     {reportOpen&&<div role="dialog" aria-modal="true" aria-label="Report a mistake" style={{position:'fixed',inset:0,zIndex:1200,display:'flex',alignItems:'center',justifyContent:'center',padding:16,background:'rgba(9,24,38,.55)'}} onClick={e=>{if(e.target===e.currentTarget)setReportOpen(false);}}>
       <form onSubmit={e=>void submitMistakeReport(e)} style={{width:'min(480px,100%)',background:'var(--page,#fff)',color:'var(--ink,#172c44)',border:'1px solid var(--line,#dce4eb)',borderRadius:16,padding:20,fontFamily:'system-ui',display:'flex',flexDirection:'column',gap:10,boxShadow:'0 18px 50px rgba(0,0,0,.28)'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
