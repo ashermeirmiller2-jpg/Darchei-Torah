@@ -254,18 +254,25 @@ export function MiniPlayer() {
                 <Text style={styles.seekControlText}>{playbackRate}x</Text>
               </Pressable>
               {lightEntry && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ checked: lightModeOn }}
-                  accessibilityLabel="Light Mode — skips all the extra stuff"
-                  onPress={() => setLightModeOn((v) => !v)}
-                  {...(Platform.OS === 'web' ? { title: `Light Mode: skips all the extra stuff (${lightEntry.savedPct}% shorter)` } : {})}
-                  style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
-                >
-                  <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
-                    {lightModeOn ? '⚡ Light ON · skips extra' : '⚡ Light Mode'}
+                <View style={{ alignItems: 'center', gap: 2 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ checked: lightModeOn }}
+                    accessibilityLabel="Shivti Quick — skips dead air, tangents, and extra examples"
+                    onPress={() => setLightModeOn((v) => !v)}
+                    {...(Platform.OS === 'web' ? { title: `Shivti Quick: skips dead air, tangents & extra examples (${lightEntry.savedPct}% shorter)` } : {})}
+                    style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
+                  >
+                    <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
+                      {lightModeOn ? '⚡ Shivti Quick ON' : '⚡ Shivti Quick'}
+                    </Text>
+                  </Pressable>
+                  <Text style={{ fontSize: 10, color: lightModeOn ? '#7ce3d0' : '#9bb2c5', maxWidth: 160, textAlign: 'center', lineHeight: 12 }}>
+                    {lightModeOn
+                      ? `Skipping extra parts (${lightEntry.savedPct}% shorter)`
+                      : `Skips extra parts (${lightEntry.savedPct}% shorter)`}
                   </Text>
-                </Pressable>
+                </View>
               )}
               {canContinue && (
                 <Pressable
@@ -415,17 +422,25 @@ export function MiniPlayer() {
               <Text style={styles.seekControlText}>{playbackRate}x</Text>
             </Pressable>
             {lightEntry && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ checked: lightModeOn }}
-                accessibilityLabel="Light Mode — skips all the extra stuff"
-                onPress={() => setLightModeOn((v) => !v)}
-                style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
-              >
-                <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
-                  {lightModeOn ? '⚡ Light ON' : '⚡ Light'}
+              <View style={{ alignItems: 'center', gap: 1 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ checked: lightModeOn }}
+                  accessibilityLabel="Shivti Quick — skips dead air, tangents, and extra examples"
+                  onPress={(e: any) => {
+                    e?.stopPropagation?.();
+                    setLightModeOn((v) => !v);
+                  }}
+                  style={[styles.seekControl, lightModeOn && { backgroundColor: '#159b95', borderColor: '#49b4af' }]}
+                >
+                  <Text style={[styles.seekControlText, lightModeOn && { color: '#fff' }]}>
+                    {lightModeOn ? '⚡ Quick ON' : '⚡ Shivti Quick'}
+                  </Text>
+                </Pressable>
+                <Text style={{ fontSize: 9, color: lightModeOn ? '#7ce3d0' : '#9bb2c5' }}>
+                  Skips extra ({lightEntry.savedPct}% shorter)
                 </Text>
-              </Pressable>
+              </View>
             )}
             {canContinue && (
               <Pressable

@@ -110,14 +110,14 @@ export default function ShivtiLightPage() {
         <PublicHeader />
         <View style={styles.hero}>
           <Text style={styles.eyebrow}>FULL TRANSCRIPT LIBRARY · CORE ONLY</Text>
-          <Text style={styles.h1}>Shivti Light</Text>
+          <Text style={styles.h1}>Shivti Quick</Text>
           <Text style={styles.sub}>
             All {data?.totalShiurim || 134} transcribed shiurim with empty air, verbal filler, announcements, and side examples trimmed out — so you can listen straight to the core shiur.
             {data?.audioAutoSkipCount ? ` ${data.audioAutoSkipCount} shiurim have automatic live audio-skipping.` : ''}
           </Text>
           <View style={styles.controlsRow}>
             <TextInput
-              accessibilityLabel="Filter Shivti Light shiurim"
+              accessibilityLabel="Filter Shivti Quick shiurim"
               placeholder="Search title, rabbi, or topic…"
               placeholderTextColor={design.colors.muted}
               value={query}
@@ -139,7 +139,7 @@ export default function ShivtiLightPage() {
         {activeLightId && activeRecording?.id === activeLightId && (
           <View style={styles.activeBanner}>
             <Text style={styles.activeBannerText}>
-              Playing Shivti Light: automatically skipping empty air & trimmed examples.
+              Playing Shivti Quick: automatically skipping empty air &amp; trimmed examples.
             </Text>
             <Pressable onPress={() => { setActiveLightId(null); segmentsRef.current = []; }}>
               <Text style={styles.stopSkipText}>Play full original</Text>

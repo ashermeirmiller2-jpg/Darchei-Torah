@@ -131,7 +131,6 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/sources', label: 'Sources' },
     { href: '/daf', label: 'Daf Index' },
     { href: '/stories', label: 'Stories' },
-    { href: '/light', label: 'Shivti Light' },
   ] as const;
 
   const warmNav = (href: string) => {
