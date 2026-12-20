@@ -319,11 +319,11 @@ export function StructuredCategoryBrowser({
 
           <div style={{ margin: '10px 0 12px' }}>
             <BatchDownloadButtons
-              bundleLabel={`${activeSpeaker?.name || ''} - ${activeSeries.name}`.replace(/^\s*-\s*/, '')}
+              bundleLabel={`${selectedSpeaker?.name || ''} - ${activeSeries.name}`.replace(/^\s*-\s*/, '')}
               items={numberedRows.map(({ recording }) => ({
                 id: recording.id,
                 title: recording.title || recording.name,
-                rabbi: recording.rabbiName || activeSpeaker?.name || 'Shivti',
+                rabbi: recording.rabbiName || selectedSpeaker?.name || 'Shivti',
                 series: activeSeries.name,
                 recordedAt: recording.recordedAt,
                 recordingDate: (recording as Recording & { recordingDate?: string }).recordingDate,
