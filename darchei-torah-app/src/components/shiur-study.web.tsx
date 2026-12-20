@@ -135,11 +135,10 @@ function transcriptRuns(text: string) {
     if (prior?.direction === direction && !/[\r\n]/u.test(text.slice(prior.end, start))) prior.end = end;
     else spans.push({direction, start, end});
   }
-  const first = text.replace(/^\s*(?:\[[^\]\r\n]{1,60}\]\s*)+/u, '').match(/\p{L}/u);
-  // A short opening quotation should not reverse the entire paragraph.
   const latin=(text.match(/\p{Script=Latin}/gu)||[]).length;
   const rtl=(text.match(/[\p{Script=Hebrew}\p{Script=Arabic}]/gu)||[]).length;
-  const base = latin >= rtl * 0.7 && latin > 0 ? 'ltr' : rtl > latin * 1.4 ? 'rtl' : first ? (rtlScript.test(first[0]) ? 'rtl' : 'ltr') : spans[0]?.direction ?? 'ltr';
+  // Keep every transcript paragraph strictly LTR (including punctuation) unless it is purely Hebrew/Arabic.
+  const base: 'ltr'|'rtl' = latin === 0 && rtl > 0 ? 'rtl' : 'ltr';
   const mixed = spans.some(span => span.direction === 'rtl') && spans.some(span => span.direction === 'ltr');
   return {base, spans: mixed ? spans : []};
 }
@@ -206,6 +205,12 @@ function groupCueLines(cues: Cue[]): Cue[][][] {
   }
   lineCache.set(cues, grouped);
   return grouped;
+}
+
+function splitEdgePunct(word: string): [string, string, string] {
+  const match = word.match(/^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u);
+  if (!match || !match[2]) return ['', word, ''];
+  return [match[1], match[2], match[3]];
 }
 
 function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number}) {
@@ -312,17 +317,47 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
   },[cues,onUserScroll,player,selected,shown,syncNonce]);
 
   return <div ref={root} className="sh-timed" onClick={handleClick}>
-    {lines.slice(0,shown).map((line,i)=><p key={i} dir="ltr">
-      {line.map((phrase,j)=><Fragment key={j}>
-        {j>0 && ' '}
-        <bdi dir={hasHebrewChar(phrase[0].word)?'rtl':'ltr'}>
-          {phrase.map(({word,start},k)=><Fragment key={k}>
-            {k>0 && ' '}
-            <button type="button" data-s={start} disabled={!selected && !onPlay}>{word}</button>
-          </Fragment>)}
-        </bdi>
-      </Fragment>)}
-    </p>)}
+    {lines.slice(0,shown).map((line,i)=>{
+      const hasLatin = line.some(phrase => phrase.some(c => /\p{Script=Latin}/u.test(c.word)));
+      const pDir: 'ltr'|'rtl' = hasLatin ? 'ltr' : 'rtl';
+      return <p key={i} dir={pDir}>
+      {line.map((phrase,j)=>{
+        const isHeb = hasHebrewChar(phrase[0].word);
+        if (!isHeb || pDir === 'rtl') {
+          return <Fragment key={j}>
+            {j>0 && ' '}
+            <bdi dir={isHeb?'rtl':'ltr'}>
+              {phrase.map(({word,start},k)=><Fragment key={k}>
+                {k>0 && ' '}
+                <button type="button" data-s={start} disabled={!selected && !onPlay}>{word}</button>
+              </Fragment>)}
+            </bdi>
+          </Fragment>;
+        }
+        const [firstLead, firstCore, firstTrail] = splitEdgePunct(phrase[0].word);
+        const [lastLead, lastCore, lastTrail] = splitEdgePunct(phrase[phrase.length - 1].word);
+        return <Fragment key={j}>
+          {j>0 && ' '}
+          {firstLead && <bdi dir="ltr">{firstLead}</bdi>}
+          <bdi dir="rtl">
+            {phrase.map(({word,start},k)=>{
+              const displayWord = phrase.length === 1
+                ? firstCore
+                : k === 0
+                  ? firstCore + firstTrail
+                  : k === phrase.length - 1
+                    ? lastLead + lastCore
+                    : word;
+              return <Fragment key={k}>
+                {k>0 && ' '}
+                <button type="button" data-s={start} disabled={!selected && !onPlay}>{displayWord}</button>
+              </Fragment>;
+            })}
+          </bdi>
+          {(phrase.length === 1 ? firstTrail : lastTrail) && <bdi dir="ltr">{phrase.length === 1 ? firstTrail : lastTrail}</bdi>}
+        </Fragment>;
+      })}
+    </p>;})}
   </div>;
 }
 
