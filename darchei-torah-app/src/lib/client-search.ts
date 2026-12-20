@@ -1,5 +1,7 @@
 import { safeRecordingTimestamp } from './public-recordings';
 
+const naturalCompare = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+
 const aliases: Record<string, string> = {
   shabbos: 'shabbat',
   shabbath: 'shabbat',
@@ -13,6 +15,25 @@ const aliases: Record<string, string> = {
   tefillin: 'tefilin',
   kiddushin: 'kidushin',
   tefillah: 'tefila',
+  // Common Hebrew terms so Library search finds them alongside English
+  'חלום': 'dream',
+  'חלומות': 'dream',
+  'שבת': 'shabbat',
+  'קידושין': 'kidushin',
+  'תשובה': 'teshuva',
+  'תפילה': 'tefila',
+  'תפלה': 'tefila',
+  'חנוכה': 'hanukkah',
+  'פסח': 'pesach',
+  'פורים': 'purim',
+  'סוכות': 'sukkot',
+  'יוסף': 'yosef',
+  'ויגש': 'vayigash',
+  'ויחי': 'vayechi',
+  'מקץ': 'miketz',
+  'וישב': 'vayeshev',
+  'שמות': 'shemos',
+  'בראשית': 'bereshit',
 };
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'on', 'about', 'by', 'with', 'and', 'of', 'shiur', 'shiurim', 'rabbi', 'rav', 'reb']);
@@ -127,7 +148,13 @@ function getIndexedRows(recordings: any[], collections: any[]): IndexedRow[] {
   const rabbiSet = new Set<string>();
   const categorySet = new Set<string>();
   const collectionSet = new Set<string>();
-  cachedRows = recordings.map((recording) => {
+  cachedRows = recordings
+    // Hide corrupted/test 0:06 junk recordings from search
+    .filter((recording) => {
+      const dur = Number(recording?.durationSeconds);
+      return !(dur > 0 && dur < 15);
+    })
+    .map((recording) => {
     const categories = [...new Set([recording.category, ...(recording.categoryPath || []).map((item: any) => item.name)].filter(Boolean))] as string[];
     const groups = memberships.get(recording.id) || (recording.collection ? [recording.collection] : []);
     if (recording.rabbiName) rabbiSet.add(recording.rabbiName);
@@ -273,11 +300,14 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
   });
 
   selected.sort((a, b) => {
-    if (options.sort === 'title') return String(a.row.recording.title || '').localeCompare(String(b.row.recording.title || ''));
-    if (options.sort === 'shortest') return (Number(a.row.recording.durationSeconds) || Infinity) - (Number(b.row.recording.durationSeconds) || Infinity);
-    if (options.sort === 'oldest') return a.row.dateMs - b.row.dateMs;
-    if (options.sort === 'newest') return b.row.dateMs - a.row.dateMs;
-    return b.score - a.score || b.row.dateMs - a.row.dateMs;
+    const titleA = String(a.row.recording.title || '');
+    const titleB = String(b.row.recording.title || '');
+    if (options.sort === 'title') return naturalCompare(titleA, titleB) || String(a.row.recording.id || '').localeCompare(String(b.row.recording.id || ''));
+    if (options.sort === 'shortest') return (Number(a.row.recording.durationSeconds) || Infinity) - (Number(b.row.recording.durationSeconds) || Infinity) || naturalCompare(titleA, titleB);
+    if (options.sort === 'oldest') return a.row.dateMs - b.row.dateMs || naturalCompare(titleA, titleB);
+    if (options.sort === 'newest') return b.row.dateMs - a.row.dateMs || naturalCompare(titleA, titleB);
+    // Natural numeric sort as tie-breaker so Kiddushin 1, 2, 10, 11, 20 stay in proper order!
+    return b.score - a.score || (query ? naturalCompare(titleA, titleB) : b.row.dateMs - a.row.dateMs) || String(a.row.recording.id || '').localeCompare(String(b.row.recording.id || ''));
   });
 
   return {

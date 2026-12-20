@@ -16,6 +16,50 @@ const MIN_VEC_WITH_PHRASE = 0.22;
 const RELATIVE_VEC_DROP = 0.14;
 const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
 
+let cachedSummariesByRec = null;
+const summaryResultCache = new Map();
+const MAX_SUMMARY_CACHE = 120;
+
+function loadSummaryLayer() {
+  if (cachedSummariesByRec) return cachedSummariesByRec;
+  const map = new Map();
+  const base = path.join(process.cwd(), 'public');
+  const readJson = (name) => {
+    try {
+      const p = path.join(base, name);
+      if (!fs.existsSync(p)) return {};
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const summaries = readJson('shivti-summaries.json');
+  const chazara = readJson('shivti-chazara.json');
+  const chapters = readJson('shivti-chapters.json');
+  const allIds = new Set([...Object.keys(summaries || {}), ...Object.keys(chazara || {}), ...Object.keys(chapters || {})]);
+  for (const id of allIds) {
+    const s = summaries?.[id] || {};
+    const cz = chazara?.[id] || {};
+    const chList = Array.isArray(chapters?.[id]) ? chapters[id] : [];
+    const parts = [
+      s.title || '',
+      s.subtitle || '',
+      cz.kasha || '',
+      Array.isArray(cz.mehalech) ? cz.mehalech.join(' ') : '',
+      cz.nafkaMina || '',
+      chList.map((c) => c?.label || '').join(' '),
+    ];
+    map.set(id, {
+      title: s.title || '',
+      subtitle: s.subtitle || '',
+      normText: normalizeForMatch(parts.join(' ')),
+      chapters: chList,
+    });
+  }
+  cachedSummariesByRec = map;
+  return map;
+}
+
 const EN_STOP_WORDS = new Set([
   'the', 'a', 'an', 'of', 'to', 'in', 'is', 'are', 'was', 'were', 'been', 'being',
   'with', 'for', 'and', 'or', 'not', 'that', 'this', 'it', 'as', 'at', 'by', 'on',
@@ -322,7 +366,8 @@ function expandTerms(topicQuery, index) {
     if (!hasCorpusHit) {
       // Problem 8: skip fuzzy matching for short Hebrew words (<4 letters)
       const isHeb = isHebrewWord(tok);
-      const maxDist = isHeb ? (tok.length >= 4 ? 1 : 0) : tok.length >= 8 ? 2 : tok.length >= 5 ? 1 : 0;
+      // Never fuzzy-match Hebrew/Aramaic words under 5 letters (avoids מנלן->מנין, מיגו->מינו).
+      const maxDist = isHeb ? (tok.length >= 5 ? 1 : 0) : tok.length >= 8 ? 2 : tok.length >= 5 ? 1 : 0;
       if (maxDist > 0) {
         let best = null;
         let bestDist = maxDist + 1;
@@ -402,40 +447,57 @@ async function readJsonBody(req) {
 
 async function summarizeHits(query, hits, apiKey) {
   const top = hits.slice(0, TOP_K);
+  const cacheKey = `${query.toLowerCase()}::${top.map((h) => `${h.recordingId}:${h.startSec}`).join(',')}`;
+  if (summaryResultCache.has(cacheKey)) {
+    return summaryResultCache.get(cacheKey);
+  }
+  const summaryLayer = loadSummaryLayer();
   const context = top
-    .map((h, i) => `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):\n${String(h.snippet || '').slice(0, 420)}`)
+    .map((h, i) => {
+      const sl = summaryLayer.get(h.recordingId);
+      const metaHint = sl?.subtitle ? `\nShiur focus: ${sl.subtitle}` : '';
+      return `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):${metaHint}\n${String(h.snippet || '').slice(0, 420)}`;
+    })
     .join('\n\n');
 
-  const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: NVIDIA_MODEL,
-      chat_template_kwargs: { enable_thinking: false },
-      temperature: 0.2,
-      max_tokens: 900,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are a careful Torah library assistant. The user searched the shiur transcripts for a specific query. ' +
-            'For EACH numbered transcript excerpt below, write a concise 1-to-2 sentence summary that:\n' +
-            '1. Clearly explains HOW that specific excerpt connects to the user\'s search query (even if the connection is conceptual or uses a related Hebrew/English term).\n' +
-            '2. Summarizes what the Rabbi says right at that moment (what the listener is about to jump to).\n' +
-            'Be direct and specific — never start with filler like "This excerpt discusses". ' +
-            'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
-            'Respond with ONLY valid JSON in this exact shape: {"summaries":["summary for [1]","summary for [2]",...]} with one entry per excerpt in exact order.',
-        },
-        {
-          role: 'user',
-          content: `User's search query: "${query}"\n\nExcerpts (${top.length} total):\n${context}`,
-        },
-      ],
-    }),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  let res;
+  try {
+    res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: NVIDIA_MODEL,
+        chat_template_kwargs: { enable_thinking: false },
+        temperature: 0.2,
+        max_tokens: 900,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a careful Torah library assistant. The user searched the shiur transcripts for a specific query. ' +
+              'For EACH numbered transcript excerpt below, write a concise 1-to-2 sentence summary that:\n' +
+              '1. Clearly explains HOW that specific excerpt connects to the user\'s search query (even if the connection is conceptual or uses a related Hebrew/English term).\n' +
+              '2. Summarizes what the Rabbi says right at that moment (what the listener is about to jump to).\n' +
+              'Be direct and specific — never start with filler like "This excerpt discusses". ' +
+              'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
+              'Respond with ONLY valid JSON in this exact shape: {"summaries":["summary for [1]","summary for [2]",...]} with one entry per excerpt in exact order.',
+          },
+          {
+            role: 'user',
+            content: `User's search query: "${query}"\n\nExcerpts (${top.length} total):\n${context}`,
+          },
+        ],
+      }),
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     const err = await res.text();
     throw new Error(`Summary API error (${res.status}): ${err.slice(0, 200)}`);
@@ -445,7 +507,13 @@ async function summarizeHits(query, hits, apiKey) {
   const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const parsed = JSON.parse(jsonText);
   const arr = Array.isArray(parsed?.summaries) ? parsed.summaries : Array.isArray(parsed) ? parsed : [];
-  return top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
+  const out = top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
+  if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
+    const firstKey = summaryResultCache.keys().next().value;
+    if (firstKey !== undefined) summaryResultCache.delete(firstKey);
+  }
+  summaryResultCache.set(cacheKey, out);
+  return out;
 }
 
 export default async function handler(req, res) {
@@ -565,7 +633,7 @@ export default async function handler(req, res) {
         vecScore: null,
         kwScore: 0,
         phraseMatch: false,
-        confidence: 'Strong',
+        confidence: 'Related',
         matchedTerms: [],
         matchReason: 'rabbi',
       });
@@ -622,7 +690,7 @@ export default async function handler(req, res) {
       if (dot > bestVec) bestVec = dot;
       if (dot >= MIN_VEC_WITH_PHRASE) scored.push({ idx, score: dot });
     }
-    scored.sort((a, b) => b.score - a.score);
+    scored.sort((a, b) => b.score - a.score || chunks[a.idx].recordingId.localeCompare(chunks[b.idx].recordingId) || chunks[a.idx].startSec - chunks[b.idx].startSec);
     vecRanked = scored;
   }
 
@@ -646,7 +714,8 @@ export default async function handler(req, res) {
 
     if (isExactPhrase) {
       phraseMatches.add(idx);
-      idfSum += 4.5;
+      const phraseWords = normPhrase.split(' ').filter(Boolean).length;
+      idfSum += phraseWords >= 3 ? 11 : 5.5;
       hasDistinctive = true;
     }
 
@@ -692,7 +761,7 @@ export default async function handler(req, res) {
       kwScored.push({ idx, score: idfSum });
     }
   }
-  kwScored.sort((a, b) => b.score - a.score);
+  kwScored.sort((a, b) => b.score - a.score || chunks[a.idx].recordingId.localeCompare(chunks[b.idx].recordingId) || chunks[a.idx].startSec - chunks[b.idx].startSec);
 
   // Reciprocal Rank Fusion + Problem 6 distinctive-term coverage gate
   const vecCutoff = Math.max(MIN_VEC_SCORE, bestVec - RELATIVE_VEC_DROP);
@@ -713,11 +782,13 @@ export default async function handler(req, res) {
     if (vs < vecCutoff && !isPhrase && !hasDistinctive) continue;
     if (!hasDistinctive && vs < vecCutoff) continue;
 
-    let bonus = isPhrase ? 0.020 : 0;
+    let bonus = isPhrase ? (normPhrase.split(' ').filter(Boolean).length >= 3 ? 0.055 : 0.025) : 0;
     const normTitle = normalizeForMatch(displayTitles[idx]);
-    if (strippedPhrase.length >= 4 && normTitle.includes(strippedPhrase)) bonus += 0.025;
-    else if (normPhrase.length >= 4 && normTitle.includes(normPhrase)) bonus += 0.025;
-    if (hasDistinctive) bonus += Math.min(0.012, (kwScores.get(idx) || 0) * 0.0018);
+    const sl = loadSummaryLayer().get(chunks[idx].recordingId);
+    const titleExact = (strippedPhrase.length >= 4 && normTitle.includes(strippedPhrase)) || (normPhrase.length >= 4 && normTitle.includes(normPhrase));
+    if (titleExact) bonus += 0.032;
+    else if (sl && strippedPhrase.length >= 4 && sl.normText.includes(strippedPhrase)) bonus += 0.016;
+    if (hasDistinctive) bonus += Math.min(0.014, (kwScores.get(idx) || 0) * 0.0018);
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1) + bonus);
   }
 
@@ -731,12 +802,23 @@ export default async function handler(req, res) {
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
   }
 
-  // Sort strictly by final fused score & deduplicate (max MAX_PER_SHIUR per recordingId).
-  const rankedAll = [...rrfScores.entries()].sort((a, b) => b[1] - a[1]);
+  // Sort deterministically by final fused score & deduplicate (max MAX_PER_SHIUR per recordingId).
+  const rankedAll = [...rrfScores.entries()].sort((a, b) =>
+    b[1] - a[1] ||
+    chunks[a[0]].recordingId.localeCompare(chunks[b[0]].recordingId) ||
+    chunks[a[0]].startSec - chunks[b[0]].startSec
+  );
+  const topFusedScore = rankedAll[0]?.[1] || 0;
   const perShiur = new Map();
   const fused = [];
   for (const entry of rankedAll) {
-    const recId = chunks[entry[0]].recordingId;
+    const idx = entry[0];
+    const score = entry[1];
+    // Cut off weak padding below strong matches (unless exact phrase match).
+    if (fused.length >= 3 && topFusedScore >= 0.038 && score < topFusedScore * 0.42 && !phraseMatches.has(idx)) {
+      continue;
+    }
+    const recId = chunks[idx].recordingId;
     const count = perShiur.get(recId) || 0;
     if (count >= MAX_PER_SHIUR) continue;
     perShiur.set(recId, count + 1);
@@ -752,6 +834,9 @@ export default async function handler(req, res) {
     const matchedTerms = matchedTermsMap.get(idx) || [];
     const snippetTerms = isPhrase ? [topicQuery, ...matchedTerms] : matchedTerms;
     const matchReason = isPhrase ? 'phrase' : matchedTerms.length > 0 ? 'terms' : 'semantic';
+    const normTitle = normalizeForMatch(displayTitles[idx]);
+    const isTitleHit = (strippedPhrase.length >= 4 && normTitle.includes(strippedPhrase)) || (normPhrase.length >= 4 && normTitle.includes(normPhrase));
+    const confidence = isTitleHit ? 'Strong' : classifyConfidence(vs, kw, isPhrase);
     return {
       recordingId: c.recordingId,
       title: displayTitles[idx],
@@ -763,7 +848,7 @@ export default async function handler(req, res) {
       vecScore: usedVectors ? Number(vs.toFixed(4)) : null,
       kwScore: Number(kw.toFixed(2)),
       phraseMatch: isPhrase,
-      confidence: classifyConfidence(vs, kw, isPhrase),
+      confidence,
       matchedTerms,
       matchReason,
     };

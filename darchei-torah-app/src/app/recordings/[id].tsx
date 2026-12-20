@@ -8,7 +8,8 @@ import { ActivityIndicator, Platform, Pressable, SafeAreaView, ScrollView, Style
 import { Image } from 'expo-image';
 import { useListenerActions, useListenerLibrary, useListenerPlayback } from '@/components/listener-provider';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
-import { recordingFolderLabel, toListenerRecording } from '@/lib/public-recordings';
+import { recordingFolderLabel, safeRecordingTimestamp, toListenerRecording } from '@/lib/public-recordings';
+import { useThemeMode } from '@/lib/theme-mode';
 import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel, type RecordingBrowseMetadata } from '@/components/recording-browse-metadata';
 import { apiUrl } from '@/lib/api';
 import { ShiurStudy, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
@@ -95,6 +96,7 @@ export default function RecordingDetailsPage() {
     const list = [toListenerRecording(recording), ...related.map(toListenerRecording)];
     play(list[0], list, startAtParam);
   }, [recording, related, startAtParam, play]);
+  const [themeMode] = useThemeMode();
   const [chapters, setChapters] = useState<ShiurChapter[]>([]);
   const [vecRelated, setVecRelated] = useState<Array<{ recording: Recording; crossRabbi: boolean; sim: number }>>([]);
   const [shiurSummary, setShiurSummary] = useState<ShiurSummary | null>(null);
@@ -124,6 +126,27 @@ export default function RecordingDetailsPage() {
     });
     return () => { active = false; };
   }, [validId]);
+
+  const cleanRelated = (() => {
+    const raw = (related || []).filter((item) => {
+      if (!item || item.id === recording?.id) return false;
+      const dur = Number(item.durationSeconds);
+      if (dur > 0 && dur < 15) return false;
+      return true;
+    });
+    const curCat = (recording?.category || '').trim().toLowerCase();
+    const sameCat = curCat ? raw.filter((item) => (item.category || '').trim().toLowerCase() === curCat) : [];
+    const pool = sameCat.length >= 2 ? sameCat : raw;
+    return [...pool].sort((a, b) => {
+      const tb = safeRecordingTimestamp((b as any).recordingDate || (b as any).englishDate);
+      const ta = safeRecordingTimestamp((a as any).recordingDate || (a as any).englishDate);
+      return tb - ta || a.id.localeCompare(b.id);
+    });
+  })();
+  const cleanVecRelated = [...vecRelated].filter(({ recording: item }) => {
+    const dur = Number(item.durationSeconds);
+    return !(dur > 0 && dur < 15);
+  }).sort((a, b) => b.sim - a.sim || a.recording.id.localeCompare(b.recording.id));
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
   const queuedSet = recording ? [toListenerRecording(recording), ...related.map(toListenerRecording)] : [];
   const startStudyAudio = () => {
@@ -225,11 +248,11 @@ export default function RecordingDetailsPage() {
         </View>
       </View>
     )}
-    {(vecRelated.length > 0 || related.length > 0) && (
+    {(cleanVecRelated.length > 0 || cleanRelated.length > 0) && (
       <>
-        <Text style={styles.heading}>{vecRelated.length > 0 ? 'Related shiurim (by topic)' : 'Related recordings'}</Text>
-        {(vecRelated.length > 0
-          ? vecRelated.map(({ recording: item, crossRabbi }) => (
+        <Text style={styles.heading}>{cleanVecRelated.length > 0 ? 'Related shiurim (by topic)' : 'Related recordings'}</Text>
+        {(cleanVecRelated.length > 0
+          ? cleanVecRelated.map(({ recording: item, crossRabbi }) => (
             <View key={item.id} style={styles.related}>
               <Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild>
                 <Pressable accessibilityRole="link">
@@ -242,13 +265,14 @@ export default function RecordingDetailsPage() {
               </View>
             </View>
           ))
-          : related.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>))}
+          : cleanRelated.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>))}
       </>
     )}
     <ContributorFooter /></ScrollView>
     {Platform.OS === 'web' && activeSource && (
       <SourceReaderModal
         source={activeSource}
+        theme={themeMode === 'dark' ? 'night' : 'day'}
         onJumpToTime={recording ? (sec) => {
           play(toListenerRecording(recording), queuedSet, sec);
           if (hasFullTranscript(recording.id)) {

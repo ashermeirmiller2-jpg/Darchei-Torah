@@ -874,19 +874,23 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
   const readPosition=useCallback(()=>{
     const el=body.current;
     if(!el)return 0;
-    return Math.min(1,Math.max(0,el.scrollTop/Math.max(1,el.scrollHeight-el.clientHeight)));
+    const max=el.scrollHeight-el.clientHeight;
+    if(max<=4)return 0;
+    return Math.min(1,Math.max(0,el.scrollTop/max));
   },[]);
   useEffect(()=>{
-    setTool(null);setQuery('');setHits([]);setIndex(0);
+    setTool(null);setQuery('');setHits([]);setIndex(0);setPlace(0);
     const el=body.current;
     if(!el||progress!=='loaded')return;
     const mark=getNumber(editionKey+':bookmark',-1);
     setSaved(mark<0?null:mark);
     const ratio=getNumber(editionKey);
-    if(ratio>0)jump(ratio);
+    const clamped=ratio>=0.98?0:ratio;
+    if(clamped>0)jump(clamped);
+    else el.scrollTop=0;
     setPlace(readPosition());
     let pending=readPosition(),timer:ReturnType<typeof setTimeout>|undefined;
-    function store(){saveNumber(editionKey,pending)}
+    function store(){saveNumber(editionKey,pending>=0.98?0:pending)}
     function scroll(){pending=readPosition();setPlace(pending);clearTimeout(timer);timer=setTimeout(store,250)}
     el.addEventListener('scroll',scroll);
     return ()=>{el.removeEventListener('scroll',scroll);clearTimeout(timer);store()};

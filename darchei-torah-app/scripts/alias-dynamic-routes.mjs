@@ -19,3 +19,10 @@ for (const [sourceRel, targetRel] of aliases) {
     fs.copyFileSync(sourcePath, targetPath);
   }
 }
+
+// Serve Shivti's styled +not-found page instead of a raw Vercel 404 on unknown paths.
+const notFoundSrc = path.join(distDir, '+not-found.html');
+const notFoundDst = path.join(distDir, '404.html');
+if (fs.existsSync(notFoundSrc)) {
+  fs.copyFileSync(notFoundSrc, notFoundDst);
+}
