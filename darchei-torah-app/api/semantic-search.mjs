@@ -10,10 +10,10 @@ const MAX_PER_SHIUR = 1;
 
 // Calibrated from live 512d index (Dec 19 benchmark):
 // noise max ~0.258, real/niche Torah queries >= 0.352.
-const MIN_VEC_SCORE = 0.30;
+const MIN_VEC_SCORE = 0.36;
 const MIN_VEC_HIGH_SEMANTIC = 0.56;
 const MIN_VEC_WITH_PHRASE = 0.22;
-const RELATIVE_VEC_DROP = 0.14;
+const RELATIVE_VEC_DROP = 0.12;
 const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
 
 let cachedSummariesByRec = null;
@@ -773,14 +773,11 @@ export default async function handler(req, res) {
     const isPhrase = phraseMatches.has(idx);
     const hasDistinctive = distinctiveHitSet.has(idx);
 
-    if (isMultiWord && groups.length > 0) {
-      // Multi-word query MUST contain a distinctive term OR clear high semantic bar.
-      if (!hasDistinctive && vs < MIN_VEC_HIGH_SEMANTIC) continue;
-    } else if (groups.length === 1) {
-      if (!hasDistinctive && vs < MIN_VEC_SCORE) continue;
-    }
+    // Require either a distinctive term/phrase match OR strong semantic similarity (>= 0.50).
+    // This eliminates Weak off-topic padding for nonsense/missing queries like xyzzy, מנלן, מיגו.
+    if (!hasDistinctive && !isPhrase && vs < 0.50) continue;
+    if (isMultiWord && groups.length > 0 && !hasDistinctive && vs < MIN_VEC_HIGH_SEMANTIC) continue;
     if (vs < vecCutoff && !isPhrase && !hasDistinctive) continue;
-    if (!hasDistinctive && vs < vecCutoff) continue;
 
     let bonus = isPhrase ? (normPhrase.split(' ').filter(Boolean).length >= 3 ? 0.055 : 0.025) : 0;
     const normTitle = normalizeForMatch(displayTitles[idx]);
