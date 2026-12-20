@@ -162,7 +162,7 @@ export function SourceReaderModal({
       return next;
     });
     try {
-      const res = await fetch(`/api/source-text?ref=${encodeURIComponent(ref)}&mode=interlinear&seg=${segIndex}&v=2`);
+      const res = await fetch(`/api/source-text?ref=${encodeURIComponent(ref)}&mode=interlinear&seg=${segIndex}&v=3`);
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || 'Could not generate interlinear glosses.');
       const result: InterlinearResult = {

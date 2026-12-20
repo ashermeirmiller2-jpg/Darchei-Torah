@@ -16,28 +16,52 @@ function cacheSet(map, key, value) {
 
 function decodeHtmlEntities(str) {
   return String(str || '')
-    .replace(/&nbsp;/gi, ' ')
+    .replace(/&(nbsp|thinsp|ensp|emsp);/gi, ' ')
+    .replace(/&(zwnj|zwj|lrm|rlm|shy);/gi, '')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&hellip;/gi, '…')
+    .replace(/&rsquo;/gi, '’')
+    .replace(/&lsquo;/gi, '‘')
+    .replace(/&rdquo;/gi, '”')
+    .replace(/&ldquo;/gi, '“')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+      const code = parseInt(h, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
     .replace(/&#(\d+);/g, (_, n) => {
       const code = Number(n);
       return Number.isFinite(code) ? String.fromCodePoint(code) : '';
     });
 }
 
+function normalizeHebrewMarks(str) {
+  return String(str || '')
+    // Replace rare kamatz katan (U+05C7) with standard kamatz (U+05B8) so fallback fonts never show tofu/dotted circles.
+    .replace(/\u05c7/g, '\u05b8')
+    // Strip cantillation marks (te'amim) that can clutter or break interlinear word tiles.
+    .replace(/[\u0591-\u05af]/g, '')
+    // Strip invisible BiDi / zero-width control chars.
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+}
+
 function cleanSefariaHtml(raw) {
   if (!raw) return '';
   let s = String(raw);
-  // Drop embedded footnote/commentator markers like <i data-commentator="Be'er HaGolah" ...></i>
+  // Drop HTML comments and embedded footnote/commentator markers like <i data-commentator="Be'er HaGolah" ...></i>
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
   s = s.replace(/<i\b[^>]*\bdata-commentator="[^"]*"[^>]*>[\s\S]*?<\/i>/gi, '');
   s = s.replace(/<sup\b[^>]*class="footnote-marker"[^>]*>[\s\S]*?<\/sup>/gi, '');
   s = s.replace(/<i\b[^>]*class="footnote"[^>]*>[\s\S]*?<\/i>/gi, '');
   s = s.replace(/<br\s*\/?>/gi, '\n');
   s = s.replace(/<[^>]+>/g, '');
   s = decodeHtmlEntities(s);
+  s = normalizeHebrewMarks(s);
   s = s.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
   return s;
 }
@@ -226,7 +250,9 @@ async function generateInterlinearPairs(he, enContext, refLabel) {
         } else if (direct) {
           en = direct.en;
         }
-        return { he: word, en: en.replace(/\//g, ' ').replace(/\s+/g, ' ').trim() };
+        const cleanEn = en.replace(/\//g, ' ').replace(/\s+/g, ' ').trim();
+        const isPurePunct = !/[\p{L}\p{N}]/u.test(word);
+        return { he: word, en: isPurePunct ? '' : cleanEn };
       });
     })
   );
