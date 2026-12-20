@@ -3,7 +3,8 @@ import { Link } from 'expo-router';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PublicHeader } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
-import { formatChapterTime } from '@/lib/shiur-insights';
+import { formatChapterTime, type ShiurSourceRef } from '@/lib/shiur-insights';
+import { SourceReaderModal } from '@/components/source-reader-modal';
 
 type SourceCitation = {
   id: string;
@@ -38,6 +39,7 @@ export default function SourcesIndexPage() {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('All');
   const [limit, setLimit] = useState(60);
+  const [activeSource, setActiveSource] = useState<ShiurSourceRef | null>(null);
 
   useEffect(() => {
     if (Platform.OS !== 'web') { setLoading(false); return; }
@@ -123,24 +125,38 @@ export default function SourcesIndexPage() {
                     </Text>
                   </View>
                   {Platform.OS === 'web' && (
-                    <a
-                      href={entry.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        backgroundColor: '#edf5f4',
-                        color: '#086368',
-                        border: '1px solid #bad0d0',
-                        borderRadius: 999,
-                        padding: '6px 12px',
-                        fontSize: 12,
-                        fontWeight: 700,
-                        textDecoration: 'none',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      Read on Sefaria ↗
-                    </a>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setActiveSource({ label: entry.label, ref: entry.ref, heRef: entry.heRef, url: entry.url, category: entry.category })}
+                        style={{
+                          backgroundColor: '#086368',
+                          borderRadius: 999,
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                        }}
+                      >
+                        <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>Interlinear &amp; Translation</Text>
+                      </Pressable>
+                      <a
+                        href={entry.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          backgroundColor: '#edf5f4',
+                          color: '#086368',
+                          border: '1px solid #bad0d0',
+                          borderRadius: 999,
+                          padding: '6px 12px',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          textDecoration: 'none',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        Sefaria ↗
+                      </a>
+                    </View>
                   )}
                 </View>
                 <View style={styles.citations}>
@@ -168,6 +184,9 @@ export default function SourcesIndexPage() {
           </View>
         )}
       </View>
+      {Platform.OS === 'web' && activeSource && (
+        <SourceReaderModal source={activeSource} onClose={() => setActiveSource(null)} />
+      )}
     </ScrollView>
   );
 }

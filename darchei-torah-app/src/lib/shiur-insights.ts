@@ -8,6 +8,14 @@ export type ShiurChazara = {
 };
 export type ShiurRelatedItem = { id: string; sim: number; crossRabbi: boolean };
 export type ShiurChapter = { startSec: number; label: string };
+export type ShiurSourceRef = {
+  label: string;
+  ref: string;
+  heRef?: string;
+  url: string;
+  category: string;
+  startSec?: number;
+};
 
 type InsightsBundle = {
   summaries: Record<string, ShiurSummary>;
@@ -15,6 +23,24 @@ type InsightsBundle = {
   related: Record<string, ShiurRelatedItem[]>;
   chapters: Record<string, ShiurChapter[]>;
 };
+
+type SourcesMapPayload = {
+  byRecording?: Record<string, ShiurSourceRef[]>;
+};
+
+let cachedSources: Record<string, ShiurSourceRef[]> | null = null;
+let pendingSources: Promise<Record<string, ShiurSourceRef[]>> | null = null;
+
+export function loadShiurSourcesByRecording(): Promise<Record<string, ShiurSourceRef[]>> {
+  if (typeof window === 'undefined') return Promise.resolve({});
+  if (cachedSources) return Promise.resolve(cachedSources);
+  if (pendingSources) return pendingSources;
+  pendingSources = fetchJsonOrEmpty<SourcesMapPayload>('/shivti-sources.json').then((payload) => {
+    cachedSources = payload?.byRecording || {};
+    return cachedSources;
+  });
+  return pendingSources;
+}
 
 let cached: InsightsBundle | null = null;
 let pending: Promise<InsightsBundle> | null = null;

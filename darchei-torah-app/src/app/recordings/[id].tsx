@@ -13,7 +13,8 @@ import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel, type Rec
 import { apiUrl } from '@/lib/api';
 import { ShiurStudy, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
-import { formatChapterTime, loadShiurInsights, type ShiurChapter, type ShiurRelatedItem, type ShiurSummary } from '@/lib/shiur-insights';
+import { formatChapterTime, loadShiurInsights, loadShiurSourcesByRecording, type ShiurChapter, type ShiurRelatedItem, type ShiurSourceRef, type ShiurSummary } from '@/lib/shiur-insights';
+import { SourceReaderModal } from '@/components/source-reader-modal';
 import { getInstantHome } from '@/lib/instant-catalog';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
@@ -97,7 +98,8 @@ export default function RecordingDetailsPage() {
   const [chapters, setChapters] = useState<ShiurChapter[]>([]);
   const [vecRelated, setVecRelated] = useState<Array<{ recording: Recording; crossRabbi: boolean; sim: number }>>([]);
   const [shiurSummary, setShiurSummary] = useState<ShiurSummary | null>(null);
-  const [onlineSources, setOnlineSources] = useState<Array<{ label: string; ref: string; heRef?: string; url: string; category: string; startSec: number }>>([]);
+  const [onlineSources, setOnlineSources] = useState<ShiurSourceRef[]>([]);
+  const [activeSource, setActiveSource] = useState<ShiurSourceRef | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'web' || !validId) return;
     let active = true;
@@ -116,16 +118,10 @@ export default function RecordingDetailsPage() {
         .filter((x): x is { recording: Recording; crossRabbi: boolean; sim: number } => Boolean(x));
       setVecRelated(resolved);
     });
-    void fetch('/shivti-sources.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (active && Array.isArray(json?.byRecording?.[validId])) {
-          setOnlineSources(json.byRecording[validId]);
-        } else if (active) {
-          setOnlineSources([]);
-        }
-      })
-      .catch(() => {});
+    void loadShiurSourcesByRecording().then((byRec) => {
+      if (!active) return;
+      setOnlineSources(Array.isArray(byRec[validId]) ? byRec[validId] : []);
+    });
     return () => { active = false; };
   }, [validId]);
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
@@ -197,17 +193,20 @@ export default function RecordingDetailsPage() {
         <View style={styles.chaptersList}>
           {onlineSources.map((src, idx) => (
             <View key={`${src.ref}-${idx}`} style={[styles.chapterPill, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-              <a
-                href={src.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: '#086368', fontWeight: 700, fontSize: 13.5, textDecoration: 'none', flex: 1, minWidth: 160 }}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${src.label} with interlinear translation`}
+                onPress={() => setActiveSource(src)}
+                style={{ flex: 1, minWidth: 160 }}
               >
-                {src.label} ↗
-              </a>
+                <Text style={{ color: '#086368', fontWeight: '700', fontSize: 13.5 }}>{src.label}</Text>
+                <Text style={{ color: design.colors.muted, fontSize: 11.5, marginTop: 1 }}>
+                  {src.ref} · Tap for translation &amp; interlinear
+                </Text>
+              </Pressable>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={{ color: design.colors.muted, fontSize: 11.5 }}>{src.category}</Text>
-                {src.startSec > 0 && (
+                {typeof src.startSec === 'number' && src.startSec > 0 && (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -246,6 +245,19 @@ export default function RecordingDetailsPage() {
           : related.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>))}
       </>
     )}
-    <ContributorFooter /></ScrollView></SafeAreaView>;}
+    <ContributorFooter /></ScrollView>
+    {Platform.OS === 'web' && activeSource && (
+      <SourceReaderModal
+        source={activeSource}
+        onJumpToTime={recording ? (sec) => {
+          play(toListenerRecording(recording), queuedSet, sec);
+          if (hasFullTranscript(recording.id)) {
+            studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio });
+          }
+        } : undefined}
+        onClose={() => setActiveSource(null)}
+      />
+    )}
+    </SafeAreaView>;}
   function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
   const styles = StyleSheet.create({ hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginTop: 24, marginBottom: 24, maxWidth: 280, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 }, summarySub: { color: design.colors.muted, fontSize: 16, lineHeight: 24, marginTop: 8 }, chaptersBox: { marginTop: 22, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface }, chaptersHeading: { color: design.colors.ink, fontSize: 14, fontWeight: '800', marginBottom: 10, letterSpacing: 0.3 }, chaptersList: { gap: 7 }, chapterPill: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: design.colors.canvas, borderWidth: 1, borderColor: design.colors.border }, chapterTime: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'], minWidth: 42 }, chapterLabel: { color: design.colors.ink, fontSize: 13.5, fontWeight: '600', flex: 1 }, relatedBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 }, relatedBadge: { color: design.colors.accentInk, backgroundColor: design.colors.tint, fontSize: 10.5, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }, relatedMetaInline: { color: design.colors.muted, fontSize: 12 } });
