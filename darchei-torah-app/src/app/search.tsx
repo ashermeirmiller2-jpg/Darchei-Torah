@@ -136,10 +136,10 @@ export default function SearchPage() {
   const { width } = useWindowDimensions();
   const { playAll } = useListenerActions();
   const wide = width >= 1000;
-  const rabbi = read(params.rabbi); const category = read(params.category); const collection = read(params.collection);
+  const rabbi = read(params.rabbi); const category = read(params.category); const collection = read(params.collection); const series = read(params.series);
   const duration = read(params.duration); const sort = read(params.sort) || 'relevance';
   const from = read(params.from); const to = read(params.to);
-  const active = Object.entries({ rabbi, category, duration, from, to }).filter(([, value]) => value);
+  const active = Object.entries({ rabbi, category, series, duration, from, to }).filter(([, value]) => value);
   useEffect(() => setDraft(q), [q]);
   useEffect(() => { setFromDraft(from); setToDraft(to); }, [from, to]);
   useEffect(() => subscribeCatalogUpdate(() => setCatalogVersion((v) => v + 1)), []);
@@ -258,6 +258,7 @@ export default function SearchPage() {
       const sp = new URLSearchParams({ q: queryText, offset: '0', limit: '10' });
       if (rabbi) sp.set('rabbi', rabbi);
       if (category) sp.set('category', category);
+      if (series) sp.set('series', series);
       fetch(`/api/semantic-search?${sp.toString()}`, { signal: controller.signal })
         .then(async (res) => {
           if (!res.ok) throw new Error('Transcript search is temporarily unavailable.');
@@ -312,7 +313,7 @@ export default function SearchPage() {
         });
     }, 320);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [draft, rabbi, category]);
+  }, [draft, rabbi, category, series]);
   async function loadMoreTranscriptHits() {
     const queryText = draft.trim();
     if (!queryText || transcriptLoadingMore || !transcriptHasMore) return;
@@ -322,6 +323,7 @@ export default function SearchPage() {
       const sp = new URLSearchParams({ q: queryText, offset: String(offset), limit: '10' });
       if (rabbi) sp.set('rabbi', rabbi);
       if (category) sp.set('category', category);
+      if (series) sp.set('series', series);
       const res = await fetch(`/api/semantic-search?${sp.toString()}`);
       if (!res.ok) return;
       const data = await res.json() as { results?: TranscriptHit[]; totalMatches?: number; hasMore?: boolean };
@@ -367,7 +369,7 @@ export default function SearchPage() {
   }
   const choose = (key: string, value: string) => router.setParams({ [key]: value, q: draft.trim() });
   const search = (value = draft) => { setDraft(value); router.setParams({ q: value.trim() }); remember(value); };
-  const clearFilters = () => { router.setParams({ rabbi: '', category: '', collection: '', duration: '', from: '', to: '' }); setDateError(''); };
+  const clearFilters = () => { router.setParams({ rabbi: '', category: '', series: '', collection: '', duration: '', from: '', to: '' }); setDateError(''); };
   function applyDates() {
     const valid = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value);
     if (!valid(fromDraft) || !valid(toDraft) || (fromDraft && toDraft && fromDraft > toDraft)) { setDateError('Use YYYY-MM-DD and put the earlier date first.'); return; }
@@ -394,12 +396,16 @@ export default function SearchPage() {
         {!wide && <Choice label={`Filters${active.length ? ` (${active.length})` : ''}`} selected={filtersOpen} onPress={() => setFiltersOpen((value) => !value)} />}
         <View style={styles.choices}>{sorts.map(([value, label]) => <Choice key={value} label={label} selected={sort === value} onPress={() => choose('sort', value)} />)}</View>
       </View>
-      {active.length > 0 && <View style={styles.activeFilters}>{active.map(([key, value]) => <Choice key={key} label={`${({ rabbi: 'Rabbi', category: 'Category', duration: 'Length', from: 'From', to: 'To' } as Record<string, string>)[key]}: ${key === 'duration' ? durations.find(([id]) => id === value)?.[1] || value : value} ×`} selected onPress={() => choose(key, '')} />)}<Pressable accessibilityRole="button" onPress={clearFilters}><Text style={styles.textAction}>Clear filters</Text></Pressable></View>}
+      {active.length > 0 && <View style={styles.activeFilters}>{active.map(([key, value]) => <Choice key={key} label={`${({ rabbi: '🔒 Rebbe', category: 'Category', series: '🔒 Series', duration: 'Length', from: 'From', to: 'To' } as Record<string, string>)[key]}: ${key === 'duration' ? durations.find(([id]) => id === value)?.[1] || value : value} ×`} selected onPress={() => choose(key, '')} />)}<Pressable accessibilityRole="button" onPress={clearFilters}><Text style={styles.textAction}>Clear lock & filters</Text></Pressable></View>}
       <View style={[styles.workspace, wide && { flexDirection: 'row' }]}>
         {(wide || filtersOpen) && <View style={[styles.filters, wide && { width: 270 }]}>
-          <Text style={styles.filterHeading}>Refine your search</Text>
+          <Text style={styles.filterHeading}>Lock to Rebbe / Series</Text>
           <FilterGroup label="Rabbi" values={filters.rabbis} selected={rabbi} onChoose={(value) => choose('rabbi', value)} />
-          <FilterGroup label="Category" values={filters.categories} selected={category} onChoose={(value) => choose('category', value)} />
+          <FilterGroup label="Category / Series" values={filters.categories} selected={category} onChoose={(value) => choose('category', value)} />
+          <View style={styles.filterGroup}>
+            <Text style={styles.label}>Series keyword lock</Text>
+            <TextInput accessibilityLabel="Lock search to a series name" placeholder="e.g. Kiddushin Iyun" placeholderTextColor={design.colors.muted} value={series} onChangeText={(v) => choose('series', v)} style={styles.smallInput} />
+          </View>
           <View style={styles.filterGroup}><Text style={styles.label}>Listening time</Text><View style={styles.choices}>{durations.map(([value, label]) => <Choice key={value} label={label} selected={duration === value} onPress={() => choose('duration', value)} />)}</View></View>
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}

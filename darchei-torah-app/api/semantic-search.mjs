@@ -621,6 +621,7 @@ export default async function handler(req, res) {
   const q = (reqUrl.searchParams.get('q') || '').trim().slice(0, 300);
   const explicitRabbiFilter = (reqUrl.searchParams.get('rabbi') || '').trim().toLowerCase();
   const categoryFilter = (reqUrl.searchParams.get('category') || '').trim().toLowerCase();
+  const seriesFilter = (reqUrl.searchParams.get('series') || '').trim().toLowerCase();
   const offset = Math.max(0, Math.min(200, Number.parseInt(reqUrl.searchParams.get('offset') || '0', 10) || 0));
   const limit = Math.max(1, Math.min(25, Number.parseInt(reqUrl.searchParams.get('limit') || String(TOP_K), 10) || TOP_K));
 
@@ -665,6 +666,10 @@ export default async function handler(req, res) {
     if (activeRabbi && c.rabbi !== activeRabbi) continue;
     if (explicitRabbiFilter && !c.rabbi.toLowerCase().includes(explicitRabbiFilter)) continue;
     if (categoryFilter && !c.category.toLowerCase().includes(categoryFilter)) continue;
+    if (seriesFilter) {
+      const hay = `${c.category || ''} ${displayTitles[i] || ''} ${c.title || ''}`.toLowerCase();
+      if (!hay.includes(seriesFilter)) continue;
+    }
     candidateIndices.push(i);
   }
 
