@@ -15,6 +15,7 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { countLabel } from '@/lib/category-catalog';
 import { clean } from '@/lib/torah-topics';
+import { BatchDownloadButtons } from '@/components/batch-download-buttons';
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const weekdayPrefix = /^(sunday|monday|tuesday|wednesday|thursday|friday|shabbos|saturday),\s/i;
@@ -314,6 +315,21 @@ export function StructuredCategoryBrowser({
                 Reset
               </button>
             )}
+          </div>
+
+          <div style={{ margin: '10px 0 12px' }}>
+            <BatchDownloadButtons
+              bundleLabel={`${activeSpeaker?.name || ''} - ${activeSeries.name}`.replace(/^\s*-\s*/, '')}
+              items={numberedRows.map(({ recording }) => ({
+                id: recording.id,
+                title: recording.title || recording.name,
+                rabbi: recording.rabbiName || activeSpeaker?.name || 'Shivti',
+                series: activeSeries.name,
+                recordedAt: recording.recordedAt,
+                recordingDate: (recording as Recording & { recordingDate?: string }).recordingDate,
+                hotlineId: recording.hotlineId,
+              }))}
+            />
           </div>
 
           {numberedRows.length > 0 ? (

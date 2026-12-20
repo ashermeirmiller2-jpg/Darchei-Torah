@@ -1,4 +1,5 @@
 import { triggerDownload } from '@/lib/download-recording';
+import { BatchDownloadButtons } from '@/components/batch-download-buttons';
 import { RabbiGallery } from './rabbi-gallery';
 import { TopicTiles } from './category-tiles';
 import { ContributorFooter } from '@/components/contributor-footer';
@@ -577,7 +578,25 @@ function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRa
   return <View style={[styles.section, prominent && styles.featuredSection, prominent && width < 600 && styles.featuredSectionMobile]}>
     {prominent && <Text style={styles.featuredEyebrow}>SELECTED FOR YOUR LISTENING</Text>}
     <SectionTitle title={title} link={link} inverse={prominent} />
-    {subtitle && <View style={styles.shelfSubtitleRow}><Text style={styles.shelfSubtitle}>{subtitle}</Text>{groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}</View>}
+    {subtitle && (
+      <View style={styles.shelfSubtitleRow}>
+        <Text style={styles.shelfSubtitle}>{subtitle}</Text>
+        {groupByRabbi && <Text style={styles.shelfDescription}>Shiurim grouped by Rabbi</Text>}
+        {groupByRabbi && recordings.length >= 2 && (
+          <BatchDownloadButtons
+            bundleLabel={subtitle || title}
+            items={recordings.map((r) => ({
+              id: r.id,
+              title: r.title || r.name,
+              rabbi: r.rabbiName || 'Shivti',
+              series: subtitle || title,
+              recordedAt: r.recordedAt,
+              hotlineId: r.hotlineId,
+            }))}
+          />
+        )}
+      </View>
+    )}
     {groupByRabbi ? (
       Platform.OS === 'web' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 205px), 1fr))', gridAutoRows: '1fr', gap: 12, paddingTop: 4 }}>
