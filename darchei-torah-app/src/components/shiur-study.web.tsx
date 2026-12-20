@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { adminFetch, useAdminSession } from '@/components/admin-shell';
 import { apiUrl } from '@/lib/api';
 import { useListenerActions, useListenerPlayback, useListenerStatus, type ListenerRecording } from '@/components/listener-provider';
+import { formatChapterTime, loadShiurInsights, type ShiurChapter, type ShiurChazara } from '@/lib/shiur-insights';
 
 const packetCache = new Map<string, Packet | null>();
 const packetPending = new Map<string, Promise<Packet | null>>();
@@ -97,7 +98,7 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
     {selected&&typeof document!=='undefined'&&createPortal(<ShiurStudyDrawer key={selected.revision} {...selected} onClose={close}/>,document.body)}
   </StudyContext.Provider>;
 }
-type Mode = 'transcript'|'written';
+type Mode = 'transcript'|'written'|'chazara';
 type Progress = 'idle'|'loading'|'missing'|'error'|'loaded';
 const isRecord=(v: unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
 const txt=(v: unknown, n=12000): v is string => typeof v==='string' && v.trim().length>0 && v.length<=n;
@@ -612,8 +613,20 @@ const styles=`
  #shivti-study-drawer .sh-kicker,#shivti-study-drawer .sh-kicker span,#shivti-study-drawer .sh-byline,#shivti-study-drawer .sh-byline a{color:#444!important}
  #shivti-study-drawer .sh-body{overflow:visible!important;padding:12px 0!important;background:#fff!important;color:#111!important}
  #shivti-study-drawer .sh-edition{border:0!important;box-shadow:none!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+ #shivti-study-drawer[data-reading-mode="chazara"] .sh-chazara{box-shadow:none!important;border:0!important;padding:0!important;margin:0!important;max-width:none!important;page-break-inside:avoid}
  #shivti-study-drawer .sh-timed button[aria-current],#shivti-study-drawer .sh-timed p[data-sync-line="true"]{background:transparent!important;box-shadow:none!important;color:inherit!important;padding:0!important;margin-inline:0!important}
 }
+.sh-chazara{width:calc(100% - 32px);max-width:68ch;margin:18px auto;background:var(--page);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,28px);font-family:system-ui;color:var(--ink)}
+.sh-chazara-kicker{font:800 11px system-ui;letter-spacing:.12em;color:var(--accent);text-transform:uppercase}
+.sh-chazara h2{font:600 clamp(20px,4vw,26px)/1.2 Georgia,serif;margin:6px 0 14px;color:var(--ink)}
+.sh-chazara-block{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.sh-chazara-block h3{font:800 12px system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.sh-chazara-block p{font:400 15px/1.55 Georgia,serif;margin:0}
+.sh-chazara-block ul,.sh-chazara-block ol{margin:4px 0 0;padding-left:20px;font:400 15px/1.55 Georgia,serif}
+.sh-chazara-block li{margin-bottom:4px}
+.sh-chazara-pills{display:flex;flex-wrap:wrap;gap:6px}
+.sh-chazara-pills span{font:600 12.5px system-ui;background:var(--soft);border:1px solid var(--line);color:var(--ink);padding:4px 9px;border-radius:8px}
+.sh-outline-section{font:800 10.5px system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);padding:6px 11px 2px}
 `;
 export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
@@ -707,6 +720,17 @@ const pref='shivti:reader:2:';
 function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:StudyInfo & {onClose:()=>void}){
   const initialCached=packetCache.has(recordingId)?packetCache.get(recordingId)??null:undefined;
   const [mode,setMode]=useState<Mode>('transcript');
+  const [chazaraSheet,setChazaraSheet]=useState<ShiurChazara|null>(null);
+  const [chaptersList,setChaptersList]=useState<ShiurChapter[]>([]);
+  useEffect(()=>{
+    let active=true;
+    void loadShiurInsights().then(bundle=>{
+      if(!active)return;
+      setChazaraSheet(bundle.chazara[recordingId]||null);
+      setChaptersList(bundle.chapters[recordingId]||[]);
+    });
+    return ()=>{active=false;};
+  },[recordingId]);
   const [lang,setLang]=useState<'en'|'he'>(()=>{
     const options=initialCached?.status==='draft'?initialCached.writtenDraft:initialCached?.written;
     return options?.en?'en':options?.he?'he':'en';
@@ -994,6 +1018,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
       <nav className="sh-controls" aria-label="Reading mode">
         <button className="sh-control" aria-pressed={mode==='transcript'} onClick={()=>setMode('transcript')}><Glyph name="transcript"/>Transcript</button>
         <button className="sh-control" aria-pressed={mode==='written'} onClick={()=>setMode('written')}><Glyph name="book"/>Written Shiur</button>
+        {chazaraSheet&&<button className="sh-control" aria-pressed={mode==='chazara'} onClick={()=>setMode('chazara')}><Glyph name="mark"/>Chazara</button>}
       </nav>
     </header>
     {progress==='loaded'&&(mode==='transcript'||display)&&<>
@@ -1004,8 +1029,8 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         <button className="sh-save" aria-label={saved===null?'Bookmark this position':'Move bookmark here'} title={saved===null?'Bookmark this position':'Move bookmark here'} aria-pressed={saved!==null} onClick={()=>{
           const value=readPosition();saveNumber(editionKey+':bookmark',value);setSaved(value);
         }}><Glyph name="mark"/></button>
-        {mode==='transcript'&&<button type="button" aria-label="Print raw transcript" onClick={printCurrentVersion}>
-          <Glyph name="print"/><span>Print</span>
+        {(mode==='transcript'||mode==='chazara')&&<button type="button" aria-label={mode==='chazara'?'Print 1-page Chazara':'Print raw transcript'} onClick={printCurrentVersion}>
+          <Glyph name="print"/><span>{mode==='chazara'?'Print 1-Page':'Print'}</span>
         </button>}
         {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
           <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
@@ -1020,6 +1045,11 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
       </div>}
       {tool==='outline'&&<div className="sh-pop sh-outline">
         <button onClick={()=>{setTool(null);jump(0)}}><Glyph name="up"/>Beginning</button>
+        {chaptersList.length>0&&<>
+          <div className="sh-outline-section">Chapters</div>
+          {chaptersList.map((ch,i)=><button key={'ch-'+i} onClick={()=>{setTool(null);if(!isCurrentAudio)onPlay?.();void player.seekTo(ch.startSec);player.play();}}><small>{formatChapterTime(ch.startSec)}</small><span dir="auto">{ch.label}</span></button>)}
+          <div className="sh-outline-section">Sections</div>
+        </>}
         {outline.map((p,i)=><button key={i} onClick={()=>goTo(p)}><small>{String(i+1).padStart(2,'0')}</small><span dir="auto">{(p.querySelector('h3')||p).textContent?.slice(0,140)}</span></button>)}
       </div>}
       {tool==='type'&&<div className="sh-pop sh-type">
@@ -1041,6 +1071,26 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
               {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
             </div>)}</article>
           </>}
+          {mode==='chazara'&&chazaraSheet&&<article className="sh-chazara" aria-label="1-Page Chazara review sheet">
+            <div className="sh-chazara-kicker">1-Page Chazara Review Sheet</div>
+            <h2>{chazaraSheet.title||title}</h2>
+            <div className="sh-chazara-block">
+              <h3>Core Kasha</h3>
+              <p>{chazaraSheet.kasha}</p>
+            </div>
+            {chazaraSheet.marehMekomos.length>0&&<div className="sh-chazara-block">
+              <h3>Key Mareh Mekomos</h3>
+              <div className="sh-chazara-pills">{chazaraSheet.marehMekomos.map((m,i)=><span key={i}>{m}</span>)}</div>
+            </div>}
+            <div className="sh-chazara-block">
+              <h3>Mehalech</h3>
+              <ol>{chazaraSheet.mehalech.map((step,i)=><li key={i}>{step}</li>)}</ol>
+            </div>
+            {chazaraSheet.nafkaMina&&<div className="sh-chazara-block">
+              <h3>Nafka Mina / Takeaway</h3>
+              <p>{chazaraSheet.nafkaMina}</p>
+            </div>}
+          </article>}
           {mode==='written'&&(progress==='loaded'||progress==='missing')&&<>
             {!display&&<div role="status"><p>The Written Shiur isn’t ready yet.</p><button className="sh-control" onClick={()=>setMode('transcript')}>Return to transcript</button></div>}
             {!!display&&<>

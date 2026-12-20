@@ -1,0 +1,67 @@
+export type ShiurSummary = { title: string; subtitle: string };
+export type ShiurChazara = {
+  title: string;
+  kasha: string;
+  marehMekomos: string[];
+  mehalech: string[];
+  nafkaMina: string;
+};
+export type ShiurRelatedItem = { id: string; sim: number; crossRabbi: boolean };
+export type ShiurChapter = { startSec: number; label: string };
+
+type InsightsBundle = {
+  summaries: Record<string, ShiurSummary>;
+  chazara: Record<string, ShiurChazara>;
+  related: Record<string, ShiurRelatedItem[]>;
+  chapters: Record<string, ShiurChapter[]>;
+};
+
+let cached: InsightsBundle | null = null;
+let pending: Promise<InsightsBundle> | null = null;
+
+const empty: InsightsBundle = { summaries: {}, chazara: {}, related: {}, chapters: {} };
+
+async function fetchJsonOrEmpty<T>(url: string): Promise<T> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return {} as T;
+    return (await res.json()) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+export function loadShiurInsights(): Promise<InsightsBundle> {
+  if (typeof window === 'undefined') return Promise.resolve(empty);
+  if (cached) return Promise.resolve(cached);
+  if (pending) return pending;
+  pending = Promise.all([
+    fetchJsonOrEmpty<Record<string, ShiurSummary>>('/shivti-summaries.json'),
+    fetchJsonOrEmpty<Record<string, ShiurChazara>>('/shivti-chazara.json'),
+    fetchJsonOrEmpty<Record<string, ShiurRelatedItem[]>>('/shivti-related.json'),
+    fetchJsonOrEmpty<Record<string, ShiurChapter[]>>('/shivti-chapters.json'),
+  ]).then(([summaries, chazara, related, chapters]) => {
+    cached = {
+      summaries: summaries || {},
+      chazara: chazara || {},
+      related: related || {},
+      chapters: chapters || {},
+    };
+    return cached;
+  });
+  return pending;
+}
+
+export function getCachedInsights(): InsightsBundle | null {
+  return cached;
+}
+
+export function formatChapterTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+    : `${m}:${String(rem).padStart(2, '0')}`;
+}

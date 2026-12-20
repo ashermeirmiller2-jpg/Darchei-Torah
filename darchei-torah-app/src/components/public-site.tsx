@@ -1,5 +1,6 @@
 import { triggerDownload } from '@/lib/download-recording';
 import { BatchDownloadButtons } from '@/components/batch-download-buttons';
+import { loadShiurInsights, type ShiurSummary } from '@/lib/shiur-insights';
 import { RabbiGallery } from './rabbi-gallery';
 import { TopicTiles } from './category-tiles';
 import { ContributorFooter } from '@/components/contributor-footer';
@@ -504,8 +505,15 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [summary, setSummary] = useState<ShiurSummary | null>(null);
   const first = recordings[0];
-  const title = normalizeRecordingTitle(first.title);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !first?.id) return;
+    let active = true;
+    void loadShiurInsights().then((b) => { if (active) setSummary(b.summaries[first.id] || null); });
+    return () => { active = false; };
+  }, [first?.id]);
+  const title = summary?.title || normalizeRecordingTitle(first.title);
   const recordingListener = useMemo(() => toListenerRecording(first), [first]);
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const rabbiName = first.rabbiName || 'this Rabbi';
@@ -532,6 +540,9 @@ function ParshaUniformCard({ recordings }: { recordings: Recording[] }) {
             </Pressable>
           </Link>
         </View>
+        {summary?.subtitle ? (
+          <Text numberOfLines={2} style={styles.parshaCardSubtitle}>{summary.subtitle}</Text>
+        ) : null}
         <Text numberOfLines={1} style={styles.parshaCardMeta}>
           {[first.durationSeconds ? formatDuration(first.durationSeconds) : '', first.hotlineId ? `Hotline ${first.hotlineId}#` : ''].filter(Boolean).join(' · ') || 'Shiur'}
         </Text>
@@ -594,6 +605,13 @@ function Shelf({ title, recordings, link, prominent = false, subtitle, groupByRa
               hotlineId: r.hotlineId,
             }))}
           />
+        )}
+        {groupByRabbi && Platform.OS === 'web' && (
+          <Link href={'/digest' as never} asChild>
+            <Pressable accessibilityRole="link" style={styles.digestLinkPill}>
+              <Text style={styles.digestLinkText}>Print Erev Shabbos Digest</Text>
+            </Pressable>
+          </Link>
         )}
       </View>
     )}
@@ -1321,6 +1339,9 @@ const styles = StyleSheet.create({
   parshaCardBody: { flex: 1, justifyContent: 'space-between', padding: 12 },
   parshaTitleWrap: { minHeight: 38 },
   parshaCardTitle: { color: design.colors.ink, fontSize: 14, fontWeight: '600', letterSpacing: -0.2, lineHeight: 19 },
+  parshaCardSubtitle: { color: design.colors.muted, fontSize: 11, lineHeight: 15, marginTop: 3 },
+  digestLinkPill: { backgroundColor: design.colors.navy, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  digestLinkText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   parshaCardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
   parshaCardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 10 },
   parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', height: 38, justifyContent: 'space-between', minHeight: 38, paddingHorizontal: 12, width: '100%' },

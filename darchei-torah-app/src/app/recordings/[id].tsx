@@ -13,6 +13,8 @@ import { recordingBrowseHref, RecordingRabbiLabel, RecordingTopicLabel, type Rec
 import { apiUrl } from '@/lib/api';
 import { ShiurStudy, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
+import { formatChapterTime, loadShiurInsights, type ShiurChapter, type ShiurRelatedItem, type ShiurSummary } from '@/lib/shiur-insights';
+import { getInstantHome } from '@/lib/instant-catalog';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
 import { getInstantRecordingDetails, subscribeCatalogUpdate } from '@/lib/instant-catalog';
@@ -92,6 +94,29 @@ export default function RecordingDetailsPage() {
     const list = [toListenerRecording(recording), ...related.map(toListenerRecording)];
     play(list[0], list, startAtParam);
   }, [recording, related, startAtParam, play]);
+  const [chapters, setChapters] = useState<ShiurChapter[]>([]);
+  const [vecRelated, setVecRelated] = useState<Array<{ recording: Recording; crossRabbi: boolean; sim: number }>>([]);
+  const [shiurSummary, setShiurSummary] = useState<ShiurSummary | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !validId) return;
+    let active = true;
+    void loadShiurInsights().then((bundle) => {
+      if (!active) return;
+      setChapters(bundle.chapters[validId] || []);
+      setShiurSummary(bundle.summaries[validId] || null);
+      const recs = getInstantHome<{ recordings?: Recording[] }>()?.recordings || [];
+      const byId = new Map(recs.map((r) => [r.id, r]));
+      const items: ShiurRelatedItem[] = bundle.related[validId] || [];
+      const resolved = items
+        .map((it) => {
+          const rec = byId.get(it.id);
+          return rec ? { recording: rec, crossRabbi: it.crossRabbi, sim: it.sim } : null;
+        })
+        .filter((x): x is { recording: Recording; crossRabbi: boolean; sim: number } => Boolean(x));
+      setVecRelated(resolved);
+    });
+    return () => { active = false; };
+  }, [validId]);
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
   const queuedSet = recording ? [toListenerRecording(recording), ...related.map(toListenerRecording)] : [];
   const startStudyAudio = () => {
@@ -112,7 +137,7 @@ export default function RecordingDetailsPage() {
   const portraitHref = Platform.OS === 'web' && recording && recording.rabbiName && coverUrl && coverUrl === recording.rabbiPhotoUrl ? recordingBrowseHref('rabbis', recording.rabbiId) : undefined;
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}>
     <PublicHeader />
-    {recording ? <>{portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${recording.rabbiName}`} style={styles.cover}>{coverImage}</Pressable></Link> : <View style={styles.cover}>{coverImage}</View>}<Text style={styles.eyebrow}>RECORDING</Text><Text style={styles.title}>{title}</Text><RecordingTopicLabel recording={recording} style={styles.folderLabel} /><RecordingRabbiLabel recording={recording} style={styles.meta} suffix={recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />{recording.hotlineId && <View style={styles.hotline}><Text style={styles.hotlineText}>Hotline ID · {recording.hotlineId}#</Text><Text style={styles.hotlineHint}>From the hotline menu, enter this ID and press #. You can also wait three seconds after the last digit.</Text></View>}{recording.description && <Text style={styles.description}>{recording.description}</Text>}</> : <View style={styles.detailsState}>
+    {recording ? <>{portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${recording.rabbiName}`} style={styles.cover}>{coverImage}</Pressable></Link> : <View style={styles.cover}>{coverImage}</View>}<Text style={styles.eyebrow}>RECORDING</Text><Text style={styles.title}>{shiurSummary?.title || title}</Text>{shiurSummary?.subtitle && <Text style={styles.summarySub}>{shiurSummary.subtitle}</Text>}<RecordingTopicLabel recording={recording} style={styles.folderLabel} /><RecordingRabbiLabel recording={recording} style={styles.meta} suffix={recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />{recording.hotlineId && <View style={styles.hotline}><Text style={styles.hotlineText}>Hotline ID · {recording.hotlineId}#</Text><Text style={styles.hotlineHint}>From the hotline menu, enter this ID and press #. You can also wait three seconds after the last digit.</Text></View>}{recording.description && <Text style={styles.description}>{recording.description}</Text>}</> : <View style={styles.detailsState}>
       <Text style={styles.eyebrow}>RECORDING</Text>
       <Text style={styles.title}>Recording</Text>
       {!validId || failedId === validId ? <>
@@ -126,6 +151,50 @@ export default function RecordingDetailsPage() {
     </View>}
     <View style={styles.actions}>{recording && <><Pressable accessibilityRole="button" onPress={() => { play(toListenerRecording(recording), queuedSet, startAtParam > 0 ? startAtParam : undefined); if (Platform.OS === 'web' && startAtParam > 0 && hasFullTranscript(recording.id)) { studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio }); } }} style={styles.primary}><Text style={styles.primaryText}>{startAtParam > 0 ? `▶  Play from ${formatDuration(startAtParam)}` : '▶  Play recording'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>{isFavorite(recording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => addToQueue(toListenerRecording(recording))} style={styles.secondary}><Text style={styles.secondaryText}>＋ Queue</Text></Pressable><Pressable accessibilityRole="button" onPress={() => triggerDownload(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download</Text></Pressable></>}
       {Platform.OS === 'web' && validId && (recording || !validId.startsWith('torahanytime-')) && <ShiurStudy key={validId} recordingId={validId} title={title} rabbi={recording?.rabbiName || undefined} rabbiHref={recordingBrowseHref('rabbis', recording?.rabbiId)} startOpen={study === 'transcript' || startAtParam > 0} onPlay={startStudyAudio} />}
-    </View>{recording && showSkipButton && <Pressable accessibilityRole="button" accessibilityLabel={`Skip to shiur at ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`} onPress={() => { if (activeRecording?.id === recording.id) { seekTo(skipSeconds); if (!isPlaying) resumePlayback(); } else { play(toListenerRecording(recording), queuedSet, skipSeconds); } }} style={styles.skipButton}><Text style={styles.skipButtonText}>{`Skip to Shiur · ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`}</Text></Pressable>}{related.length > 0 && <><Text style={styles.heading}>Related recordings</Text>{related.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>)}</>}<ContributorFooter /></ScrollView></SafeAreaView>;}
+    </View>{recording && showSkipButton && <Pressable accessibilityRole="button" accessibilityLabel={`Skip to shiur at ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`} onPress={() => { if (activeRecording?.id === recording.id) { seekTo(skipSeconds); if (!isPlaying) resumePlayback(); } else { play(toListenerRecording(recording), queuedSet, skipSeconds); } }} style={styles.skipButton}><Text style={styles.skipButtonText}>{`Skip to Shiur · ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`}</Text></Pressable>}
+    {Platform.OS === 'web' && recording && chapters.length > 0 && (
+      <View style={styles.chaptersBox}>
+        <Text style={styles.chaptersHeading}>Chapters</Text>
+        <View style={styles.chaptersList}>
+          {chapters.map((ch, idx) => (
+            <Pressable
+              key={`${ch.startSec}-${idx}`}
+              accessibilityRole="button"
+              onPress={() => {
+                play(toListenerRecording(recording), queuedSet, ch.startSec);
+                if (hasFullTranscript(recording.id)) {
+                  studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), onPlay: startStudyAudio });
+                }
+              }}
+              style={styles.chapterPill}
+            >
+              <Text style={styles.chapterTime}>{formatChapterTime(ch.startSec)}</Text>
+              <Text style={styles.chapterLabel}>{ch.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    )}
+    {(vecRelated.length > 0 || related.length > 0) && (
+      <>
+        <Text style={styles.heading}>{vecRelated.length > 0 ? 'Related shiurim (by topic)' : 'Related recordings'}</Text>
+        {(vecRelated.length > 0
+          ? vecRelated.map(({ recording: item, crossRabbi }) => (
+            <View key={item.id} style={styles.related}>
+              <Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild>
+                <Pressable accessibilityRole="link">
+                  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text>
+                </Pressable>
+              </Link>
+              <View style={styles.relatedBadgeRow}>
+                <Text style={styles.relatedBadge}>{crossRabbi ? 'Cross-Rabbi match' : 'Similar topic'}</Text>
+                <RecordingRabbiLabel recording={item} style={styles.relatedMetaInline} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} />
+              </View>
+            </View>
+          ))
+          : related.map((item) => Platform.OS === 'web' ? <View key={item.id} style={styles.related}><Link href={`/recordings/${encodeURIComponent(item.id)}` as never} asChild><Pressable accessibilityRole="link"><Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text></Pressable></Link><RecordingTopicLabel recording={item} style={styles.folderLabel} /><RecordingRabbiLabel recording={item} style={styles.relatedMeta} suffix={item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''} /></View> : <Pressable key={item.id} onPress={() => router.push(`/recordings/${item.id}` as never)} style={styles.related}>  <Text style={styles.relatedTitle}>{normalizeRecordingTitle(item.title)}</Text><Text style={styles.folderLabel}>{recordingFolderLabel(item)}</Text><Text style={styles.relatedMeta}>{item.rabbiName || 'Shivti'}{item.durationSeconds && item.durationSeconds > 0 ? ` · ${formatDuration(item.durationSeconds)}` : ''}</Text></Pressable>))}
+      </>
+    )}
+    <ContributorFooter /></ScrollView></SafeAreaView>;}
   function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
-  const styles = StyleSheet.create({ hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginTop: 24, marginBottom: 24, maxWidth: 280, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 } });
+  const styles = StyleSheet.create({ hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginTop: 24, marginBottom: 24, maxWidth: 280, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 }, summarySub: { color: design.colors.muted, fontSize: 16, lineHeight: 24, marginTop: 8 }, chaptersBox: { marginTop: 22, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface }, chaptersHeading: { color: design.colors.ink, fontSize: 14, fontWeight: '800', marginBottom: 10, letterSpacing: 0.3 }, chaptersList: { gap: 7 }, chapterPill: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: design.colors.canvas, borderWidth: 1, borderColor: design.colors.border }, chapterTime: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'], minWidth: 42 }, chapterLabel: { color: design.colors.ink, fontSize: 13.5, fontWeight: '600', flex: 1 }, relatedBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 }, relatedBadge: { color: design.colors.accentInk, backgroundColor: design.colors.tint, fontSize: 10.5, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }, relatedMetaInline: { color: design.colors.muted, fontSize: 12 } });
