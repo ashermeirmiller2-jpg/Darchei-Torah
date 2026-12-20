@@ -711,6 +711,9 @@ export default async function handler(req, res) {
     if (!hasDistinctive && vs < vecCutoff) continue;
 
     let bonus = isPhrase ? 0.020 : 0;
+    const normTitle = normalizeForMatch(displayTitles[idx]);
+    if (strippedPhrase.length >= 4 && normTitle.includes(strippedPhrase)) bonus += 0.025;
+    else if (normPhrase.length >= 4 && normTitle.includes(normPhrase)) bonus += 0.025;
     if (hasDistinctive) bonus += Math.min(0.012, (kwScores.get(idx) || 0) * 0.0018);
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1) + bonus);
   }
