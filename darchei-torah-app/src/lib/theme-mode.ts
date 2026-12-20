@@ -37,6 +37,8 @@ const BG_MAP = new Map<string, string>([
   // Teal / mint UI palette across category, search, light, stories, daf, sources, mini-player
   ['rgb(239, 245, 242)', '#132a33'], // #eff5f2
   ['rgb(220, 252, 231)', '#14382c'], // #dcfce7
+  ['rgb(224, 242, 254)', '#123149'], // #e0f2fe Related match badge
+  ['rgb(241, 245, 249)', '#1a2b3d'], // #f1f5f9 Weak match badge
   ['rgb(204, 232, 223)', '#193f3b'], // #cce8df
   ['rgb(248, 250, 252)', '#0f1f2f'], // #f8fafc
   ['rgb(226, 232, 240)', '#1c3044'], // #e2e8f0
@@ -110,6 +112,7 @@ const COLOR_MAP = new Map<string, string>([
   ['rgb(143, 45, 45)', '#ff9ba3'], // #8f2d2d
   ['rgb(178, 58, 58)', '#ff9ba3'], // #b23a3a
   ['rgb(22, 101, 52)', '#86efac'], // #166534
+  ['rgb(7, 89, 133)', '#7dd3fc'], // #075985 Related match badge ink
   ['rgb(24, 54, 108)', '#93c5fd'], // #18366c
   ['rgb(20, 41, 80)', '#93c5fd'], // #142950
 ]);
@@ -270,16 +273,41 @@ html[data-theme="dark"] .sr-modal[data-theme=day],
 html[data-theme="dark"] .sr-modal[data-theme=paper]{color-scheme:dark;--sr-bg:#101f2d;--sr-soft:#182d3f;--sr-line:#2d4659;--sr-ink:#e7f0f4;--sr-muted:#a9c0d1;--sr-accent:#7ce3d0;--sr-tint:#1b3e46;--sr-word-hover:#2b4754;--sr-en-gloss:#bfd2df}
 html[data-theme="dark"] [role="link"][style*="edf5f4"],
 html[data-theme="dark"] a[style*="edf5f4"]{background:#15343c!important;border-color:#28565d!important}
-html[data-theme="dark"] [style*="background-color: rgb(255, 255, 255)"],
-html[data-theme="dark"] [style*="background-color:#fff"],
-html[data-theme="dark"] [style*="background-color: #fff"]{background-color:#122234!important}
-html[data-theme="dark"] [style*="background-color: rgb(239, 245, 242)"],
-html[data-theme="dark"] [style*="background-color:#eff5f2"],
-html[data-theme="dark"] [style*="background-color: #eff5f2"]{background-color:#132a33!important}
+/* Rabbis gallery (.rg) */
+html[data-theme="dark"] .rg{color:#e6eef5!important}
+html[data-theme="dark"] .rg h1,
+html[data-theme="dark"] .rg h2{color:#f0f6fb!important}
+html[data-theme="dark"] .rg-count{color:#9bb2c5!important}
+html[data-theme="dark"] .rg label,
+html[data-theme="dark"] .rg select,
+html[data-theme="dark"] .rg button{background:#122234!important;color:#7ce3d0!important;border-color:#28465a!important}
+html[data-theme="dark"] .rg input{color:#e6eef5!important;background:transparent!important}
+html[data-theme="dark"] .rg-nav a{background:#0f5f5c!important;color:#f0faf9!important;border-color:#286865!important}
+html[data-theme="dark"] .rg button:hover,
+html[data-theme="dark"] .rg-nav a:hover{background:#157a76!important;color:#fff!important}
+html[data-theme="dark"] .rg-card{background:#122234!important;border-color:#253c52!important;color:#e6eef5!important;box-shadow:0 6px 18px rgba(0,0,0,0.35)!important}
+html[data-theme="dark"] .rg-card:hover{border-color:#5ed8c7!important}
+html[data-theme="dark"] .rg-card strong{color:#f0f6fb!important}
+html[data-theme="dark"] .rg-art{background:linear-gradient(165deg,#17393b 0%,#152c38 66%,#122234 66.5%)!important}
+html[data-theme="dark"] .rg-card:nth-child(3n+2) .rg-art{background:linear-gradient(165deg,#1a2f47 0%,#15283a 66%,#122234 66.5%)!important}
+html[data-theme="dark"] .rg-card:nth-child(3n) .rg-art{background:linear-gradient(165deg,#332c1d 0%,#1e2835 66%,#122234 66.5%)!important}
+html[data-theme="dark"] .rg-art>*{border-color:#253c52!important}
+html[data-theme="dark"] .rg-action{color:#6fe2cf!important}
 html[data-theme="dark"] ::-webkit-scrollbar{width:10px;height:10px}
 html[data-theme="dark"] ::-webkit-scrollbar-track{background:#0b1622}
 html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#253c52;border-radius:999px;border:2px solid #0b1622}
 `;
+
+// Auto-generate inline-style overrides from BG_MAP and BORDER_MAP so React Native Web
+// Pressable/View inline styles (e.g. /search, /light, /daf cards & buttons) always stay dark.
+const INLINE_DARK_CSS = [
+  ...Array.from(BG_MAP.entries()).map(
+    ([rgb, hex]) => `html[data-theme="dark"] [style*="background-color: ${rgb}"]{background-color:${hex}!important}`
+  ),
+  ...Array.from(BORDER_MAP.entries()).map(
+    ([rgb, hex]) => `html[data-theme="dark"] [style*="border-color: ${rgb}"]{border-color:${hex}!important}`
+  ),
+].join('\n');
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let lastRuleSignature = '';
@@ -298,7 +326,7 @@ function syncDarkStyleSheet(force = false) {
     document.head.appendChild(el);
   }
   const dynamic = collectDynamicDarkRules();
-  const next = BASE_DARK_CSS + '\n' + dynamic;
+  const next = BASE_DARK_CSS + '\n' + INLINE_DARK_CSS + '\n' + dynamic;
   if (force || next !== lastRuleSignature) {
     lastRuleSignature = next;
     el.textContent = next;
