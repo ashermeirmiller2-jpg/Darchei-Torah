@@ -473,13 +473,25 @@ function levenshtein(a, b, maxDist) {
   return prev[n];
 }
 
-function cleanDisplayTitle(rawTitle, rabbi) {
-  let t = String(rawTitle || '').trim();
+function cleanDisplayTitle(rawTitle, rabbi, category = '') {
+  const orig = String(rawTitle || '').trim();
+  const cat = String(category || '').trim();
+  let t = orig;
   t = t.replace(/\.mp3$/i, '');
   if (TITLE_TYPO_FIXES.has(t)) t = TITLE_TYPO_FIXES.get(t);
   t = t.replace(/^Copy of\s+[A-Za-z0-9_-]*\s*/i, '');
   t = t.replace(/^R['’]?\s*Feldst(?:ei|ie)n\s*(?:Shmuz)?\s*[—–-]\s*/i, '');
-  if (/^\d{4,}$/.test(t)) return rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+
+  // Capture an explicit Parsha label from the raw title or category so it is never lost.
+  const parshaMatch = orig.match(/\b(Par(?:shas|ashas|shat|ashat|sha)\s+[A-Za-z'’-]+(?:\s+[A-Za-z'’-]+)?)\b/i)
+    || orig.match(/(פרשת\s+[\u0590-\u05FF"'׳״]+(?:\s+[\u0590-\u05FF"'׳״]+)?)/u);
+  const catParsha = /^par(?:shas|ashas|shat|ashat|sha)\s+/i.test(cat) || /^פרשת\s+/u.test(cat) ? cat : '';
+  const detectedPrefix = catParsha || (parshaMatch ? parshaMatch[1].trim() : '') || (cat && !/^shmuzin$/i.test(cat) ? cat : '');
+
+  if (/^\d{4,}$/.test(t)) {
+    const base = rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+    return detectedPrefix ? `${detectedPrefix} — ${base}` : base;
+  }
   // Turn pure date/time/parsha header filenames into clean Parsha titles when possible.
   const dateHeader = t.match(/^(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Shabbos),\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}(?:,\s*\d{1,2}:\d{2}\s*(?:AM|PM))?(?:\s*[—–-]\s*(.+))?$/i);
   if (dateHeader) {
@@ -488,13 +500,27 @@ function cleanDisplayTitle(rawTitle, rabbi) {
     if (parshaPart && !/^\d{1,2}\s+[A-Za-z']+\s+5\d{3}$/.test(parshaPart)) {
       return parshaPart;
     }
-    return rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+    const base = rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+    return detectedPrefix ? `${detectedPrefix} — ${base}` : base;
   }
   // Remove leading duplicate hyphen after Copy of strip
   t = t.replace(/^[-–—]\s*/, '').trim();
   // Strip trailing year/hebrew-date clutter if preceded by a clear title
   if (t.length > 90) t = t.slice(0, 88).trimEnd() + '…';
-  return t || (rabbi ? `${rabbi} Shiur` : 'Shivti Shiur');
+  if (!t) {
+    const base = rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+    return detectedPrefix ? `${detectedPrefix} — ${base}` : base;
+  }
+  // Prefix with detected Parsha / specific category if the title doesn't already mention it.
+  if (detectedPrefix) {
+    const normT = normalizeForMatch(t);
+    const normP = normalizeForMatch(detectedPrefix);
+    const coreP = normP.replace(/^(?:parshas|parashas|parshat|parashat|parsha|פרשת)\s+/, '');
+    if (coreP && coreP.length >= 2 && !normT.includes(coreP)) {
+      t = `${detectedPrefix} — ${t}`;
+    }
+  }
+  return t;
 }
 
 // Module-scope cache so warm Vercel invocations never re-read disk.
@@ -539,7 +565,7 @@ function loadIndex() {
   for (let i = 0; i < chunks.length; i++) {
     const c = chunks[i];
     indexedRabbis.add(c.rabbi);
-    displayTitles[i] = cleanDisplayTitle(c.title, c.rabbi);
+    displayTitles[i] = cleanDisplayTitle(c.title, c.rabbi, c.category);
     if (!displayTitleMap.has(c.recordingId)) displayTitleMap.set(c.recordingId, displayTitles[i]);
     const fullStr = `${c.rabbi} ${displayTitles[i]} ${c.category} ${c.text}`;
     normTexts[i] = normalizeForMatch(c.text);
