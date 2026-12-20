@@ -802,6 +802,25 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
   const [chaptersList,setChaptersList]=useState<ShiurChapter[]>([]);
   const [onlineSources,setOnlineSources]=useState<ShiurSourceRef[]>([]);
   const [activeSource,setActiveSource]=useState<ShiurSourceRef|null>(null);
+  const [reportOpen,setReportOpen]=useState(false);
+  const [reportWrong,setReportWrong]=useState('');
+  const [reportFix,setReportFix]=useState('');
+  const [reportNote,setReportNote]=useState('');
+  const [reportState,setReportState]=useState<'idle'|'sending'|'done'|'error'>('idle');
+  async function submitMistakeReport(e:React.FormEvent){
+    e.preventDefault();
+    if(!reportWrong.trim()||reportState==='sending')return;
+    setReportState('sending');
+    try{
+      const r=await fetch('/api/report-mistake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recordingId,title,mode:mode==='written'?'written':'transcript',lang,wrongText:reportWrong.trim(),suggestedFix:reportFix.trim(),note:reportNote.trim()})});
+      if(!r.ok)throw Error('Failed');
+      setReportState('done');
+      setReportWrong('');setReportFix('');setReportNote('');
+      setTimeout(()=>{setReportOpen(false);setReportState('idle');},1600);
+    }catch{
+      setReportState('error');
+    }
+  }
   useEffect(()=>{
     let active=true;
     void loadShiurInsights().then(bundle=>{
@@ -1162,6 +1181,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
         {(mode==='transcript'||mode==='chazara')&&<button type="button" aria-label={mode==='chazara'?'Print 1-page Chazara':'Print raw transcript'} onClick={printCurrentVersion}>
           <Glyph name="print"/><span>{mode==='chazara'?'Print 1-Page':'Print'}</span>
         </button>}
+        {(mode==='transcript'||mode==='written')&&<button type="button" aria-label="Report a mistake" onClick={()=>{setReportOpen(true);setReportState('idle');}}>
+          <span>Report mistake</span>
+        </button>}
         {mode==='transcript'&&packet?.words&&<button type="button" className="sh-sync-pill" aria-pressed={followAudio} onClick={()=>{setFollowAudio(true);setSyncNonce(n=>n+1);if(!isCurrentAudio)onPlay?.();}}>
           <span className="sh-sync-dot" aria-hidden="true"/>{followAudio?'Following audio':'Sync to audio'}
         </button>}
@@ -1326,5 +1348,28 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
       <small>{formatStudyTime(status.currentTime)} / {formatStudyTime(status.duration)}</small>
     </div>}
     {activeSource&&<SourceReaderModal source={activeSource} theme={paper} lang={mode==='written'?lang:'en'} onJumpToTime={jumpAudioTo} onClose={()=>setActiveSource(null)}/>}
+    {reportOpen&&<div role="dialog" aria-modal="true" aria-label="Report a mistake" style={{position:'fixed',inset:0,zIndex:1200,display:'flex',alignItems:'center',justifyContent:'center',padding:16,background:'rgba(9,24,38,.55)'}} onClick={e=>{if(e.target===e.currentTarget)setReportOpen(false);}}>
+      <form onSubmit={e=>void submitMistakeReport(e)} style={{width:'min(480px,100%)',background:'var(--page,#fff)',color:'var(--ink,#172c44)',border:'1px solid var(--line,#dce4eb)',borderRadius:16,padding:20,fontFamily:'system-ui',display:'flex',flexDirection:'column',gap:10,boxShadow:'0 18px 50px rgba(0,0,0,.28)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <strong style={{fontSize:16}}>Report a mistake ({mode==='written'?'Written Shiur':'Transcript'})</strong>
+          <button type="button" aria-label="Close" onClick={()=>setReportOpen(false)} style={{background:'transparent',border:0,fontSize:20,color:'var(--muted,#52667a)',cursor:'pointer'}}>×</button>
+        </div>
+        <label style={{fontSize:13,fontWeight:600}}>Wrong word or phrase *
+          <input required value={reportWrong} onChange={e=>setReportWrong(e.target.value)} placeholder="e.g. בחלון or wrong source name" style={{display:'block',width:'100%',marginTop:4,padding:'9px 11px',borderRadius:9,border:'1px solid var(--line,#dce4eb)',background:'var(--soft,#f1f6f7)',color:'var(--ink,#172c44)',fontSize:14}}/>
+        </label>
+        <label style={{fontSize:13,fontWeight:600}}>Suggested correction
+          <input value={reportFix} onChange={e=>setReportFix(e.target.value)} placeholder="e.g. בחלום" style={{display:'block',width:'100%',marginTop:4,padding:'9px 11px',borderRadius:9,border:'1px solid var(--line,#dce4eb)',background:'var(--soft,#f1f6f7)',color:'var(--ink,#172c44)',fontSize:14}}/>
+        </label>
+        <label style={{fontSize:13,fontWeight:600}}>Note (optional)
+          <textarea value={reportNote} onChange={e=>setReportNote(e.target.value)} rows={2} placeholder="Timestamp or context" style={{display:'block',width:'100%',marginTop:4,padding:'9px 11px',borderRadius:9,border:'1px solid var(--line,#dce4eb)',background:'var(--soft,#f1f6f7)',color:'var(--ink,#172c44)',fontSize:14,resize:'vertical'}}/>
+        </label>
+        {reportState==='done'&&<div style={{color:'#166534',background:'#dcfce7',padding:'8px 10px',borderRadius:8,fontSize:13,fontWeight:600}}>Thank you — your correction was submitted for review!</div>}
+        {reportState==='error'&&<div style={{color:'#991b1b',background:'#fee2e2',padding:'8px 10px',borderRadius:8,fontSize:13}}>Could not submit right now. Please try again.</div>}
+        <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:4}}>
+          <button type="button" onClick={()=>setReportOpen(false)} style={{padding:'8px 14px',borderRadius:9,border:'1px solid var(--line,#dce4eb)',background:'transparent',color:'var(--ink,#172c44)',fontWeight:600,cursor:'pointer'}}>Cancel</button>
+          <button type="submit" disabled={reportState==='sending'||!reportWrong.trim()} style={{padding:'8px 16px',borderRadius:9,border:0,background:'#087f83',color:'#fff',fontWeight:700,cursor:'pointer'}}>{reportState==='sending'?'Sending…':'Submit correction'}</button>
+        </div>
+      </form>
+    </div>}
   </aside>;
 }

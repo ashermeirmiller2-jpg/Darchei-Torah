@@ -39,10 +39,13 @@
     },
     "api/source-text.mjs": {
       "maxDuration": 30
+    },
+    "api/report-mistake.mjs": {
+      "maxDuration": 15
     }
   },
   "rewrites": [
-    { "source": "/api/((?!proxy|audio-chunk|stream|semantic-search|source-text).*)", "destination": "/api/proxy?path=/api/$1" },
+    { "source": "/api/((?!proxy|audio-chunk|stream|semantic-search|source-text|report-mistake).*)", "destination": "/api/proxy?path=/api/$1" },
     { "source": "/rabbis/:id", "destination": "/rabbis/_id" },
     { "source": "/categories/:id", "destination": "/categories/_id" },
     { "source": "/printable/:id", "destination": "/printable/_id" },

@@ -129,6 +129,8 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/categories', label: 'Categories' },
     { href: '/printable', label: 'Printable Shiurim' },
     { href: '/sources', label: 'Sources' },
+    { href: '/stories', label: 'Stories' },
+    { href: '/light', label: 'Shivti Light' },
   ] as const;
 
   const warmNav = (href: string) => {
