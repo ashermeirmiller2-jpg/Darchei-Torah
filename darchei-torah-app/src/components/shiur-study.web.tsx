@@ -6,6 +6,7 @@ import { adminFetch, useAdminSession } from '@/components/admin-shell';
 import { apiUrl } from '@/lib/api';
 import { useListenerActions, useListenerPlayback, useListenerStatus, type ListenerRecording } from '@/components/listener-provider';
 import { formatChapterTime, loadShiurInsights, loadShiurSourcesByRecording, type ShiurChapter, type ShiurChazara, type ShiurSourceRef } from '@/lib/shiur-insights';
+import { mapSourcesToParagraphs, mapSourcesToTimedLines } from '@/lib/inline-sources';
 import { SourceReaderModal } from '@/components/source-reader-modal';
 
 const packetCache = new Map<string, Packet | null>();
@@ -215,7 +216,18 @@ function splitEdgePunct(word: string): [string, string, string] {
   return [match[1], match[2], match[3]];
 }
 
-function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce,chapters}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number;chapters?:ShiurChapter[]}) {
+function InlineSourceBar({sources,lang='en',onOpen}:{sources:ShiurSourceRef[];lang?:'en'|'he';onOpen:(src:ShiurSourceRef)=>void}) {
+  if (!sources.length) return null;
+  return <div className="sh-inline-source-bar" dir={lang==='he'?'rtl':'ltr'} aria-label={lang==='he'?'מקור שהוזכר כאן':'Source mentioned here'}>
+    {sources.map((src,idx)=><button key={`${src.ref}-${idx}`} type="button" className="sh-inline-source-pill" onClick={e=>{e.stopPropagation();onOpen(src);}} title={lang==='he'?'לחץ למקור עם תרגום מילה במילה':'Open source with word-by-word interlinear translation'}>
+      <span className="sh-inline-source-icon" aria-hidden="true">📖</span>
+      <bdi>{lang==='he' && src.heRef ? src.heRef : src.label}</bdi>
+      <small>{typeof src.startSec==='number'&&src.startSec>0?formatChapterTime(src.startSec):lang==='he'?'מקור':'Source'}</small>
+    </button>)}
+  </div>;
+}
+
+function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce,chapters,sources,onOpenSource}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number;chapters?:ShiurChapter[];sources?:ShiurSourceRef[];onOpenSource:(src:ShiurSourceRef)=>void}) {
   const {activeRecording}=useListenerPlayback();
   const {player}=useListenerStatus();
   const root=useRef<HTMLDivElement>(null);
@@ -333,9 +345,20 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
     return map;
   }, [chapters, lines]);
 
+  const lineBounds = useMemo(() => lines.map(line => ({
+    start: line[0]?.[0]?.start ?? 0,
+    end: line[line.length - 1]?.at(-1)?.end ?? (line[0]?.[0]?.start ?? 0),
+  })), [lines]);
+
+  const sourceMarkers = useMemo(() => {
+    if (!sources?.length || !lineBounds.length) return new Map<number, ShiurSourceRef[]>();
+    return mapSourcesToTimedLines(sources, lineBounds);
+  }, [sources, lineBounds]);
+
   return <div ref={root} className="sh-timed" onClick={handleClick}>
     {lines.slice(0,shown).map((line,i)=>{
       const ch = chapterMarkers.get(i);
+      const lineSources = sourceMarkers.get(i);
       const hasLatin = line.some(phrase => phrase.some(c => /\p{Script=Latin}/u.test(c.word)));
       const pDir: 'ltr'|'rtl' = hasLatin ? 'ltr' : 'rtl';
       return <Fragment key={i}>
@@ -384,7 +407,9 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
           {(phrase.length === 1 ? firstTrail : lastTrail) && <bdi dir="ltr">{phrase.length === 1 ? firstTrail : lastTrail}</bdi>}
         </Fragment>;
       })}
-    </p></Fragment>;})}
+    </p>
+    {lineSources&&<InlineSourceBar sources={lineSources} onOpen={onOpenSource}/>}
+    </Fragment>;})}
   </div>;
 }
 
@@ -533,6 +558,12 @@ const styles=`
   .sh-source-pill-btn{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:var(--page);color:var(--ink);font:650 .82rem system-ui;cursor:pointer;text-align:start}
   .sh-source-pill-btn:hover{background:var(--tint);border-color:var(--accent);color:var(--accent)}
   .sh-source-pill-btn small{color:var(--accent);font:750 .72rem system-ui;opacity:.9}
+  .sh-inline-source-bar{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 14px;padding:0}
+  .sh-inline-source-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--accent);font:650 .78rem/1.3 system-ui;cursor:pointer;text-align:start;max-width:100%}
+  .sh-inline-source-pill:hover{background:var(--tint);border-color:var(--accent)}
+  .sh-inline-source-icon{font-size:.82rem;line-height:1;flex:none}
+  .sh-inline-source-pill bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sh-inline-source-pill small{color:var(--muted);font:700 .7rem system-ui;font-variant-numeric:tabular-nums;flex:none}
   .sh-chazara-pills button{font:600 12.5px system-ui;background:var(--soft);border:1px solid var(--accent);color:var(--accent);padding:4px 9px;border-radius:8px;cursor:pointer}
   .sh-chazara-pills button:hover{background:var(--tint)}
   .sh-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -656,6 +687,7 @@ const styles=`
  #shivti-study-drawer .sh-edition{border:0!important;box-shadow:none!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
  #shivti-study-drawer[data-reading-mode="chazara"] .sh-chazara{box-shadow:none!important;border:0!important;padding:0!important;margin:0!important;max-width:none!important;page-break-inside:avoid}
  #shivti-study-drawer .sh-timed button[aria-current],#shivti-study-drawer .sh-timed p[data-sync-line="true"]{background:transparent!important;box-shadow:none!important;color:inherit!important;padding:0!important;margin-inline:0!important}
+ #shivti-study-drawer .sh-inline-source-pill{background:#fff!important;border-color:#999!important;color:#111!important;font-size:10.5px!important}
 }
 .sh-chazara{width:calc(100% - 32px);max-width:68ch;margin:18px auto;background:var(--page);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,28px);font-family:system-ui;color:var(--ink)}
 .sh-chazara-kicker{font:800 11px system-ui;letter-spacing:.12em;color:var(--accent);text-transform:uppercase}
@@ -987,6 +1019,42 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
   liveKey.current=updateKey;
   const activeOnline=onlineEdition?.key===updateKey?onlineEdition:undefined;
   const display=activeOnline?.value?.edition??initialEdition;
+  const writtenInlineSources=useMemo(()=>{
+    const map=new Map<string,ShiurSourceRef[]>();
+    if(!display||!onlineSources.length)return map;
+    const flatParas:string[]=[];
+    const flatKeys:string[]=[];
+    display.sections.forEach((sec,si)=>{
+      sec.paragraphs.forEach((para,pi)=>{
+        flatParas.push(para);
+        flatKeys.push(`${si}:${pi}`);
+      });
+    });
+    const matched=mapSourcesToParagraphs(onlineSources,flatParas);
+    matched.forEach((srcs,idx)=>{
+      const key=flatKeys[idx];
+      if(key)map.set(key,srcs);
+    });
+    return map;
+  },[display,onlineSources]);
+  const spokenInlineSources=useMemo(()=>{
+    const map=new Map<string,ShiurSourceRef[]>();
+    if(!spoken.length||!onlineSources.length||packet?.words)return map;
+    const flatParas:string[]=[];
+    const flatKeys:string[]=[];
+    spoken.forEach((turn,ti)=>{
+      turn.blocks.forEach((block,bi)=>{
+        flatParas.push(block);
+        flatKeys.push(`${ti}:${bi}`);
+      });
+    });
+    const matched=mapSourcesToParagraphs(onlineSources,flatParas);
+    matched.forEach((srcs,idx)=>{
+      const key=flatKeys[idx];
+      if(key)map.set(key,srcs);
+    });
+    return map;
+  },[spoken,onlineSources,packet?.words]);
   const endpoint='/api/written-editions/'+encodeURIComponent(recordingId)+'/'+lang;
   const adminEndpoint='/api/admin/written-editions/'+encodeURIComponent(recordingId)+'/'+lang;
   useEffect(()=>{
@@ -1124,9 +1192,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce} chapters={chaptersList}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce} chapters={chaptersList} sources={onlineSources} onOpenSource={setActiveSource}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
-              {turn.blocks.map((p,j)=><TranscriptParagraph key={j} text={p}/>)}
+              {turn.blocks.map((p,j)=><Fragment key={j}><TranscriptParagraph text={p}/>{spokenInlineSources.get(`${i}:${j}`)&&<InlineSourceBar sources={spokenInlineSources.get(`${i}:${j}`)!} onOpen={setActiveSource}/>}</Fragment>)}
             </div>)}</article>
           </>}
           {mode==='chazara'&&chazaraSheet&&<article className="sh-chazara" aria-label="1-Page Chazara review sheet">
@@ -1214,7 +1282,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
                   <textarea aria-label="Edit this paragraph" dir={lang==='he'?'rtl':'ltr'} value={editing.text} maxLength={12000} disabled={busy} onChange={e=>setEditing({...editing,text:e.target.value})}/>
                   <div><button className="sh-control" type="button" disabled={busy||!editing.text.trim()} onClick={()=>void saveEdit()}>{busy?'Saving…':'Save public text'}</button>
                     <button className="sh-control" type="button" disabled={busy} onClick={()=>{setEditing(null);setEditError('')}}>Cancel</button></div>
-                </div>:<Fragment key={j}><p>{display.seferStyle?writtenEmphasis(p):p}</p>{adminMode&&token&&!editing&&<button className="sh-control" type="button" disabled={busy} onClick={()=>void beginEdit(i,j)}>Edit paragraph {i+1}.{j+1}</button>}</Fragment>)}</section>)}
+                </div>:<Fragment key={j}><p>{display.seferStyle?writtenEmphasis(p):p}</p>{writtenInlineSources.get(`${i}:${j}`)&&<InlineSourceBar sources={writtenInlineSources.get(`${i}:${j}`)!} lang={lang} onOpen={setActiveSource}/>}{adminMode&&token&&!editing&&<button className="sh-control" type="button" disabled={busy} onClick={()=>void beginEdit(i,j)}>Edit paragraph {i+1}.{j+1}</button>}</Fragment>)}</section>)}
                 {(onlineSources.length>0||display.sources.length>0)&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
                   <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות (ספריא + תרגום מילה במילה)':'Mareh mekomos (Sefaria + Interlinear)'}</h3>
                   {onlineSources.length>0&&<ul className="sh-edition-source-list">{onlineSources.map((src,i)=><li key={`${src.ref}-${i}`}>
