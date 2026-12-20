@@ -256,7 +256,7 @@ export default function SearchPage() {
               ) : transcriptError ? (
                 <Text style={styles.secondary}>{transcriptError}</Text>
               ) : !transcriptHits.length ? (
-                <Text style={styles.secondary}>No matching transcript passages found for this query.</Text>
+                <Text style={styles.secondary}>No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.</Text>
               ) : (
                 <>
                   {(summaryLoading || Boolean(transcriptSummary)) && (

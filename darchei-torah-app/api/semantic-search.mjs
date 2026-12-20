@@ -6,18 +6,33 @@ const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const DIMENSIONS = 512;
 const RRF_K = 60;
 const TOP_K = 10;
+// Calibrated on live 512d index: noise queries <= 0.258, real/niche Torah queries >= 0.352.
+const MIN_VEC_SCORE = 0.30;
+const MIN_VEC_WITH_PHRASE = 0.22;
+const RELATIVE_VEC_DROP = 0.14;
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'near', 'me', 'my', 'you', 'your', 'from', 'that', 'this',
+  'are', 'was', 'were', 'been', 'have', 'has', 'had', 'about', 'into', 'after', 'before',
+  'when', 'what', 'where', 'why', 'how', 'who', 'all', 'any', 'but', 'not', 'can', 'will',
+  'just', 'more', 'some', 'very', 'also', 'like', 'over', 'than', 'then', 'them', 'they',
+  'their', 'our', 'out', 'one', 'two', 'did', 'does', 'doing', 'off', 'down', 'back',
+  'only', 'here', 'there', 'its', 'such', 'much', 'many', 'still', 'even', 'made', 'make',
+  'get', 'got', 'going', 'way', 'time', 'day', 'life', 'good', 'best', 'his', 'her', 'him',
+  'she', 'its', 'who', 'whom', 'whose', 'which', 'would', 'could', 'should', 'shall',
+]);
 
 // Module-scope cache so warm Vercel invocations never re-read disk.
 let cachedChunks = null;
 let cachedVectors = null;
 let cachedTokenSets = null;
 
-function tokenize(text) {
+function tokenize(text, stripStopWords = true) {
   return String(text || '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}'"]+/gu, ' ')
     .split(/\s+/)
-    .filter((t) => t.length > 1);
+    .filter((t) => t.length > 1 && (!stripStopWords || !STOP_WORDS.has(t)));
 }
 
 function loadIndex() {
@@ -144,7 +159,8 @@ async function summarizeHits(query, hits, apiKey) {
           content:
             'You are a careful Torah library assistant summarizing excerpts from Shivti shiur transcripts. ' +
             'Answer ONLY using information present in the provided numbered excerpts. Do not invent sources, quotes, or claims not in the excerpts. ' +
-            'Write 3 to 5 concise bullet points synthesizing what the Rabbis discuss, attributing ideas with inline citations like [1] or [2]. ' +
+            'If the excerpts do not genuinely address the user\'s topic, reply with exactly: NO_RELEVANT_RESULTS. ' +
+            'Otherwise write 3 to 5 concise bullet points synthesizing what the Rabbis discuss, attributing ideas with inline citations like [1] or [2]. ' +
             'Preserve Hebrew/Yeshivish terms naturally. Plain text bullets starting with "- ".',
         },
         {
@@ -159,7 +175,8 @@ async function summarizeHits(query, hits, apiKey) {
     throw new Error(`Summary API error (${res.status}): ${err.slice(0, 200)}`);
   }
   const data = await res.json();
-  return String(data?.choices?.[0]?.message?.content || '').trim();
+  const content = String(data?.choices?.[0]?.message?.content || '').trim();
+  return content.includes('NO_RELEVANT_RESULTS') ? '' : content;
 }
 
 export default async function handler(req, res) {
@@ -257,22 +274,27 @@ export default async function handler(req, res) {
   // Vector scoring (dot product on normalized 512-dim vectors)
   const vecScores = new Map();
   let vecRanked = [];
+  let bestVec = 0;
   if (queryVec) {
-    const scored = new Array(candidateIndices.length);
+    const scored = [];
     for (let k = 0; k < candidateIndices.length; k++) {
       const idx = candidateIndices[k];
       const offset = idx * DIMENSIONS;
       let dot = 0;
       for (let d = 0; d < DIMENSIONS; d++) dot += vectors[offset + d] * queryVec[d];
       vecScores.set(idx, dot);
-      scored[k] = { idx, score: dot };
+      if (dot > bestVec) bestVec = dot;
+      if (dot >= MIN_VEC_WITH_PHRASE) {
+        scored.push({ idx, score: dot });
+      }
     }
     scored.sort((a, b) => b.score - a.score);
     vecRanked = scored;
   }
 
-  // Keyword scoring (case-insensitive token overlap)
+  // Keyword scoring (case-insensitive stop-word-stripped token overlap + exact phrase check)
   const kwScores = new Map();
+  const phraseMatches = new Set();
   const kwScored = [];
   if (queryTokens.length > 0) {
     const qLower = q.toLowerCase();
@@ -282,8 +304,9 @@ export default async function handler(req, res) {
       for (const tok of queryTokens) {
         if (tokens.has(tok)) overlap += 1;
       }
-      // Small bonus for exact phrase substring match
-      if (overlap > 0 && chunks[idx].text.toLowerCase().includes(qLower)) {
+      const isPhrase = overlap > 0 && chunks[idx].text.toLowerCase().includes(qLower);
+      if (isPhrase) {
+        phraseMatches.add(idx);
         overlap += 0.5;
       }
       if (overlap > 0) {
@@ -295,13 +318,26 @@ export default async function handler(req, res) {
   }
 
   // Reciprocal Rank Fusion: 1/(60 + vecRank) + 1/(60 + kwRank)
+  // Only fuse candidates that clear the relevance floor so random queries return 0 hits.
+  const vecCutoff = Math.max(MIN_VEC_SCORE, bestVec - RELATIVE_VEC_DROP);
   const rrfScores = new Map();
   for (let r = 0; r < vecRanked.length; r++) {
     const idx = vecRanked[r].idx;
+    const vs = vecScores.get(idx) ?? 0;
+    const isPhrase = phraseMatches.has(idx);
+    if (vs < vecCutoff && !isPhrase) continue;
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
   }
   for (let r = 0; r < kwScored.length; r++) {
     const idx = kwScored[r].idx;
+    const vs = vecScores.get(idx) ?? 0;
+    const isPhrase = phraseMatches.has(idx);
+    if (usedVectors) {
+      if (!(vs >= vecCutoff || (isPhrase && vs >= MIN_VEC_WITH_PHRASE))) continue;
+    } else {
+      // Keyword-only fallback: require exact phrase or all stripped tokens (at least 1).
+      if (!isPhrase && (kwScores.get(idx) || 0) < queryTokens.length) continue;
+    }
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
   }
 
