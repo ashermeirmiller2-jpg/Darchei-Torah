@@ -118,7 +118,11 @@ export default function SearchPage() {
   const [transcriptError, setTranscriptError] = useState('');
   const [transcriptNotice, setTranscriptNotice] = useState('');
   const [transcriptDidYouMean, setTranscriptDidYouMean] = useState('');
+  const [transcriptTotal, setTranscriptTotal] = useState(0);
+  const [transcriptHasMore, setTranscriptHasMore] = useState(false);
+  const [transcriptLoadingMore, setTranscriptLoadingMore] = useState(false);
   const [hitSummaries, setHitSummaries] = useState<string[]>([]);
+  const [hitRelevance, setHitRelevance] = useState<Array<boolean | null>>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
@@ -233,7 +237,10 @@ export default function SearchPage() {
       setTranscriptMode('');
       setTranscriptNotice('');
       setTranscriptDidYouMean('');
+      setTranscriptTotal(0);
+      setTranscriptHasMore(false);
       setHitSummaries([]);
+      setHitRelevance([]);
       setSummaryLoading(false);
       return;
     }
@@ -242,16 +249,19 @@ export default function SearchPage() {
     setTranscriptError('');
     setTranscriptNotice('');
     setTranscriptDidYouMean('');
+    setTranscriptTotal(0);
+    setTranscriptHasMore(false);
     setHitSummaries([]);
+    setHitRelevance([]);
     setSummaryLoading(false);
     const timer = setTimeout(() => {
-      const sp = new URLSearchParams({ q: queryText });
+      const sp = new URLSearchParams({ q: queryText, offset: '0', limit: '10' });
       if (rabbi) sp.set('rabbi', rabbi);
       if (category) sp.set('category', category);
       fetch(`/api/semantic-search?${sp.toString()}`, { signal: controller.signal })
         .then(async (res) => {
           if (!res.ok) throw new Error('Transcript search is temporarily unavailable.');
-          return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string; notice?: string; didYouMean?: string }>;
+          return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string; notice?: string; didYouMean?: string; totalMatches?: number; hasMore?: boolean }>;
         })
         .then((data) => {
           const hits = Array.isArray(data.results) ? data.results : [];
@@ -259,6 +269,8 @@ export default function SearchPage() {
           setTranscriptMode(data.mode || '');
           setTranscriptNotice(data.notice || '');
           setTranscriptDidYouMean(data.didYouMean || '');
+          setTranscriptTotal(typeof data.totalMatches === 'number' ? data.totalMatches : hits.length);
+          setTranscriptHasMore(Boolean(data.hasMore));
           if (hits.length > 0 && !controller.signal.aborted) {
             setSummaryLoading(true);
             fetch('/api/semantic-search', {
@@ -268,6 +280,8 @@ export default function SearchPage() {
               body: JSON.stringify({
                 query: queryText,
                 hits: hits.slice(0, 10).map((h) => ({
+                  recordingId: h.recordingId,
+                  startSec: h.startSec,
                   rabbi: h.rabbi,
                   title: h.title,
                   category: h.category,
@@ -279,6 +293,7 @@ export default function SearchPage() {
               .then((s) => {
                 if (!controller.signal.aborted && Array.isArray(s?.summaries)) {
                   setHitSummaries(s.summaries.map((item: unknown) => (typeof item === 'string' ? item : '')));
+                  setHitRelevance(Array.isArray(s?.relevance) ? s.relevance.map((item: unknown) => (typeof item === 'boolean' ? item : null)) : []);
                 }
               })
               .catch(() => {})
@@ -298,6 +313,53 @@ export default function SearchPage() {
     }, 320);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [draft, rabbi, category]);
+  async function loadMoreTranscriptHits() {
+    const queryText = draft.trim();
+    if (!queryText || transcriptLoadingMore || !transcriptHasMore) return;
+    setTranscriptLoadingMore(true);
+    try {
+      const offset = transcriptHits.length;
+      const sp = new URLSearchParams({ q: queryText, offset: String(offset), limit: '10' });
+      if (rabbi) sp.set('rabbi', rabbi);
+      if (category) sp.set('category', category);
+      const res = await fetch(`/api/semantic-search?${sp.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json() as { results?: TranscriptHit[]; totalMatches?: number; hasMore?: boolean };
+      const more = Array.isArray(data.results) ? data.results : [];
+      if (!more.length) {
+        setTranscriptHasMore(false);
+        return;
+      }
+      setTranscriptHits((prev) => [...prev, ...more]);
+      setTranscriptTotal(typeof data.totalMatches === 'number' ? data.totalMatches : offset + more.length);
+      setTranscriptHasMore(Boolean(data.hasMore));
+      const sumRes = await fetch('/api/semantic-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: queryText,
+          hits: more.slice(0, 10).map((h) => ({
+            recordingId: h.recordingId,
+            startSec: h.startSec,
+            rabbi: h.rabbi,
+            title: h.title,
+            category: h.category,
+            snippet: h.snippet,
+          })),
+        }),
+      });
+      if (sumRes.ok) {
+        const s = await sumRes.json() as { summaries?: unknown[]; relevance?: unknown[] };
+        const newSums = Array.isArray(s.summaries) ? s.summaries.map((item) => (typeof item === 'string' ? item : '')) : more.map(() => '');
+        const newRels = Array.isArray(s.relevance) ? s.relevance.map((item) => (typeof item === 'boolean' ? item : null)) : more.map(() => null);
+        setHitSummaries((prev) => [...prev, ...newSums]);
+        setHitRelevance((prev) => [...prev, ...newRels]);
+      }
+    } finally {
+      setTranscriptLoadingMore(false);
+    }
+  }
+
   function remember(query: string) {
     if (!query.trim()) return;
     const next = [query.trim().slice(0, 200), ...recent.filter((value) => value !== query.trim())].slice(0, 6);
@@ -373,7 +435,7 @@ export default function SearchPage() {
                     ? 'Searching spoken words…'
                     : transcriptError
                       ? 'Unavailable'
-                      : `${transcriptHits.length} passage${transcriptHits.length === 1 ? '' : 's'}${transcriptMode === 'hybrid' ? ' · Hybrid AI + Keyword' : transcriptMode === 'keyword' ? ' · Keyword match' : ''}`}
+                      : `Showing ${transcriptHits.length}${transcriptTotal > transcriptHits.length ? ` of ${transcriptTotal}` : ''} passage${transcriptHits.length === 1 ? '' : 's'}${transcriptMode === 'hybrid' ? ' · Hybrid AI + Keyword' : transcriptMode === 'keyword' ? ' · Keyword match' : ''}`}
                 </Text>
               </View>
               {Boolean(transcriptDidYouMean) && !transcriptLoading && (
@@ -394,6 +456,7 @@ export default function SearchPage() {
                 <View style={styles.transcriptList}>
                   {transcriptHits.map((hit, idx) => {
                     const cardSummary = hitSummaries[idx];
+                    const isRelevant = hitRelevance[idx];
                     const conf = hit.confidence || 'Related';
                     const isSemanticOnly = !hit.phraseMatch && (!hit.matchedTerms || hit.matchedTerms.length === 0) && hit.matchReason === 'semantic';
                     return (
@@ -411,6 +474,8 @@ export default function SearchPage() {
                               >
                                 {conf} match
                               </Text>
+                              {isRelevant === true && <Text style={[styles.confBadge, styles.confStrong]}>✓ Relevant</Text>}
+                              {isRelevant === false && <Text style={[styles.confBadge, styles.confWeak]}>Loose match</Text>}
                               {isSemanticOnly && <Text style={styles.semanticBadge}>Semantic match</Text>}
                               {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
                             </View>
@@ -426,6 +491,20 @@ export default function SearchPage() {
                       </Link>
                     );
                   })}
+                  {transcriptHasMore && (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={transcriptLoadingMore}
+                      onPress={() => void loadMoreTranscriptHits()}
+                      style={styles.more}
+                    >
+                      <Text style={styles.textAction}>
+                        {transcriptLoadingMore
+                          ? 'Loading more transcript results…'
+                          : `Show more transcript results (${Math.max(0, transcriptTotal - transcriptHits.length)} remaining)`}
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </View>

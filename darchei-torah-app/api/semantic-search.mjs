@@ -445,8 +445,34 @@ async function readJsonBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+const searchEvalLog = [];
+const MAX_EVAL_LOG = 200;
+
+function recordSearchEval(query, hits, relevance) {
+  const graded = relevance.filter((v) => typeof v === 'boolean');
+  const relevantCount = graded.filter(Boolean).length;
+  const accuracyPct = graded.length ? Math.round((relevantCount / graded.length) * 100) : null;
+  const entry = {
+    ts: new Date().toISOString(),
+    query,
+    total: hits.length,
+    relevantCount,
+    accuracyPct,
+    items: hits.map((h, i) => ({
+      recordingId: h.recordingId || '',
+      title: String(h.title || '').slice(0, 80),
+      relevant: typeof relevance[i] === 'boolean' ? relevance[i] : null,
+    })),
+  };
+  searchEvalLog.push(entry);
+  if (searchEvalLog.length > MAX_EVAL_LOG) searchEvalLog.shift();
+  // Structured backend log captured automatically by Vercel Runtime Logs for accuracy analysis.
+  console.log('[search-eval]', JSON.stringify(entry));
+  return { relevantCount, gradedCount: graded.length, accuracyPct };
+}
+
 async function summarizeHits(query, hits, apiKey) {
-  const top = hits.slice(0, TOP_K);
+  const top = hits.slice(0, 12);
   const cacheKey = `${query.toLowerCase()}::${top.map((h) => `${h.recordingId}:${h.startSec}`).join(',')}`;
   if (summaryResultCache.has(cacheKey)) {
     return summaryResultCache.get(cacheKey);
@@ -475,18 +501,18 @@ async function summarizeHits(query, hits, apiKey) {
         model: NVIDIA_MODEL,
         chat_template_kwargs: { enable_thinking: false },
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1100,
         messages: [
           {
             role: 'system',
             content:
               'You are a careful Torah library assistant. The user searched the shiur transcripts for a specific query. ' +
-              'For EACH numbered transcript excerpt below, write a concise 1-to-2 sentence summary that:\n' +
-              '1. Clearly explains HOW that specific excerpt connects to the user\'s search query (even if the connection is conceptual or uses a related Hebrew/English term).\n' +
-              '2. Summarizes what the Rabbi says right at that moment (what the listener is about to jump to).\n' +
+              'For EACH numbered transcript excerpt below:\n' +
+              '1. Write a concise 1-to-2 sentence summary explaining HOW that excerpt connects to the user\'s search query and what the Rabbi says right at that moment.\n' +
+              '2. Mark "relevant": true if this excerpt genuinely relates to or answers the user\'s search query, or false if it is only loosely/tangentially related.\n' +
               'Be direct and specific — never start with filler like "This excerpt discusses". ' +
               'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
-              'Respond with ONLY valid JSON in this exact shape: {"summaries":["summary for [1]","summary for [2]",...]} with one entry per excerpt in exact order.',
+              'Respond with ONLY valid JSON in this exact shape: {"items":[{"summary":"...","relevant":true},{"summary":"...","relevant":false}]} with one entry per excerpt in exact order.',
           },
           {
             role: 'user',
@@ -506,8 +532,19 @@ async function summarizeHits(query, hits, apiKey) {
   const raw = String(data?.choices?.[0]?.message?.content || '').trim();
   const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const parsed = JSON.parse(jsonText);
-  const arr = Array.isArray(parsed?.summaries) ? parsed.summaries : Array.isArray(parsed) ? parsed : [];
-  const out = top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
+
+  let summaries;
+  let relevance;
+  if (Array.isArray(parsed?.items)) {
+    summaries = top.map((_, i) => (typeof parsed.items[i]?.summary === 'string' ? parsed.items[i].summary.trim() : ''));
+    relevance = top.map((_, i) => (typeof parsed.items[i]?.relevant === 'boolean' ? parsed.items[i].relevant : null));
+  } else {
+    const arr = Array.isArray(parsed?.summaries) ? parsed.summaries : Array.isArray(parsed) ? parsed : [];
+    summaries = top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
+    relevance = top.map(() => null);
+  }
+
+  const out = { summaries, relevance };
   if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
     const firstKey = summaryResultCache.keys().next().value;
     if (firstKey !== undefined) summaryResultCache.delete(firstKey);
@@ -542,9 +579,16 @@ export default async function handler(req, res) {
         res.end(JSON.stringify({ error: 'Missing query or hits' }));
         return;
       }
-      const summaries = await summarizeHits(query, hits, nvidiaKey);
+      const { summaries, relevance } = await summarizeHits(query, hits, nvidiaKey);
+      const stats = recordSearchEval(query, hits.slice(0, 12), relevance);
       res.statusCode = 200;
-      res.end(JSON.stringify({ summaries, model: NVIDIA_MODEL }));
+      res.end(JSON.stringify({
+        summaries,
+        relevance,
+        relevantCount: stats.relevantCount,
+        accuracyPct: stats.accuracyPct,
+        model: NVIDIA_MODEL,
+      }));
     } catch (err) {
       res.statusCode = 502;
       res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Summary failed' }));
@@ -560,9 +604,25 @@ export default async function handler(req, res) {
   }
 
   const reqUrl = new URL(req.url || '/', 'http://localhost');
+  if (reqUrl.searchParams.get('stats') === '1') {
+    res.setHeader('Cache-Control', 'no-store');
+    const totalGraded = searchEvalLog.reduce((sum, e) => sum + e.total, 0);
+    const totalRelevant = searchEvalLog.reduce((sum, e) => sum + e.relevantCount, 0);
+    res.statusCode = 200;
+    res.end(JSON.stringify({
+      evaluations: searchEvalLog.length,
+      totalGraded,
+      totalRelevant,
+      overallAccuracyPct: totalGraded ? Math.round((totalRelevant / totalGraded) * 100) : null,
+      recent: searchEvalLog.slice(-25).reverse(),
+    }));
+    return;
+  }
   const q = (reqUrl.searchParams.get('q') || '').trim().slice(0, 300);
   const explicitRabbiFilter = (reqUrl.searchParams.get('rabbi') || '').trim().toLowerCase();
   const categoryFilter = (reqUrl.searchParams.get('category') || '').trim().toLowerCase();
+  const offset = Math.max(0, Math.min(200, Number.parseInt(reqUrl.searchParams.get('offset') || '0', 10) || 0));
+  const limit = Math.max(1, Math.min(25, Number.parseInt(reqUrl.searchParams.get('limit') || String(TOP_K), 10) || TOP_K));
 
   if (!q) {
     res.statusCode = 200;
@@ -807,21 +867,25 @@ export default async function handler(req, res) {
   );
   const topFusedScore = rankedAll[0]?.[1] || 0;
   const perShiur = new Map();
-  const fused = [];
+  const allDeduped = [];
   for (const entry of rankedAll) {
     const idx = entry[0];
     const score = entry[1];
     // Cut off weak padding below strong matches (unless exact phrase match).
-    if (fused.length >= 3 && topFusedScore >= 0.038 && score < topFusedScore * 0.42 && !phraseMatches.has(idx)) {
+    if (allDeduped.length >= 3 && topFusedScore >= 0.038 && score < topFusedScore * 0.42 && !phraseMatches.has(idx)) {
       continue;
     }
     const recId = chunks[idx].recordingId;
     const count = perShiur.get(recId) || 0;
     if (count >= MAX_PER_SHIUR) continue;
     perShiur.set(recId, count + 1);
-    fused.push(entry);
-    if (fused.length >= TOP_K) break;
+    allDeduped.push(entry);
+    if (allDeduped.length >= 50) break;
   }
+
+  const totalMatches = allDeduped.length;
+  const fused = allDeduped.slice(offset, offset + limit);
+  const hasMore = offset + fused.length < totalMatches;
 
   const results = fused.map(([idx, rrfScore]) => {
     const c = chunks[idx];
@@ -869,6 +933,10 @@ export default async function handler(req, res) {
     results,
     query: q,
     topicQuery,
+    offset,
+    limit,
+    totalMatches,
+    hasMore,
     activeRabbi: activeRabbi || undefined,
     didYouMean: didYouMean && didYouMean.toLowerCase() !== topicQuery.toLowerCase() ? didYouMean : undefined,
     notice: notice || undefined,
