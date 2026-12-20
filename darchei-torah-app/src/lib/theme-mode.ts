@@ -111,27 +111,67 @@ html[data-theme="dark"] select,
 html[data-theme="dark"] textarea{color:#e6eef5!important;background-color:#0f1f2f!important;border-color:#2a4259!important}
 html[data-theme="dark"] input::placeholder,
 html[data-theme="dark"] textarea::placeholder{color:#8fa6bb!important}
-html[data-theme="dark"] .ct-shell{color:#e6eef5}
+html[data-theme="dark"] .ct-scroll{background:#0b1622!important;color:#e6eef5!important}
+html[data-theme="dark"] .ct-page,
+html[data-theme="dark"] .ct-shell{color:#e6eef5!important}
+html[data-theme="dark"] .ct-page h1,
+html[data-theme="dark"] .ct-page h2,
+html[data-theme="dark"] .ct-page h3,
+html[data-theme="dark"] .ct-intro h1{color:#f0f6fb!important}
+html[data-theme="dark"] .ct-page h1 span,
+html[data-theme="dark"] .ct-intro small,
+html[data-theme="dark"] .ct-line a,
+html[data-theme="dark"] .ct-path a,
+html[data-theme="dark"] .ct-page section>a{color:#6fe2cf!important}
+html[data-theme="dark"] .ct-page section>p,
+html[data-theme="dark"] .ct-page>p,
+html[data-theme="dark"] .ct-intro p,
+html[data-theme="dark"] .ct-path{color:#9bb2c5!important}
+html[data-theme="dark"] .ct-week{background:#15343c!important;border:1px solid #28565d!important;color:#d6f5ef!important}
+html[data-theme="dark"] .ct-week a{color:#7ce3d0!important;background:transparent!important;border:0!important}
 html[data-theme="dark"] .ct-hero{background:linear-gradient(120deg,#0a1929,#103344)!important;border-color:#233b50!important;color:#f1f6fa!important}
 html[data-theme="dark"] .ct-hero p,
 html[data-theme="dark"] .ct-hero small{color:#b7d1e0!important}
+html[data-theme="dark"] .ct-tools{background:#122234!important;border-color:#253c52!important}
 html[data-theme="dark"] .ct-tools input,
-html[data-theme="dark"] .ct-tools select{background:#122234!important;color:#e6eef5!important;border-color:#2a4259!important}
+html[data-theme="dark"] .ct-tools select{background:#0f1f2f!important;color:#e6eef5!important;border-color:#2a4259!important}
 html[data-theme="dark"] .ct-links a,
+html[data-theme="dark"] .ct-portions a,
 html[data-theme="dark"] .ct-books button,
-html[data-theme="dark"] .ct-week a,
 html[data-theme="dark"] .ct-topic-group{background:#122234!important;color:#e6eef5!important;border-color:#253c52!important}
-html[data-theme="dark"] .ct-links a:hover{background:#193449!important;border-color:#5ed8c7!important}
-html[data-theme="dark"] .ct-links small{color:#6fe2cf!important}
+html[data-theme="dark"] .ct-links a:hover,
+html[data-theme="dark"] .ct-portions a:hover{background:#193449!important;border-color:#5ed8c7!important}
+html[data-theme="dark"] .ct-links small,
+html[data-theme="dark"] .ct-portions small{color:#9bb2c5!important}
+html[data-theme="dark"] .ct-portions span[lang=he]{color:#6fe2cf!important}
+html[data-theme="dark"] .ct-portions .ct-current{background:#15343c!important;border-color:#5ed8c7!important}
 html[data-theme="dark"] .ct-books button[aria-pressed="true"]{background:#0d7a7f!important;border-color:#5ed8c7!important;color:#fff!important}
 html[data-theme="dark"] .ct-tiles a,
 html[data-theme="dark"] .ct-tile{background:#122234!important;border-color:#253c52!important;color:#e6eef5!important}
+html[data-theme="dark"] .kd-speaker-item,
+html[data-theme="dark"] .kd-series-item,
+html[data-theme="dark"] .kd-rows{background:#122234!important;border-color:#253c52!important;color:#e6eef5!important}
+html[data-theme="dark"] .kd-row{border-bottom-color:#203549!important}
+html[data-theme="dark"] .kd-row:hover{background:#182d42!important}
+html[data-theme="dark"] .kd-speaker-info strong,
+html[data-theme="dark"] .kd-series-item strong,
+html[data-theme="dark"] .kd-row-title{color:#e6eef5!important}
+html[data-theme="dark"] .kd-speaker-info small,
+html[data-theme="dark"] .kd-series-item span,
+html[data-theme="dark"] .kd-row-sub,
+html[data-theme="dark"] .kd-dur{color:#9bb2c5!important}
+html[data-theme="dark"] .kd-num,
+html[data-theme="dark"] .kd-back-link,
+html[data-theme="dark"] .kd-avatar{background:#15343c!important;color:#7ce3d0!important}
 html[data-theme="dark"] .ct-row,
 html[data-theme="dark"] .ct-list li,
 html[data-theme="dark"] .ct-panel{background:#122234!important;border-color:#253c52!important;color:#e6eef5!important}
 html[data-theme="dark"] .ct-group-title{color:#6fe2cf!important}
 html[data-theme="dark"] .ct-group-sub{color:#9bb2c5!important}
 html[data-theme="dark"] .ct-crumb a{color:#7ce3d0!important}
+html[data-theme="dark"] .sh-drawer[data-paper=day]{color-scheme:dark;--page:#101e2b;--soft:#192d3d;--line:#304757;--ink:#e3edf1;--muted:#afc2d2;--accent:#7ce3d0;--tint:#1c4047}
+html[data-theme="dark"] [role="link"][style*="edf5f4"],
+html[data-theme="dark"] a[style*="edf5f4"]{background:#15343c!important;border-color:#28565d!important}
 `;
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -169,9 +209,11 @@ function applyModeToDom(mode: ThemeMode) {
         scheduleRefresh();
       }
     });
-    obs.observe(document.head, { childList: true });
-    // One delayed refresh after lazy routes finish injecting RNW styles.
-    setTimeout(syncDarkStyleSheet, 500);
+    obs.observe(document.head, { childList: true, subtree: true });
+    // Delayed refreshes after lazy routes finish injecting RNW styles.
+    setTimeout(syncDarkStyleSheet, 250);
+    setTimeout(syncDarkStyleSheet, 800);
+    setTimeout(syncDarkStyleSheet, 1800);
   }
 }
 
