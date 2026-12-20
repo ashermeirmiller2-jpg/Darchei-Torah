@@ -63,7 +63,7 @@ export default function SearchPage() {
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptMode, setTranscriptMode] = useState<string>('');
   const [transcriptError, setTranscriptError] = useState('');
-  const [transcriptSummary, setTranscriptSummary] = useState('');
+  const [hitSummaries, setHitSummaries] = useState<string[]>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
@@ -136,14 +136,14 @@ export default function SearchPage() {
       setTranscriptLoading(false);
       setTranscriptError('');
       setTranscriptMode('');
-      setTranscriptSummary('');
+      setHitSummaries([]);
       setSummaryLoading(false);
       return;
     }
     const controller = new AbortController();
     setTranscriptLoading(true);
     setTranscriptError('');
-    setTranscriptSummary('');
+    setHitSummaries([]);
     setSummaryLoading(false);
     const timer = setTimeout(() => {
       const sp = new URLSearchParams({ q: queryText });
@@ -166,7 +166,7 @@ export default function SearchPage() {
               signal: controller.signal,
               body: JSON.stringify({
                 query: queryText,
-                hits: hits.slice(0, 8).map((h) => ({
+                hits: hits.slice(0, 10).map((h) => ({
                   rabbi: h.rabbi,
                   title: h.title,
                   category: h.category,
@@ -176,7 +176,9 @@ export default function SearchPage() {
             })
               .then((r) => (r.ok ? r.json() : null))
               .then((s) => {
-                if (!controller.signal.aborted && s?.summary) setTranscriptSummary(String(s.summary));
+                if (!controller.signal.aborted && Array.isArray(s?.summaries)) {
+                  setHitSummaries(s.summaries.map((item: unknown) => (typeof item === 'string' ? item : '')));
+                }
               })
               .catch(() => {})
               .finally(() => {
@@ -258,35 +260,28 @@ export default function SearchPage() {
               ) : !transcriptHits.length ? (
                 <Text style={styles.secondary}>No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.</Text>
               ) : (
-                <>
-                  {(summaryLoading || Boolean(transcriptSummary)) && (
-                    <View style={styles.summaryBox}>
-                      <View style={styles.summaryHeader}>
-                        <Text style={styles.summaryLabel}>Summary from matching shiurim</Text>
-                        <Text style={styles.summaryNote}>Based strictly on retrieved excerpts</Text>
-                      </View>
-                      {summaryLoading ? (
-                        <View style={styles.transcriptState}><ActivityIndicator size="small" color={design.colors.accent} /><Text style={styles.secondary}>Synthesizing across distinct shiurim…</Text></View>
-                      ) : (
-                        <Text style={styles.summaryBody}>{transcriptSummary}</Text>
-                      )}
-                    </View>
-                  )}
-                  <View style={styles.transcriptList}>
-                    {transcriptHits.map((hit, idx) => (
+                <View style={styles.transcriptList}>
+                  {transcriptHits.map((hit, idx) => {
+                    const cardSummary = hitSummaries[idx];
+                    return (
                       <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
                         <Pressable accessibilityRole="link" style={styles.transcriptCard}>
                           <View style={styles.transcriptMetaRow}>
-                            <Text style={styles.transcriptMeta} numberOfLines={1}>[{idx + 1}] {hit.rabbi} · {hit.category}</Text>
+                            <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
                             {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
                           </View>
                           <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>
-                          <Text style={styles.transcriptSnippet} numberOfLines={3}>{hit.snippet}</Text>
+                          {cardSummary ? (
+                            <Text style={styles.cardSummaryText}>{cardSummary}</Text>
+                          ) : summaryLoading ? (
+                            <Text style={styles.cardSummaryPending}>Summarizing what this passage covers…</Text>
+                          ) : null}
+                          <Text style={styles.transcriptSnippet} numberOfLines={cardSummary ? 2 : 3}>“{hit.snippet}”</Text>
                         </Pressable>
                       </Link>
-                    ))}
-                  </View>
-                </>
+                    );
+                  })}
+                </View>
               )}
             </View>
           )}
@@ -319,10 +314,7 @@ const styles = StyleSheet.create({
   transcriptMeta: { color: c.accentInk, fontSize: 12, fontWeight: '700', flex: 1 },
   transcriptTime: { color: c.accentInk, backgroundColor: c.tint, fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   transcriptTitle: { color: c.ink, fontSize: 15, fontWeight: '700', lineHeight: 21 },
-  transcriptSnippet: { color: c.muted, fontSize: 13, lineHeight: 20 },
-  summaryBox: { backgroundColor: c.tint, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 15, marginBottom: 14 },
-  summaryHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 },
-  summaryLabel: { color: c.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase' },
-  summaryNote: { color: c.muted, fontSize: 11 },
-  summaryBody: { color: c.ink, fontSize: 14, lineHeight: 22 },
+  cardSummaryText: { color: c.ink, fontSize: 13.5, lineHeight: 20, backgroundColor: c.tint, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: 4 },
+  cardSummaryPending: { color: c.accentInk, fontSize: 12, fontStyle: 'italic', marginTop: 2 },
+  transcriptSnippet: { color: c.muted, fontSize: 12.5, lineHeight: 19, marginTop: 2 },
 });

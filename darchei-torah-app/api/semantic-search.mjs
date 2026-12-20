@@ -137,9 +137,9 @@ async function readJsonBody(req) {
 }
 
 async function summarizeHits(query, hits, apiKey) {
-  const top = hits.slice(0, 8);
+  const top = hits.slice(0, TOP_K);
   const context = top
-    .map((h, i) => `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):\n${String(h.snippet || '').slice(0, 500)}`)
+    .map((h, i) => `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):\n${String(h.snippet || '').slice(0, 420)}`)
     .join('\n\n');
 
   const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -152,20 +152,19 @@ async function summarizeHits(query, hits, apiKey) {
       model: NVIDIA_MODEL,
       chat_template_kwargs: { enable_thinking: false },
       temperature: 0.2,
-      max_tokens: 450,
+      max_tokens: 900,
       messages: [
         {
           role: 'system',
           content:
-            'You are a careful Torah library assistant summarizing excerpts from Shivti shiur transcripts. ' +
-            'Answer ONLY using information present in the provided numbered excerpts. Do not invent sources, quotes, or claims not in the excerpts. ' +
-            'If the excerpts do not genuinely address the user\'s topic, reply with exactly: NO_RELEVANT_RESULTS. ' +
-            'Otherwise write 3 to 5 concise bullet points synthesizing what the Rabbis discuss, attributing ideas with inline citations like [1] or [2]. ' +
-            'Preserve Hebrew/Yeshivish terms naturally. Plain text bullets starting with "- ".',
+            'You are a careful Torah library assistant. For EACH numbered shiur transcript excerpt below, write a concise 1-to-2 sentence summary ' +
+            'describing ONLY what THAT specific excerpt says (what the listener is about to jump to). ' +
+            'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
+            'Respond with ONLY valid JSON in this exact shape: {"summaries":["summary for [1]","summary for [2]",...]} with one entry per excerpt in exact order.',
         },
         {
           role: 'user',
-          content: `Topic / question: ${query}\n\nTranscript excerpts:\n${context}\n\nSummarize what these shiurim say about this topic.`,
+          content: `Search topic: ${query}\n\nExcerpts (${top.length} total):\n${context}`,
         },
       ],
     }),
@@ -175,8 +174,11 @@ async function summarizeHits(query, hits, apiKey) {
     throw new Error(`Summary API error (${res.status}): ${err.slice(0, 200)}`);
   }
   const data = await res.json();
-  const content = String(data?.choices?.[0]?.message?.content || '').trim();
-  return content.includes('NO_RELEVANT_RESULTS') ? '' : content;
+  const raw = String(data?.choices?.[0]?.message?.content || '').trim();
+  const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const parsed = JSON.parse(jsonText);
+  const arr = Array.isArray(parsed?.summaries) ? parsed.summaries : Array.isArray(parsed) ? parsed : [];
+  return top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
 }
 
 export default async function handler(req, res) {
@@ -205,9 +207,9 @@ export default async function handler(req, res) {
         res.end(JSON.stringify({ error: 'Missing query or hits' }));
         return;
       }
-      const summary = await summarizeHits(query, hits, nvidiaKey);
+      const summaries = await summarizeHits(query, hits, nvidiaKey);
       res.statusCode = 200;
-      res.end(JSON.stringify({ summary, model: NVIDIA_MODEL }));
+      res.end(JSON.stringify({ summaries, model: NVIDIA_MODEL }));
     } catch (err) {
       res.statusCode = 502;
       res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Summary failed' }));
