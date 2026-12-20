@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, Fragment, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
@@ -22,7 +22,57 @@ type TranscriptHit = {
   score: number;
   vecScore?: number | null;
   kwScore?: number;
+  phraseMatch?: boolean;
+  confidence?: 'Strong' | 'Related' | 'Weak';
+  matchedTerms?: string[];
+  matchReason?: 'phrase' | 'terms' | 'semantic' | 'rabbi';
 };
+
+function normHe(s: string) {
+  return s
+    .replace(/[\u0591-\u05C7]/gu, '')
+    .replace(/ך/gu, 'כ').replace(/ם/gu, 'מ').replace(/ן/gu, 'נ').replace(/ף/gu, 'פ').replace(/ץ/gu, 'צ')
+    .replace(/[״”‟׳’‘'"]/gu, '')
+    .toLowerCase();
+}
+
+function HighlightedBidiSnippet({ text, terms }: { text: string; terms?: string[] }) {
+  const cleanTerms = (terms || []).map((t) => normHe(t)).filter((t) => t.length >= 2);
+  // Split into whitespace-preserving tokens so BiDi & highlights stay exact on web.
+  const parts = text.split(/(\s+)/);
+  const content: ReactNode[] = parts.map((part, i) => {
+    if (!part || /^\s+$/.test(part)) return part;
+    const isHit = cleanTerms.length > 0 && cleanTerms.some((t) => normHe(part).includes(t));
+    const isHeb = /[\u0590-\u05FF]/u.test(part);
+    const node = isHit ? (
+      <mark key={i} style={{ backgroundColor: '#ffea9a', color: '#172c44', borderRadius: 4, padding: '0 2px' }}>{part}</mark>
+    ) : part;
+    if (isHeb) {
+      const m = part.match(/^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u);
+      const lead = m?.[1] || '';
+      const core = m?.[2] || part;
+      const trail = m?.[3] || '';
+      return (
+        <Fragment key={i}>
+          {lead && <bdi dir="ltr">{lead}</bdi>}
+          <bdi dir="rtl">
+            {isHit ? <mark style={{ backgroundColor: '#ffea9a', color: '#172c44', borderRadius: 4, padding: '0 2px' }}>{core}</mark> : core}
+          </bdi>
+          {trail && <bdi dir="ltr">{trail}</bdi>}
+        </Fragment>
+      );
+    }
+    return <Fragment key={i}>{node}</Fragment>;
+  });
+  if (Platform.OS === 'web') {
+    return (
+      <span dir="ltr" style={{ display: 'block', color: c.muted, fontSize: 12.5, lineHeight: '19px', marginTop: 2, textAlign: 'left', unicodeBidi: 'isolate' as any }}>
+        “{content}”
+      </span>
+    );
+  }
+  return <Text style={styles.transcriptSnippet} numberOfLines={3}>“{text}”</Text>;
+}
 function formatTs(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
@@ -63,6 +113,8 @@ export default function SearchPage() {
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptMode, setTranscriptMode] = useState<string>('');
   const [transcriptError, setTranscriptError] = useState('');
+  const [transcriptNotice, setTranscriptNotice] = useState('');
+  const [transcriptDidYouMean, setTranscriptDidYouMean] = useState('');
   const [hitSummaries, setHitSummaries] = useState<string[]>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
@@ -136,6 +188,8 @@ export default function SearchPage() {
       setTranscriptLoading(false);
       setTranscriptError('');
       setTranscriptMode('');
+      setTranscriptNotice('');
+      setTranscriptDidYouMean('');
       setHitSummaries([]);
       setSummaryLoading(false);
       return;
@@ -143,6 +197,8 @@ export default function SearchPage() {
     const controller = new AbortController();
     setTranscriptLoading(true);
     setTranscriptError('');
+    setTranscriptNotice('');
+    setTranscriptDidYouMean('');
     setHitSummaries([]);
     setSummaryLoading(false);
     const timer = setTimeout(() => {
@@ -152,12 +208,14 @@ export default function SearchPage() {
       fetch(`/api/semantic-search?${sp.toString()}`, { signal: controller.signal })
         .then(async (res) => {
           if (!res.ok) throw new Error('Transcript search is temporarily unavailable.');
-          return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string }>;
+          return res.json() as Promise<{ results?: TranscriptHit[]; mode?: string; notice?: string; didYouMean?: string }>;
         })
         .then((data) => {
           const hits = Array.isArray(data.results) ? data.results : [];
           setTranscriptHits(hits);
           setTranscriptMode(data.mode || '');
+          setTranscriptNotice(data.notice || '');
+          setTranscriptDidYouMean(data.didYouMean || '');
           if (hits.length > 0 && !controller.signal.aborted) {
             setSummaryLoading(true);
             fetch('/api/semantic-search', {
@@ -253,22 +311,44 @@ export default function SearchPage() {
                       : `${transcriptHits.length} passage${transcriptHits.length === 1 ? '' : 's'}${transcriptMode === 'hybrid' ? ' · Hybrid AI + Keyword' : transcriptMode === 'keyword' ? ' · Keyword match' : ''}`}
                 </Text>
               </View>
+              {Boolean(transcriptDidYouMean) && !transcriptLoading && (
+                <View style={styles.didYouMeanRow}>
+                  <Text style={styles.secondary}>Did you mean: </Text>
+                  <Pressable accessibilityRole="button" onPress={() => search(transcriptDidYouMean)}>
+                    <Text style={styles.didYouMeanLink}>{transcriptDidYouMean}</Text>
+                  </Pressable>
+                </View>
+              )}
               {transcriptLoading ? (
                 <View style={styles.transcriptState}><ActivityIndicator size="small" color={design.colors.accent} /><Text style={styles.secondary}>Matching concepts and exact phrases inside transcripts…</Text></View>
               ) : transcriptError ? (
                 <Text style={styles.secondary}>{transcriptError}</Text>
               ) : !transcriptHits.length ? (
-                <Text style={styles.secondary}>No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.</Text>
+                <Text style={styles.secondary}>{transcriptNotice || 'No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.'}</Text>
               ) : (
                 <View style={styles.transcriptList}>
                   {transcriptHits.map((hit, idx) => {
                     const cardSummary = hitSummaries[idx];
+                    const conf = hit.confidence || 'Related';
+                    const isSemanticOnly = !hit.phraseMatch && (!hit.matchedTerms || hit.matchedTerms.length === 0) && hit.matchReason === 'semantic';
                     return (
                       <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
                         <Pressable accessibilityRole="link" style={styles.transcriptCard}>
                           <View style={styles.transcriptMetaRow}>
                             <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
-                            {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
+                            <View style={styles.transcriptBadges}>
+                              <Text
+                                style={[
+                                  styles.confBadge,
+                                  conf === 'Strong' ? styles.confStrong : conf === 'Weak' ? styles.confWeak : styles.confRelated,
+                                ]}
+                                {...(Platform.OS === 'web' && hit.vecScore != null ? { title: `Hybrid ${hit.score} · Cosine ${hit.vecScore.toFixed(2)} · KW ${hit.kwScore ?? 0}` } : {})}
+                              >
+                                {conf} match
+                              </Text>
+                              {isSemanticOnly && <Text style={styles.semanticBadge}>Semantic match</Text>}
+                              {hit.startSec > 0 && <Text style={styles.transcriptTime}>Jump to {formatTs(hit.startSec)}</Text>}
+                            </View>
                           </View>
                           <Text style={styles.transcriptTitle} numberOfLines={2}>{hit.title}</Text>
                           {cardSummary ? (
@@ -276,7 +356,7 @@ export default function SearchPage() {
                           ) : summaryLoading ? (
                             <Text style={styles.cardSummaryPending}>Summarizing what this passage covers…</Text>
                           ) : null}
-                          <Text style={styles.transcriptSnippet} numberOfLines={cardSummary ? 2 : 3}>“{hit.snippet}”</Text>
+                          <HighlightedBidiSnippet text={hit.snippet} terms={hit.matchedTerms} />
                         </Pressable>
                       </Link>
                     );
@@ -310,7 +390,15 @@ const styles = StyleSheet.create({
   transcriptState: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   transcriptList: { gap: 10 },
   transcriptCard: { borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: 14, backgroundColor: c.canvas, gap: 4 },
-  transcriptMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  transcriptMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  transcriptBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  confBadge: { fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  confStrong: { backgroundColor: '#dcfce7', color: '#166534' },
+  confRelated: { backgroundColor: '#e0f2fe', color: '#075985' },
+  confWeak: { backgroundColor: '#f1f5f9', color: '#475569' },
+  semanticBadge: { fontSize: 11, fontWeight: '600', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: '#fef3c7', color: '#92400e' },
+  didYouMeanRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 },
+  didYouMeanLink: { color: c.accentInk, fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
   transcriptMeta: { color: c.accentInk, fontSize: 12, fontWeight: '700', flex: 1 },
   transcriptTime: { color: c.accentInk, backgroundColor: c.tint, fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   transcriptTitle: { color: c.ink, fontSize: 15, fontWeight: '700', lineHeight: 21 },

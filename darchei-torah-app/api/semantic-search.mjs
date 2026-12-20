@@ -6,39 +6,139 @@ const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const DIMENSIONS = 512;
 const RRF_K = 60;
 const TOP_K = 10;
-// Calibrated on live 512d index: noise queries <= 0.258, real/niche Torah queries >= 0.352.
+const MAX_PER_SHIUR = 1;
+
+// Calibrated from live 512d index (Dec 19 benchmark):
+// noise max ~0.258, real/niche Torah queries >= 0.352.
 const MIN_VEC_SCORE = 0.30;
+const MIN_VEC_HIGH_SEMANTIC = 0.56;
 const MIN_VEC_WITH_PHRASE = 0.22;
 const RELATIVE_VEC_DROP = 0.14;
+const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
 
-const STOP_WORDS = new Set([
-  'the', 'and', 'for', 'with', 'near', 'me', 'my', 'you', 'your', 'from', 'that', 'this',
-  'are', 'was', 'were', 'been', 'have', 'has', 'had', 'about', 'into', 'after', 'before',
-  'when', 'what', 'where', 'why', 'how', 'who', 'all', 'any', 'but', 'not', 'can', 'will',
-  'just', 'more', 'some', 'very', 'also', 'like', 'over', 'than', 'then', 'them', 'they',
-  'their', 'our', 'out', 'one', 'two', 'did', 'does', 'doing', 'off', 'down', 'back',
-  'only', 'here', 'there', 'its', 'such', 'much', 'many', 'still', 'even', 'made', 'make',
-  'get', 'got', 'going', 'way', 'time', 'day', 'life', 'good', 'best', 'his', 'her', 'him',
-  'she', 'its', 'who', 'whom', 'whose', 'which', 'would', 'could', 'should', 'shall',
+const EN_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'to', 'in', 'is', 'are', 'was', 'were', 'been', 'being',
+  'with', 'for', 'and', 'or', 'not', 'that', 'this', 'it', 'as', 'at', 'by', 'on',
+  'from', 'he', 'she', 'we', 'you', 'they', 'what', 'when', 'where', 'why', 'how',
+  'who', 'whom', 'whose', 'which', 'do', 'does', 'did', 'doing', 'can', 'could',
+  'would', 'should', 'shall', 'will', 'about', 'into', 'after', 'before', 'near',
+  'me', 'my', 'your', 'our', 'his', 'her', 'him', 'them', 'their', 'its', 'there',
+  'here', 'out', 'off', 'down', 'back', 'up', 'just', 'more', 'some', 'very', 'also',
+  'like', 'over', 'than', 'then', 'only', 'such', 'much', 'many', 'still', 'even',
+  'have', 'has', 'had', 'all', 'any', 'but', 'no', 'yes', 'so', 'if', 'way', 'time',
+  'get', 'got', 'going', 'make', 'made', 'good', 'best', 'one', 'two', 'say', 'says',
+  'said', 'really', 'now', 'know', 'think', 'thing', 'things', 'because', 'very',
 ]);
 
-// Module-scope cache so warm Vercel invocations never re-read disk.
-let cachedChunks = null;
-let cachedVectors = null;
-let cachedTokenSets = null;
+// Raw Hebrew stop-words normalized via normalizeHebrew() at load time.
+const HE_STOP_WORDS_RAW = [
+  'אין', 'אלא', 'של', 'את', 'על', 'לא', 'הוא', 'זה', 'מה', 'כי', 'גם', 'רק', 'אם',
+  'או', 'מן', 'בין', 'אחר', 'לפני', 'היא', 'הם', 'הן', 'אני', 'אתה', 'אנחנו', 'כל',
+  'עוד', 'כבר', 'אז', 'שם', 'פה', 'זאת', 'אלה', 'אלו', 'כמו', 'אבל', 'עם', 'אל',
+  'עד', 'בו', 'בה', 'לו', 'לה', 'יש', 'היה', 'להיות', 'יותר', 'מאד', 'פה',
+];
 
-function tokenize(text, stripStopWords = true) {
-  return String(text || '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}'"]+/gu, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 1 && (!stripStopWords || !STOP_WORDS.has(t)));
+function normalizeHebrew(str) {
+  return String(str || '')
+    // Strip nikud / cantillation marks
+    .replace(/[\u0591-\u05C7]/gu, '')
+    // Unify geresh / gershayim / curly quotes
+    .replace(/[״”‟]/gu, '"')
+    .replace(/[׳’‘]/gu, "'")
+    // Unify final letters for matching (display text stays untouched)
+    .replace(/ך/gu, 'כ')
+    .replace(/ם/gu, 'מ')
+    .replace(/ן/gu, 'נ')
+    .replace(/ף/gu, 'פ')
+    .replace(/ץ/gu, 'צ');
 }
 
-function loadIndex() {
-  if (cachedChunks && cachedVectors && cachedTokenSets) {
-    return { chunks: cachedChunks, vectors: cachedVectors, tokenSets: cachedTokenSets };
+function normalizeForMatch(str) {
+  return normalizeHebrew(str)
+    .toLowerCase()
+    .replace(/['"]/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function isHebrewWord(word) {
+  return /[\u0590-\u05FF]/u.test(word);
+}
+
+function phoneticNormalize(word) {
+  if (!word || isHebrewWord(word)) return word;
+  return word
+    .toLowerCase()
+    .replace(/sch/gu, 'sh')
+    .replace(/ch|kh/gu, 'h')
+    .replace(/tz|ts/gu, 's')
+    .replace(/ei|ey|ai/gu, 'e')
+    .replace(/([a-z])\1+/gu, '$1')
+    .replace(/h$/u, '');
+}
+
+const HE_STOP_WORDS = new Set(HE_STOP_WORDS_RAW.map((w) => normalizeForMatch(w)));
+
+function isStopWord(tok) {
+  return !tok || tok.length <= 1 || EN_STOP_WORDS.has(tok) || HE_STOP_WORDS.has(tok);
+}
+
+function tokenizeNormalized(text, stripStops = true) {
+  const norm = normalizeForMatch(text);
+  if (!norm) return [];
+  const raw = norm.split(' ');
+  return stripStops ? raw.filter((t) => !isStopWord(t)) : raw.filter((t) => t.length > 1);
+}
+
+function levenshtein(a, b, maxDist) {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const m = a.length;
+  const n = b.length;
+  let prev = new Array(n + 1);
+  let curr = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (curr[j] < rowMin) rowMin = curr[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    [prev, curr] = [curr, prev];
   }
+  return prev[n];
+}
+
+function cleanDisplayTitle(rawTitle, rabbi) {
+  let t = String(rawTitle || '').trim();
+  t = t.replace(/\.mp3$/i, '');
+  t = t.replace(/^Copy of\s+[A-Za-z0-9_-]*\s*/i, '');
+  t = t.replace(/^R['’]?\s*Feldst(?:ei|ie)n\s*(?:Shmuz)?\s*[—–-]\s*/i, '');
+  // Turn pure date/time/parsha header filenames into clean Parsha titles when possible.
+  const dateHeader = t.match(/^(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Shabbos),\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}(?:,\s*\d{1,2}:\d{2}\s*(?:AM|PM))?(?:\s*[—–-]\s*(.+))?$/i);
+  if (dateHeader) {
+    const rest = (dateHeader[1] || '').trim();
+    const parshaPart = rest.split(/\s*[—–-]\s*/)[0]?.trim();
+    if (parshaPart && !/^\d{1,2}\s+[A-Za-z']+\s+5\d{3}$/.test(parshaPart)) {
+      return parshaPart;
+    }
+    return rabbi ? `${rabbi} Shiur` : 'Shivti Shiur';
+  }
+  // Remove leading duplicate hyphen after Copy of strip
+  t = t.replace(/^[-–—]\s*/, '').trim();
+  // Strip trailing year/hebrew-date clutter if preceded by a clear title
+  if (t.length > 90) t = t.slice(0, 88).trimEnd() + '…';
+  return t || (rabbi ? `${rabbi} Shiur` : 'Shivti Shiur');
+}
+
+// Module-scope cache so warm Vercel invocations never re-read disk.
+let cachedIndex = null;
+
+function loadIndex() {
+  if (cachedIndex) return cachedIndex;
   const cwd = process.cwd();
   const candidates = [
     path.join(cwd, 'data'),
@@ -56,19 +156,88 @@ function loadIndex() {
   const rawBuf = fs.readFileSync(path.join(dataDir, 'search-vectors.bin'));
   const copy = rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength);
   const vectors = new Float32Array(copy);
-
   if (vectors.length !== chunks.length * DIMENSIONS) {
     throw new Error(`Vector size mismatch: got ${vectors.length}, expected ${chunks.length * DIMENSIONS}`);
   }
 
-  const tokenSets = chunks.map((chunk) =>
-    new Set(tokenize(`${chunk.rabbi} ${chunk.title} ${chunk.category} ${chunk.text}`))
-  );
+  const aliasesPath = path.join(dataDir, 'search-aliases.json');
+  const aliasData = fs.existsSync(aliasesPath)
+    ? JSON.parse(fs.readFileSync(aliasesPath, 'utf8'))
+    : { rabbis: [], terms: {} };
 
-  cachedChunks = chunks;
-  cachedVectors = vectors;
-  cachedTokenSets = tokenSets;
-  return { chunks, vectors, tokenSets };
+  // Precompute normalized chunk text, token sets, document frequencies & corpus vocabulary.
+  const normTexts = new Array(chunks.length);
+  const tokenSets = new Array(chunks.length);
+  const displayTitles = new Array(chunks.length);
+  const dfMap = new Map();
+  const indexedRabbis = new Set();
+
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i];
+    indexedRabbis.add(c.rabbi);
+    displayTitles[i] = cleanDisplayTitle(c.title, c.rabbi);
+    const fullStr = `${c.rabbi} ${displayTitles[i]} ${c.category} ${c.text}`;
+    normTexts[i] = normalizeForMatch(c.text);
+    const toks = new Set(tokenizeNormalized(fullStr, true));
+    tokenSets[i] = toks;
+    for (const t of toks) {
+      dfMap.set(t, (dfMap.get(t) || 0) + 1);
+    }
+  }
+
+  // IDF map (terms appearing in >30% of chunks contribute 0).
+  const N = chunks.length;
+  const idfMap = new Map();
+  const vocab = [];
+  for (const [term, df] of dfMap.entries()) {
+    const ratio = df / N;
+    if (ratio > HIGH_DF_RATIO) {
+      idfMap.set(term, 0);
+    } else {
+      idfMap.set(term, Math.log((N + 1) / (df + 1)) + 0.25);
+    }
+    if (term.length >= 4 && df >= 1) vocab.push(term);
+  }
+
+  // Build rabbi alias lookup (longest alias first so multi-word names match cleanly).
+  const rabbiAliases = [];
+  for (const r of aliasData.rabbis || []) {
+    for (const a of r.aliases || []) {
+      const norm = normalizeForMatch(a);
+      if (norm) rabbiAliases.push({ rabbi: r.name, alias: norm, isIndexed: indexedRabbis.has(r.name) });
+    }
+  }
+  rabbiAliases.sort((a, b) => b.alias.length - a.alias.length);
+
+  // Build normalized term alias lookup (both direct and phonetic keys).
+  const termAliases = new Map();
+  const phoneticAliases = new Map();
+  for (const [k, vals] of Object.entries(aliasData.terms || {})) {
+    const nk = normalizeForMatch(k);
+    const nVals = [...new Set([nk, ...(vals || []).map((v) => normalizeForMatch(v))].filter(Boolean))];
+    termAliases.set(nk, nVals);
+    const pk = phoneticNormalize(nk);
+    if (pk) {
+      const existing = phoneticAliases.get(pk) || [];
+      phoneticAliases.set(pk, [...new Set([...existing, ...nVals])]);
+    }
+  }
+
+  cachedIndex = {
+    chunks,
+    vectors,
+    normTexts,
+    tokenSets,
+    displayTitles,
+    dfMap,
+    idfMap,
+    vocab,
+    indexedRabbis: [...indexedRabbis].sort(),
+    rabbiAliases,
+    termAliases,
+    phoneticAliases,
+  };
+  return cachedIndex;
 }
 
 function l2Normalize(values) {
@@ -94,11 +263,7 @@ async function embedQuery(query, apiKey) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model: MODEL,
-      input: query,
-      dimensions: DIMENSIONS,
-    }),
+    body: JSON.stringify({ model: MODEL, input: query, dimensions: DIMENSIONS }),
   });
   if (!res.ok) {
     const err = await res.text();
@@ -112,21 +277,120 @@ async function embedQuery(query, apiKey) {
   return l2Normalize(values);
 }
 
-function makeSnippet(text, queryTokens, maxChars = 280) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (clean.length <= maxChars) return clean;
-  const lower = clean.toLowerCase();
-  let bestPos = -1;
-  for (const tok of queryTokens) {
-    const idx = lower.indexOf(tok);
-    if (idx !== -1 && (bestPos === -1 || idx < bestPos)) bestPos = idx;
+/** Detect an explicit rabbi name in the query using exact normalized alias matching (NEVER fuzzy). */
+function detectRabbi(rawQuery, rabbiAliases) {
+  const normQ = ` ${normalizeForMatch(rawQuery)} `;
+  for (const entry of rabbiAliases) {
+    const needle = ` ${entry.alias} `;
+    if (normQ.includes(needle)) {
+      const remaining = normQ.replace(needle, ' ').replace(/\s+/gu, ' ').trim();
+      return { rabbi: entry.rabbi, isIndexed: entry.isIndexed, topicQuery: remaining };
+    }
   }
-  if (bestPos === -1) return clean.slice(0, maxChars).trimEnd() + '…';
-  const start = Math.max(0, bestPos - 80);
-  const end = Math.min(clean.length, start + maxChars);
-  const prefix = start > 0 ? '…' : '';
-  const suffix = end < clean.length ? '…' : '';
-  return prefix + clean.slice(start, end).trim() + suffix;
+  return null;
+}
+
+function shortLastNames(rabbis) {
+  return rabbis.map((n) => n.split(/\s+/).at(-1) || n).join(', ');
+}
+
+function expandTerms(topicQuery, index) {
+  const rawTokens = tokenizeNormalized(topicQuery, true);
+  const groups = [];
+  const didYouMeanSuggestions = [];
+  const normTopic = normalizeForMatch(topicQuery);
+
+  // Check multi-word phrase aliases (e.g. "mena lan" -> "מנלן")
+  if (index.termAliases.has(normTopic)) {
+    const forms = index.termAliases.get(normTopic);
+    groups.push({ primary: normTopic, exact: forms, fuzzy: [] });
+  }
+
+  for (const tok of rawTokens) {
+    const exactSet = new Set([tok]);
+    const direct = index.termAliases.get(tok);
+    if (direct) direct.forEach((v) => exactSet.add(v));
+
+    const pKey = phoneticNormalize(tok);
+    const pHit = index.phoneticAliases.get(pKey);
+    if (pHit) pHit.forEach((v) => exactSet.add(v));
+
+    const exact = [...exactSet];
+    const hasCorpusHit = exact.some((e) => (index.dfMap.get(e) || 0) > 0);
+    const fuzzy = [];
+
+    if (!hasCorpusHit) {
+      // Problem 8: skip fuzzy matching for short Hebrew words (<4 letters)
+      const isHeb = isHebrewWord(tok);
+      const maxDist = isHeb ? (tok.length >= 4 ? 1 : 0) : tok.length >= 8 ? 2 : tok.length >= 5 ? 1 : 0;
+      if (maxDist > 0) {
+        let best = null;
+        let bestDist = maxDist + 1;
+        for (const cand of index.vocab) {
+          if (isHebrewWord(cand) !== isHeb) continue;
+          const d = levenshtein(tok, cand, maxDist);
+          if (d <= maxDist) {
+            fuzzy.push(cand);
+            if (d < bestDist || (d === bestDist && (index.dfMap.get(cand) || 0) > (index.dfMap.get(best) || 0))) {
+              bestDist = d;
+              best = cand;
+            }
+          }
+        }
+        if (best) didYouMeanSuggestions.push({ from: tok, to: best });
+      }
+    }
+
+    groups.push({ primary: tok, exact, fuzzy });
+  }
+
+  return { groups, didYouMeanSuggestions };
+}
+
+/** Build a snippet centered on the matched terms with ~1 sentence context on each side. */
+function makeContextSnippet(text, matchTerms, maxChars = 320) {
+  const clean = String(text || '').replace(/\s+/gu, ' ').trim();
+  if (clean.length <= maxChars) return clean;
+  const normClean = normalizeForMatch(clean);
+  const ratio = clean.length / Math.max(1, normClean.length);
+
+  let bestNormPos = -1;
+  for (const term of matchTerms) {
+    const nt = normalizeForMatch(term);
+    if (!nt || nt.length < 2) continue;
+    const idx = normClean.indexOf(nt);
+    if (idx !== -1 && (bestNormPos === -1 || idx < bestNormPos)) {
+      bestNormPos = idx;
+    }
+  }
+  if (bestNormPos === -1) return clean.slice(0, maxChars).trimEnd() + '…';
+
+  const approxPos = Math.floor(bestNormPos * ratio);
+  let start = Math.max(0, approxPos - 110);
+  if (start > 0) {
+    const prevSent = clean.lastIndexOf('. ', approxPos - 1);
+    if (prevSent !== -1 && approxPos - prevSent < 160) start = prevSent + 2;
+    else {
+      const prevSpace = clean.indexOf(' ', start);
+      if (prevSpace !== -1 && prevSpace < approxPos) start = prevSpace + 1;
+    }
+  }
+  let end = Math.min(clean.length, start + maxChars);
+  if (end < clean.length) {
+    const nextSent = clean.indexOf('. ', Math.max(approxPos, start + 140));
+    if (nextSent !== -1 && nextSent - start <= maxChars + 60) end = nextSent + 1;
+    else {
+      const nextSpace = clean.lastIndexOf(' ', end);
+      if (nextSpace > approxPos + 20) end = nextSpace;
+    }
+  }
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
+}
+
+function classifyConfidence(vecScore, idfScore, isPhrase) {
+  if (isPhrase || vecScore >= 0.48 || (vecScore >= 0.40 && idfScore >= 2.5)) return 'Strong';
+  if (vecScore >= 0.36 || idfScore >= 1.8) return 'Related';
+  return 'Weak';
 }
 
 async function readJsonBody(req) {
@@ -226,7 +490,7 @@ export default async function handler(req, res) {
 
   const reqUrl = new URL(req.url || '/', 'http://localhost');
   const q = (reqUrl.searchParams.get('q') || '').trim().slice(0, 300);
-  const rabbiFilter = (reqUrl.searchParams.get('rabbi') || '').trim().toLowerCase();
+  const explicitRabbiFilter = (reqUrl.searchParams.get('rabbi') || '').trim().toLowerCase();
   const categoryFilter = (reqUrl.searchParams.get('category') || '').trim().toLowerCase();
 
   if (!q) {
@@ -244,11 +508,31 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { chunks, vectors, tokenSets } = index;
+  const { chunks, vectors, normTexts, tokenSets, displayTitles, idfMap, indexedRabbis, rabbiAliases } = index;
+
+  // Problem 7: Detect explicit rabbi in the query (exact normalized alias match, NEVER fuzzy).
+  const detectedRabbi = detectRabbi(q, rabbiAliases);
+  if (detectedRabbi && !detectedRabbi.isIndexed) {
+    res.statusCode = 200;
+    res.end(JSON.stringify({
+      results: [],
+      query: q,
+      mode: 'rabbi-filter',
+      notice: `No transcribed shiurim by ${detectedRabbi.rabbi} yet — transcript search currently covers ${shortLastNames(indexedRabbis)}.`,
+      totalChunks: chunks.length,
+    }));
+    return;
+  }
+
+  const activeRabbi = detectedRabbi?.rabbi || '';
+  const topicQuery = detectedRabbi ? detectedRabbi.topicQuery : q;
+
+  // Filter candidate chunks strictly on metadata (never snippet mentions).
   const candidateIndices = [];
   for (let i = 0; i < chunks.length; i++) {
     const c = chunks[i];
-    if (rabbiFilter && !c.rabbi.toLowerCase().includes(rabbiFilter)) continue;
+    if (activeRabbi && c.rabbi !== activeRabbi) continue;
+    if (explicitRabbiFilter && !c.rabbi.toLowerCase().includes(explicitRabbiFilter)) continue;
     if (categoryFilter && !c.category.toLowerCase().includes(categoryFilter)) continue;
     candidateIndices.push(i);
   }
@@ -259,21 +543,68 @@ export default async function handler(req, res) {
     return;
   }
 
-  const queryTokens = [...new Set(tokenize(q))];
+  // Case: Rabbi-only query (e.g. "Kielson", "Rosenberg") -> return top distinct shiurim by that rabbi!
+  if (activeRabbi && !topicQuery) {
+    const seen = new Set();
+    const results = [];
+    for (const idx of candidateIndices) {
+      const c = chunks[idx];
+      if (seen.has(c.recordingId)) continue;
+      seen.add(c.recordingId);
+      results.push({
+        recordingId: c.recordingId,
+        title: displayTitles[idx],
+        rabbi: c.rabbi,
+        category: c.category,
+        startSec: c.startSec,
+        snippet: makeContextSnippet(c.text, []),
+        score: 1,
+        vecScore: null,
+        kwScore: 0,
+        phraseMatch: false,
+        confidence: 'Strong',
+        matchedTerms: [],
+        matchReason: 'rabbi',
+      });
+      if (results.length >= TOP_K) break;
+    }
+    res.statusCode = 200;
+    res.end(JSON.stringify({
+      results,
+      query: q,
+      mode: 'rabbi-filter',
+      activeRabbi,
+      totalChunks: chunks.length,
+    }));
+    return;
+  }
+
+  // Problem 6 & 8: Normalize Hebrew/English, strip stop-words, expand transliteration aliases, fuzzy match non-rabbi terms.
+  const { groups, didYouMeanSuggestions } = expandTerms(topicQuery, index);
+  const normPhrase = normalizeForMatch(topicQuery);
+  const strippedPhrase = tokenizeNormalized(topicQuery, true).join(' ');
+  const isMultiWord = groups.length >= 2;
+  const didYouMean = didYouMeanSuggestions.length
+    ? topicQuery.replace(
+        new RegExp(didYouMeanSuggestions.map((d) => d.from).join('|'), 'gi'),
+        (m) => didYouMeanSuggestions.find((d) => d.from === normalizeForMatch(m))?.to || m,
+      )
+    : null;
+
+  // Embed the topicQuery (without rabbi tokens so vector focuses strictly on topic!).
   const apiKey = process.env.OPENAI_API_KEY;
   let queryVec = null;
   let usedVectors = false;
-
-  if (apiKey) {
+  if (apiKey && topicQuery) {
     try {
-      queryVec = await embedQuery(q, apiKey);
+      queryVec = await embedQuery(topicQuery, apiKey);
       usedVectors = true;
     } catch (err) {
       console.warn('Semantic embed failed, falling back to keyword-only:', err instanceof Error ? err.message : err);
     }
   }
 
-  // Vector scoring (dot product on normalized 512-dim vectors)
+  // Vector scoring (cosine dot product)
   const vecScores = new Map();
   let vecRanked = [];
   let bestVec = 0;
@@ -286,94 +617,173 @@ export default async function handler(req, res) {
       for (let d = 0; d < DIMENSIONS; d++) dot += vectors[offset + d] * queryVec[d];
       vecScores.set(idx, dot);
       if (dot > bestVec) bestVec = dot;
-      if (dot >= MIN_VEC_WITH_PHRASE) {
-        scored.push({ idx, score: dot });
-      }
+      if (dot >= MIN_VEC_WITH_PHRASE) scored.push({ idx, score: dot });
     }
     scored.sort((a, b) => b.score - a.score);
     vecRanked = scored;
   }
 
-  // Keyword scoring (case-insensitive stop-word-stripped token overlap + exact phrase check)
+  // IDF-weighted keyword + phrase scoring
   const kwScores = new Map();
   const phraseMatches = new Set();
+  const matchedTermsMap = new Map();
+  const distinctiveHitSet = new Set();
   const kwScored = [];
-  if (queryTokens.length > 0) {
-    const qLower = q.toLowerCase();
-    for (const idx of candidateIndices) {
-      const tokens = tokenSets[idx];
-      let overlap = 0;
-      for (const tok of queryTokens) {
-        if (tokens.has(tok)) overlap += 1;
+
+  for (const idx of candidateIndices) {
+    const tokens = tokenSets[idx];
+    const nText = normTexts[idx];
+    let idfSum = 0;
+    const matched = [];
+    let hasDistinctive = false;
+
+    const isExactPhrase =
+      (normPhrase.length >= 4 && nText.includes(normPhrase)) ||
+      (strippedPhrase.length >= 5 && isMultiWord && nText.includes(strippedPhrase));
+
+    if (isExactPhrase) {
+      phraseMatches.add(idx);
+      idfSum += 4.5;
+      hasDistinctive = true;
+    }
+
+    for (const g of groups) {
+      let groupMatched = false;
+      let bestGroupIdf = 0;
+      let hitForm = '';
+      for (const form of g.exact) {
+        if (tokens.has(form) || (form.includes(' ') && nText.includes(form))) {
+          const w = idfMap.get(form) ?? 2.2;
+          if (w > bestGroupIdf || !groupMatched) {
+            bestGroupIdf = w;
+            hitForm = form;
+          }
+          groupMatched = true;
+        }
       }
-      const isPhrase = overlap > 0 && chunks[idx].text.toLowerCase().includes(qLower);
-      if (isPhrase) {
-        phraseMatches.add(idx);
-        overlap += 0.5;
+      if (!groupMatched && g.fuzzy.length > 0) {
+        for (const form of g.fuzzy) {
+          if (tokens.has(form)) {
+            const w = (idfMap.get(form) ?? 1.8) * 0.72; // Fuzzy ranked below exact
+            if (w > bestGroupIdf) {
+              bestGroupIdf = w;
+              hitForm = form;
+            }
+            groupMatched = true;
+          }
+        }
       }
-      if (overlap > 0) {
-        kwScores.set(idx, overlap);
-        kwScored.push({ idx, score: overlap });
+      if (groupMatched) {
+        idfSum += bestGroupIdf;
+        if (bestGroupIdf > 0) {
+          hasDistinctive = true;
+          matched.push(hitForm);
+        }
       }
     }
-    kwScored.sort((a, b) => b.score - a.score);
-  }
 
-  // Reciprocal Rank Fusion: 1/(60 + vecRank) + 1/(60 + kwRank)
-  // Only fuse candidates that clear the relevance floor so random queries return 0 hits.
+    if (hasDistinctive) distinctiveHitSet.add(idx);
+    if (idfSum > 0) {
+      kwScores.set(idx, idfSum);
+      matchedTermsMap.set(idx, [...new Set(matched)]);
+      kwScored.push({ idx, score: idfSum });
+    }
+  }
+  kwScored.sort((a, b) => b.score - a.score);
+
+  // Reciprocal Rank Fusion + Problem 6 distinctive-term coverage gate
   const vecCutoff = Math.max(MIN_VEC_SCORE, bestVec - RELATIVE_VEC_DROP);
   const rrfScores = new Map();
+
   for (let r = 0; r < vecRanked.length; r++) {
     const idx = vecRanked[r].idx;
     const vs = vecScores.get(idx) ?? 0;
     const isPhrase = phraseMatches.has(idx);
-    if (vs < vecCutoff && !isPhrase) continue;
-    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
+    const hasDistinctive = distinctiveHitSet.has(idx);
+
+    if (isMultiWord && groups.length > 0) {
+      // Multi-word query MUST contain a distinctive term OR clear high semantic bar.
+      if (!hasDistinctive && vs < MIN_VEC_HIGH_SEMANTIC) continue;
+    } else if (groups.length === 1) {
+      if (!hasDistinctive && vs < MIN_VEC_SCORE) continue;
+    }
+    if (vs < vecCutoff && !isPhrase && !hasDistinctive) continue;
+    if (!hasDistinctive && vs < vecCutoff) continue;
+
+    let bonus = isPhrase ? 0.020 : 0;
+    if (hasDistinctive) bonus += Math.min(0.012, (kwScores.get(idx) || 0) * 0.0018);
+    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1) + bonus);
   }
+
   for (let r = 0; r < kwScored.length; r++) {
     const idx = kwScored[r].idx;
     const vs = vecScores.get(idx) ?? 0;
     const isPhrase = phraseMatches.has(idx);
-    if (usedVectors) {
-      if (!(vs >= vecCutoff || (isPhrase && vs >= MIN_VEC_WITH_PHRASE))) continue;
-    } else {
-      // Keyword-only fallback: require exact phrase or all stripped tokens (at least 1).
-      if (!isPhrase && (kwScores.get(idx) || 0) < queryTokens.length) continue;
-    }
+    const hasDistinctive = distinctiveHitSet.has(idx);
+    if (!hasDistinctive) continue;
+    if (usedVectors && !isPhrase && vs < MIN_VEC_WITH_PHRASE) continue;
     rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
   }
 
-  // Deduplicate by recordingId so one shiur doesn't dominate the top 10.
+  // Sort strictly by final fused score & deduplicate (max MAX_PER_SHIUR per recordingId).
   const rankedAll = [...rrfScores.entries()].sort((a, b) => b[1] - a[1]);
-  const seenRecordings = new Set();
+  const perShiur = new Map();
   const fused = [];
   for (const entry of rankedAll) {
     const recId = chunks[entry[0]].recordingId;
-    if (seenRecordings.has(recId)) continue;
-    seenRecordings.add(recId);
+    const count = perShiur.get(recId) || 0;
+    if (count >= MAX_PER_SHIUR) continue;
+    perShiur.set(recId, count + 1);
     fused.push(entry);
     if (fused.length >= TOP_K) break;
   }
 
   const results = fused.map(([idx, rrfScore]) => {
     const c = chunks[idx];
+    const vs = vecScores.get(idx) ?? 0;
+    const kw = kwScores.get(idx) ?? 0;
+    const isPhrase = phraseMatches.has(idx);
+    const matchedTerms = matchedTermsMap.get(idx) || [];
+    const snippetTerms = isPhrase ? [topicQuery, ...matchedTerms] : matchedTerms;
+    const matchReason = isPhrase ? 'phrase' : matchedTerms.length > 0 ? 'terms' : 'semantic';
     return {
       recordingId: c.recordingId,
-      title: c.title,
+      title: displayTitles[idx],
       rabbi: c.rabbi,
       category: c.category,
       startSec: c.startSec,
-      snippet: makeSnippet(c.text, queryTokens),
+      snippet: makeContextSnippet(c.text, snippetTerms),
       score: Number(rrfScore.toFixed(6)),
-      vecScore: vecScores.has(idx) ? Number(vecScores.get(idx).toFixed(4)) : null,
-      kwScore: kwScores.get(idx) || 0,
+      vecScore: usedVectors ? Number(vs.toFixed(4)) : null,
+      kwScore: Number(kw.toFixed(2)),
+      phraseMatch: isPhrase,
+      confidence: classifyConfidence(vs, kw, isPhrase),
+      matchedTerms,
+      matchReason,
     };
   });
+
+  // Server-side calibration log (Problem 9)
+  if (results.length > 0) {
+    console.log(
+      `[semantic-search] q=${JSON.stringify(q)} rabbi=${activeRabbi || '-'} hits=${results.length} ` +
+      `top_vec=${results[0].vecScore} top_kw=${results[0].kwScore} top_conf=${results[0].confidence}`
+    );
+  }
+
+  let notice = '';
+  if (!results.length && activeRabbi && topicQuery) {
+    notice = `No passage about "${topicQuery}" in transcribed ${activeRabbi} shiurim.`;
+  }
 
   res.statusCode = 200;
   res.end(JSON.stringify({
     results,
     query: q,
+    topicQuery,
+    activeRabbi: activeRabbi || undefined,
+    didYouMean: didYouMean && didYouMean.toLowerCase() !== topicQuery.toLowerCase() ? didYouMean : undefined,
+    notice: notice || undefined,
     mode: usedVectors ? 'hybrid' : 'keyword',
     totalChunks: chunks.length,
   }));

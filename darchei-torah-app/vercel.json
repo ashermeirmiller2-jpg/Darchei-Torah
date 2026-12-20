@@ -44,6 +44,7 @@
     { "source": "/categories/:id", "destination": "/categories/_id" },
     { "source": "/printable/:id", "destination": "/printable/_id" },
     { "source": "/collections/:id", "destination": "/collections/_id" },
-    { "source": "/recordings/:id", "destination": "/recordings/_id" }
+    { "source": "/recordings/:id", "destination": "/recordings/_id" },
+    { "source": "/shiur/:id", "destination": "/recordings/_id" }
   ]
 }
