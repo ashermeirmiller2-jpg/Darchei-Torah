@@ -150,25 +150,48 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
         </Pressable>
       </Link>
 
-      <View style={[styles.search, Platform.OS === 'web' && styles.wrapperUnboxed, isMobile && styles.searchMobile]}>
-        <View style={styles.searchIcon}><PublicIcon name="search" size={18} color={design.colors.muted} /></View>
-        <TextInput
-          accessibilityLabel="Search shiurim"
-          onChangeText={setQuery}
-          onSubmitEditing={submitSearch}
-          placeholder="Search shiurim"
-          placeholderTextColor={design.colors.muted}
-          style={styles.searchInput}
-          value={query}
-        />
-        {query.length > 0 && (
-          <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
-            <Text style={styles.searchClearText}>✕</Text>
+      <View style={[styles.searchColumn, isMobile && styles.searchMobile]}>
+        <View style={[styles.search, styles.searchRinged]}>
+          <View style={styles.searchIcon}><PublicIcon name="search" size={18} color={design.colors.accent} /></View>
+          <TextInput
+            accessibilityLabel="Search shiurim, topics, sources, gedolim, and quotes"
+            onChangeText={setQuery}
+            onSubmitEditing={submitSearch}
+            placeholder="Search topics, sources, gedolim, quotes…"
+            placeholderTextColor={design.colors.muted}
+            style={styles.searchInput}
+            value={query}
+          />
+          {query.length > 0 && (
+            <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
+              <Text style={styles.searchClearText}>✕</Text>
+            </Pressable>
+          )}
+          <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
+            <Text style={styles.searchSubmitText}>Search</Text>
           </Pressable>
+        </View>
+        {pathname === '/' && (
+          <View style={styles.searchCatsRow} aria-label="What you can search">
+            <Text style={styles.searchCatsLabel}>Search by:</Text>
+            {[
+              ['Topics', '/search?q=Shabbos'],
+              ['Sources', '/search?q=Berakhot%2010a'],
+              ['Gedolim & Stories', '/search?q=Chazon%20Ish'],
+              ['Middos', '/search?q=Emunah'],
+              ['Daf / Gemara', '/search?q=Kiddushin'],
+              ['Parsha', '/search?q=Noach'],
+              ['Rabbis', '/rabbis'],
+              ['Transcript Quotes', '/search?q=Bitachon'],
+            ].map(([label, href]) => (
+              <Link key={label} href={href as never} asChild>
+                <Pressable accessibilityRole="link" style={styles.searchCatChip}>
+                  <Text style={styles.searchCatChipText}>{label}</Text>
+                </Pressable>
+              </Link>
+            ))}
+          </View>
         )}
-        <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
-          <Text style={styles.searchSubmitText}>Search</Text>
-        </Pressable>
       </View>
       {Platform.OS === 'web' && (
         <Pressable
@@ -1323,7 +1346,13 @@ const styles = StyleSheet.create({
   playerLink: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
   adminLinkButton: { paddingHorizontal: 12, paddingVertical: 8 },
   adminLinkText: { color: '#8598b8', fontSize: 12, fontWeight: '700' },
-  search: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', minHeight: 48, paddingHorizontal: 12, maxWidth: '100%', width: 350 },
+  searchColumn: { maxWidth: '100%', width: 470, flexShrink: 1, gap: 6 },
+  search: { alignItems: 'center', backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderRadius: 16, borderWidth: 2, flexDirection: 'row', minHeight: 50, paddingLeft: 14, paddingRight: 6, maxWidth: '100%', width: '100%' },
+  searchRinged: { shadowColor: design.colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.18, shadowRadius: 8 },
+  searchCatsRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
+  searchCatsLabel: { color: design.colors.muted, fontSize: 11, fontWeight: '700', marginRight: 2 },
+  searchCatChip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  searchCatChipText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700' },
   wrapperUnboxed: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingHorizontal: 0 },
   searchMobile: { flexBasis: '100%', width: '100%' },
   searchIcon: { justifyContent: 'center', marginRight: 9 },
