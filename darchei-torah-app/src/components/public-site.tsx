@@ -128,7 +128,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/printable', label: 'Printable Shiurim' },
-    { href: '/daf', label: 'Daf Index' },
+    // Hidden from nav until more dafim are indexed; /daf remains intact and searchable via /search.
     { href: '/stories', label: 'Stories' },
   ] as const;
 

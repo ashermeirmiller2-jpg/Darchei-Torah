@@ -74,6 +74,27 @@ type StoriesIndexPayload = {
   stories?: StoryIndexItem[];
 };
 
+type DafLinkItem = {
+  recordingId: string;
+  title: string;
+  rabbi: string;
+  category?: string;
+  startSec: number;
+  snippet?: string;
+};
+type DafIndexEntry = {
+  masechta: string;
+  daf: string;
+  label: string;
+  links: DafLinkItem[];
+};
+type DafIndexPayload = {
+  totalDafs?: number;
+  totalLinks?: number;
+  masechtaCounts?: Record<string, number>;
+  byMasechta?: Record<string, Record<string, DafLinkItem[]>>;
+};
+
 const SOURCE_ALIASES: Array<[RegExp, string]> = [
   [/\bshabbos\b/g, 'shabbat'],
   [/\b(brochos|berachos|brachos)\b/g, 'berakhot'],
@@ -252,6 +273,10 @@ export default function SearchPage() {
   const [storyGadol, setStoryGadol] = useState('All');
   const [storyMiddah, setStoryMiddah] = useState('All');
   const [showAllStories, setShowAllStories] = useState(false);
+  const [dafEntries, setDafEntries] = useState<DafIndexEntry[]>([]);
+  const [browseDafsOpen, setBrowseDafsOpen] = useState(false);
+  const [selectedDafLabel, setSelectedDafLabel] = useState('');
+  const [showAllDafs, setShowAllDafs] = useState(false);
   const { width } = useWindowDimensions();
   const { playAll } = useListenerActions();
   const wide = width >= 1000;
@@ -278,8 +303,39 @@ export default function SearchPage() {
       .then((r) => (r.ok ? (r.json() as Promise<StoriesIndexPayload>) : null))
       .then((json) => { if (active && Array.isArray(json?.stories)) setStoriesData(json); })
       .catch(() => {});
+    fetch('/shivti-daf-index.json')
+      .then((r) => (r.ok ? (r.json() as Promise<DafIndexPayload>) : null))
+      .then((json) => {
+        if (!active || !json?.byMasechta) return;
+        const flat: DafIndexEntry[] = [];
+        for (const [masechta, dafsObj] of Object.entries(json.byMasechta)) {
+          for (const [daf, links] of Object.entries(dafsObj || {})) {
+            if (!Array.isArray(links) || !links.length) continue;
+            flat.push({ masechta, daf, label: `${masechta} ${daf}`, links });
+          }
+        }
+        flat.sort((a, b) => a.masechta.localeCompare(b.masechta) || a.daf.localeCompare(b.daf, undefined, { numeric: true }));
+        setDafEntries(flat);
+      })
+      .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const matchingDafs = useMemo(() => {
+    if (!dafEntries.length) return [];
+    const qNorm = normSourceQuery(draft.trim());
+    const qTokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
+    if (!qTokens.length) return browseDafsOpen ? dafEntries : [];
+    return dafEntries.filter((e) => {
+      const hay = normSourceQuery(e.label);
+      return qTokens.every((t) => hay.includes(t));
+    });
+  }, [dafEntries, draft, browseDafsOpen]);
+
+  const activeDafEntry = useMemo(() => {
+    if (!selectedDafLabel) return null;
+    return matchingDafs.find((e) => e.label === selectedDafLabel) || dafEntries.find((e) => e.label === selectedDafLabel) || null;
+  }, [selectedDafLabel, matchingDafs, dafEntries]);
 
   const storyGedolim = useMemo(() => {
     if (!storiesData?.gadolCounts) return [];
@@ -629,6 +685,17 @@ export default function SearchPage() {
               </Text>
             </Pressable>
           )}
+          {Platform.OS === 'web' && dafEntries.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => { setBrowseDafsOpen((v) => !v); setSelectedDafLabel(''); setShowAllDafs(false); }}
+              style={[styles.sourceToggleBtn, browseDafsOpen && styles.sourceToggleBtnActive]}
+            >
+              <Text style={[styles.sourceToggleText, browseDafsOpen && styles.sourceToggleTextActive]}>
+                {browseDafsOpen ? 'Hide dafim' : `Browse ${dafEntries.length} dafim`}
+              </Text>
+            </Pressable>
+          )}
         </View>
         {recent.length > 0 && <View style={styles.recent}><Text style={[styles.secondary, { color: c.onNavy }]}>Recent</Text>{recent.map((value) => <Choice key={value} label={value} selected={false} onPress={() => search(value)} />)}<Pressable accessibilityRole="button" onPress={() => { setRecent([]); void AsyncStorage.removeItem(historyKey).catch(() => {}); }}><Text style={styles.textAction}>Clear history</Text></Pressable></View>}
       </View>
@@ -651,6 +718,78 @@ export default function SearchPage() {
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}
         <View style={styles.results}>
+          {Platform.OS === 'web' && dafEntries.length > 0 && (matchingDafs.length > 0 || browseDafsOpen) && (
+            <View style={styles.sourcesSection}>
+              <View style={styles.transcriptHeader}>
+                <View style={{ gap: 2 }}>
+                  <Text accessibilityRole="header" style={styles.transcriptHeading}>
+                    {draft.trim() ? `Matching Dafim (${matchingDafs.length})` : `Daf / Gemara (${matchingDafs.length})`}
+                  </Text>
+                  <Text style={styles.secondary}>
+                    Select any daf (e.g. Kiddushin 30a, Berakhot 10a, Shabbat 31a) to jump right to where it’s discussed.
+                  </Text>
+                </View>
+              </View>
+              {matchingDafs.length === 0 ? (
+                <Text style={styles.secondary}>No dafim match “{draft.trim()}”. Try a masechta name or daf number.</Text>
+              ) : (
+                <View style={styles.topicPillsRow}>
+                  {(showAllDafs ? matchingDafs : matchingDafs.slice(0, 18)).map((d) => {
+                    const isSelected = activeDafEntry?.label === d.label;
+                    return (
+                      <Pressable
+                        key={d.label}
+                        accessibilityRole="button"
+                        onPress={() => setSelectedDafLabel(isSelected ? '' : d.label)}
+                        style={[styles.sourcePill, isSelected && styles.sourcePillActive]}
+                      >
+                        <Text style={[styles.topicPillName, isSelected && styles.sourcePillTextActive]}>{d.label}</Text>
+                        <Text style={[styles.topicPillMeta, isSelected && styles.sourcePillTextActive]}>
+                          {d.links.length} {d.links.length === 1 ? 'shiur' : 'shiurim'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+              {matchingDafs.length > 18 && (
+                <Pressable accessibilityRole="button" onPress={() => setShowAllDafs((v) => !v)} style={{ marginTop: 8 }}>
+                  <Text style={styles.textAction}>
+                    {showAllDafs ? 'Show fewer dafim' : `Show all ${matchingDafs.length} daf options`}
+                  </Text>
+                </Pressable>
+              )}
+              {activeDafEntry && (
+                <View style={styles.activeSourcePanel}>
+                  <View style={styles.transcriptMetaRow}>
+                    <Text style={styles.transcriptTitle}>{activeDafEntry.label}</Text>
+                    <Pressable accessibilityRole="button" onPress={() => setSelectedDafLabel('')}>
+                      <Text style={styles.secondary}>Close ×</Text>
+                    </Pressable>
+                  </View>
+                  <View style={{ gap: 8, marginTop: 10 }}>
+                    {activeDafEntry.links.map((lk, i) => (
+                      <Link
+                        key={`${lk.recordingId}-${lk.startSec}-${i}`}
+                        href={`/recordings/${encodeURIComponent(lk.recordingId)}?t=${lk.startSec}&study=transcript` as never}
+                        asChild
+                      >
+                        <Pressable accessibilityRole="link" style={styles.sourceShiurRow}>
+                          <View style={{ flex: 1, minWidth: 160 }}>
+                            <Text style={styles.sourceShiurTitle} numberOfLines={2}>{lk.title}</Text>
+                            <Text style={styles.transcriptMeta}>{lk.rabbi}</Text>
+                          </View>
+                          <Text style={styles.transcriptTime}>
+                            {lk.startSec > 0 ? `Jump to ${formatTs(lk.startSec)}` : 'Open shiur →'}
+                          </Text>
+                        </Pressable>
+                      </Link>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
           {Platform.OS === 'web' && (storiesData?.stories?.length || 0) > 0 && (matchingStories.length > 0 || browseStoriesOpen) && (
             <View style={styles.sourcesSection}>
               <View style={styles.transcriptHeader}>
