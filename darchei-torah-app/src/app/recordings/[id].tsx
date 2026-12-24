@@ -226,8 +226,8 @@ export default function RecordingDetailsPage() {
       <View style={styles.chaptersBox}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <Text style={[styles.chaptersHeading, { marginBottom: 0 }]}>Mareh Mekomos (Verified on Sefaria)</Text>
-          <Link href={'/sources' as never} asChild>
-            <Pressable accessibilityRole="link"><Text style={{ color: design.colors.accentInk, fontSize: 12, fontWeight: '700' }}>All Sources →</Text></Pressable>
+          <Link href={'/search' as never} asChild>
+            <Pressable accessibilityRole="link"><Text style={{ color: design.colors.accentInk, fontSize: 12, fontWeight: '700' }}>Search sources →</Text></Pressable>
           </Link>
         </View>
         <View style={styles.chaptersList}>

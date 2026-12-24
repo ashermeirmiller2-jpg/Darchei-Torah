@@ -8,6 +8,7 @@ type StoryItem = {
   id: string;
   recordingId: string;
   title: string;
+  headline?: string;
   rabbi: string;
   gadol: string;
   middah: string;
@@ -77,7 +78,7 @@ export default function StoriesPage() {
       if (lenFilter === '3to5' && (s.durationSec <= 180 || s.durationSec > 300)) return false;
       if (lenFilter === 'over5' && s.durationSec <= 300) return false;
       if (q) {
-        const hay = `${s.gadol} ${s.middah} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
+        const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -92,7 +93,7 @@ export default function StoriesPage() {
           <Text style={styles.eyebrow}>SHIVTI STORIES INDEX</Text>
           <Text style={styles.h1}>Gedolim & Stories</Text>
           <Text style={styles.sub}>
-            Every story told about the Chofetz Chaim, Rav Chaim, the Chazon Ish, and other gedolim — tagged by gadol, middah, and length so you can find the exact clip in seconds.
+            Verified stories and maasehs told about the Chofetz Chaim, Chazon Ish, Rav Moshe Feinstein, Rav Chaim Kanievsky, Rav Chaim Brisker, and other gedolim — audited to exclude passing mentions and tagged by gadol, middah, and length.
           </Text>
           <TextInput
             accessibilityLabel="Search stories"
@@ -165,9 +166,9 @@ export default function StoriesPage() {
                       {s.isEstimatedTime ? '~' : ''}{fmtTime(s.durationSec)} clip · Jump to {fmtTime(s.startSec)}
                     </Text>
                   </View>
-                  <Text style={styles.cardTitle}>{s.title}</Text>
-                  <Text style={styles.cardMeta}>{s.rabbi}</Text>
-                  <Text style={styles.snippet} numberOfLines={4}>“{s.snippet}”</Text>
+                  <Text style={styles.cardTitle}>{s.headline || s.title}</Text>
+                  <Text style={styles.cardMeta}>{s.rabbi}{s.headline ? ` · ${s.title}` : ''}</Text>
+                  <Text style={styles.snippet} numberOfLines={4}>{s.snippet}</Text>
                 </Pressable>
               </Link>
             ))}

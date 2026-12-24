@@ -1,0 +1,383 @@
+{
+  "generatedAt": "2026-12-24T04:06:13.594Z",
+  "totalCandidatesAudited": 368,
+  "acceptedCount": 93,
+  "rejectedCount": 275,
+  "gadolCounts": {
+    "Baal Shem Tov": 1,
+    "Brisker Rav": 5,
+    "Chazon Ish": 7,
+    "Chofetz Chaim": 7,
+    "Hillel": 1,
+    "Lomza Mashgiach": 1,
+    "Mir Yeshiva": 1,
+    "Rabbi Akiva": 7,
+    "Rabbi Akiva Eiger": 1,
+    "Rabbi Elazar ben Rabbi Shimon": 1,
+    "Rabbi Eliezer Berodny": 1,
+    "Rabbi Y Feldstein": 1,
+    "Rav Aharon Feldman": 2,
+    "Rav Aharon Kotler": 10,
+    "Rav Aharon Leib Shteinman": 1,
+    "Rav Avigdor Miller": 4,
+    "Rav Chaim Brisker": 2,
+    "Rav Chaim Kanievsky": 5,
+    "Rav Chaim Katz": 1,
+    "Rav Chaim Ozer": 2,
+    "Rav Chaim Pinchas Scheinberg": 1,
+    "Rav Chaim Shmuelevitz": 2,
+    "Rav Chaim Volozhiner": 2,
+    "Rav Elyashiv": 2,
+    "Rav Hutner": 1,
+    "Rav Kalman Krowin": 1,
+    "Rav Moshe Braun": 1,
+    "Rav Moshe Brown": 1,
+    "Rav Moshe Feinstein": 6,
+    "Rav Pam": 1,
+    "Rav Shach": 4,
+    "Rav Shlomo Zalman Auerbach": 2,
+    "Rav Wolbe": 1,
+    "Reb Avigdor Miller": 1,
+    "Reb Nosson Wachtfogel": 1,
+    "Reb Yerucham Levovitz": 2,
+    "Steipler": 1,
+    "Vilna Gaon": 1,
+    "Yosef": 1
+  },
+  "middahCounts": {
+    "Emunah & Bitachon": 22,
+    "Avodas Hashem": 9,
+    "Leadership": 3,
+    "Kavod & Respect": 5,
+    "Torah Learning": 32,
+    "Tefillah": 3,
+    "Middos & Humility": 8,
+    "Teshuvah": 1,
+    "Chesed & Giving": 7,
+    "Shmiras Halashon": 1,
+    "Truth & Integrity": 1,
+    "Chinuch & Family": 1
+  },
+  "sampleRejected": [
+    {
+      "recordingId": "1-2XToUN0a-GElqbKkWvYEAZ-Y-DW1Jja",
+      "title": "Shmuz (Noach) — Thursday, October 15, 2026, 5:40 PM — Parshas Noach — 4 Cheshvan 5787",
+      "matchedKey": "Kotzker Rebbe",
+      "gadol": "Kotzker Rebbe",
+      "reason": "The excerpt discusses concepts related to learning and service but does not recount a specific incident or story involving a Gadol.",
+      "excerpt": "[unclear] and he's still not in yeshiva. In order to be in yeshiva, you have to be אריינגעטאן. You have to be אריינגעטאן in the סוגיאס. It has to be that you care about what you're"
+    },
+    {
+      "recordingId": "1-2XToUN0a-GElqbKkWvYEAZ-Y-DW1Jja",
+      "title": "Shmuz (Noach) — Thursday, October 15, 2026, 5:40 PM — Parshas Noach — 4 Cheshvan 5787",
+      "matchedKey": "Baal Shem Tov, Rambam",
+      "gadol": "Baal Shem Tov, Rambam",
+      "reason": "The excerpt discusses teachings and concepts related to learning Torah and does not recount a specific incident or story involving a Gadol.",
+      "excerpt": "is by learning the גמרא בעיון. That's what he said. הקדוש ברוך הוא. He said that if a person is learning בעיון, he, he, that's how you internalize דברי השם. That's the only way to "
+    },
+    {
+      "recordingId": "1-2XToUN0a-GElqbKkWvYEAZ-Y-DW1Jja",
+      "title": "Shmuz (Noach) — Thursday, October 15, 2026, 5:40 PM — Parshas Noach — 4 Cheshvan 5787",
+      "matchedKey": "Rambam",
+      "gadol": "Rambam",
+      "reason": "The excerpt discusses learning and teaching but does not recount a specific incident or story involving a Gadol.",
+      "excerpt": "So if you're not holding in the סוגיא, what can happen? So if you're a big בעל כישרון you could still ask good קשיות and still make, you know, מצב, you know, and still חזר the שיעו"
+    },
+    {
+      "recordingId": "1-6UiPU_e13vFhe8jB7fidRpN4bBdM56K",
+      "title": "שימת לב",
+      "matchedKey": "Rav Chaim",
+      "gadol": "Rav Chaim Shmuelevitz",
+      "reason": "This excerpt discusses a teaching from Rav Chaim Shmuelevitz but does not recount a specific incident or story involving him.",
+      "excerpt": "So what's פשט when it comes to the חשבונות של עולם? חז\"ל say that uh המושלים ביצרם are those who make the חשבונות של עולם. What's פשט by the חשבונות של עולם which is הפסד מצווה כנג"
+    },
+    {
+      "recordingId": "1-6UiPU_e13vFhe8jB7fidRpN4bBdM56K",
+      "title": "שימת לב",
+      "matchedKey": "Chofetz Chaim, Rav Chaim",
+      "gadol": "Chofetz Chaim, Rav Chaim",
+      "reason": "The excerpt discusses a teaching related to the Chofetz Chaim and Rav Chaim Shmuelevitz but does not recount a specific incident or story involving them.",
+      "excerpt": "And then a בחור came over to me and told me that the חפץ חיים takke [unclear] like that. Could be I remember it from hearing it once, I don't know. But, there's a צווייטע תנאי. Tha"
+    },
+    {
+      "recordingId": "1-klC0kTus-LtV0SCRBVEHWJphvHUQhNo",
+      "title": "RFeldstein Shmuz — Thursday, September 17, 2026 — Parshas Haazinu — 6 Tishrei 5787",
+      "matchedKey": "Rambam",
+      "gadol": "Rambam",
+      "reason": "This excerpt discusses concepts and teachings related to the Rambam but does not recount a specific story or incident involving him.",
+      "excerpt": "הקדוש ברוך הוא had to make יצר לב האדם רע מנעוריו. He had to make a really, really strong force that you כמעט, without הקדוש ברוך הוא's help, you can't even fight it. So strong, פש"
+    },
+    {
+      "recordingId": "1-klC0kTus-LtV0SCRBVEHWJphvHUQhNo",
+      "title": "RFeldstein Shmuz — Thursday, September 17, 2026 — Parshas Haazinu — 6 Tishrei 5787",
+      "matchedKey": "Rambam",
+      "gadol": "Rambam",
+      "reason": "This excerpt discusses the Rambam's teachings on Teshuvah but does not recount a specific incident or story involving him.",
+      "excerpt": "goes to [unclear] and we spoke about in the חומש, there's no עבודה פון תשובה. It's an עבודה פון תשובה that a person has to do. So you want to get the כפרה of יום כיפור, יום כיפור i"
+    },
+    {
+      "recordingId": "1-klC0kTus-LtV0SCRBVEHWJphvHUQhNo",
+      "title": "RFeldstein Shmuz — Thursday, September 17, 2026 — Parshas Haazinu — 6 Tishrei 5787",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "This excerpt does not contain an actual story or incident involving the Brisker Rav; it only references him in a general context.",
+      "excerpt": "17, whatever, 16. One shot, 18, whatever you are. You have one shot at this. After that it's a different עבודה. You have one shot at life. The one shot at life needs חשבון הנפש. Yo"
+    },
+    {
+      "recordingId": "1-klC0kTus-LtV0SCRBVEHWJphvHUQhNo",
+      "title": "RFeldstein Shmuz — Thursday, September 17, 2026 — Parshas Haazinu — 6 Tishrei 5787",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "This excerpt discusses a teaching of the Brisker Rav but does not recount a specific incident or story involving him.",
+      "excerpt": "take it the first minute, not to eat before, maybe not to eat before you take the ד' מינים, to do it in the סוכה if that's your מנהג. Whatever all the different פרטים of ד' מינים i"
+    },
+    {
+      "recordingId": "10ay4ed-EzvBiZHihK4InmDxnyRLd21Ib",
+      "title": "Thursday, October 29, 2026, 8:27 PM — Parshas Vayeira — 19 Cheshvan 5787",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt provides a biographical fact about the Chofetz Chaim but does not recount an actual story or incident involving him.",
+      "excerpt": "June 4th, 1923, my wife's grandmother was born. And she was nifteres October 20th, 2026. How many years is that? A hundred and three and a half years. She was born ten years before"
+    },
+    {
+      "recordingId": "10ay4ed-EzvBiZHihK4InmDxnyRLd21Ib",
+      "title": "Thursday, October 29, 2026, 8:27 PM — Parshas Vayeira — 19 Cheshvan 5787",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses a personal anecdote related to the Chofetz Chaim's teachings but does not recount a specific incident involving the Chofetz Chaim himself.",
+      "excerpt": "Now before she had the stroke, my שווער says she was such an understanding, patient person. על אחת כמה וכמה, after the stroke—מי האיש החפץ חיים—here you have a body that did not sp"
+    },
+    {
+      "recordingId": "10ay4ed-EzvBiZHihK4InmDxnyRLd21Ib",
+      "title": "Thursday, October 29, 2026, 8:27 PM — Parshas Vayeira — 19 Cheshvan 5787",
+      "matchedKey": "Rav Chaim",
+      "gadol": "Rav Chaim Shmulevitz",
+      "reason": "This excerpt discusses a teaching by Rav Chaim Shmulevitz but does not recount a specific incident or story involving him.",
+      "excerpt": "L'chora, asks Reb Chaim Shmulevitz: Iyov had the worst punishment. Bilam, l'chora he got off easy. Like Hitler, ימח שמו: take a little waft, a little waft of a poison, smell it up "
+    },
+    {
+      "recordingId": "116eihsDBQJIfi4ZzSUqpjlm_rCXJQnRq",
+      "title": "Monday, May 18, 2026, 8:17 PM — 3 Sivan 5786",
+      "matchedKey": "Rav Miller",
+      "gadol": "Rav Avigdor Miller",
+      "reason": "This excerpt discusses a teaching by Rav Avigdor Miller but does not recount a specific incident or story involving him.",
+      "excerpt": "And הקדוש ברוך הוא said to משה רבינו, hold on to the כסא הכבוד, חזור בהם. Do you have any idea what it means to be a מלאך? Explains רבי אביגדור מילר זצ\"ל, what does it mean a מלאך?"
+    },
+    {
+      "recordingId": "116eihsDBQJIfi4ZzSUqpjlm_rCXJQnRq",
+      "title": "Monday, May 18, 2026, 8:17 PM — 3 Sivan 5786",
+      "matchedKey": "Rav Chaim",
+      "gadol": "Rav Chaim Friedlander",
+      "reason": "This excerpt explains a teaching of Rav Chaim Friedlander but does not describe an actual story or incident involving him.",
+      "excerpt": "if you take the brilliant minds מששת ימי בראשית עד סוף כל הדורות and you put them all together in the most brilliant brain possible of mankind. Nothing. All the brilliance in histo"
+    },
+    {
+      "recordingId": "116eihsDBQJIfi4ZzSUqpjlm_rCXJQnRq",
+      "title": "Monday, May 18, 2026, 8:17 PM — 3 Sivan 5786",
+      "matchedKey": "Chazon Ish",
+      "gadol": "Chazon Ish",
+      "reason": "This excerpt discusses the teachings of the Chazon Ish but does not recount a specific incident or story involving him.",
+      "excerpt": "that Hashem wants, those are the ones that the Torah is being given to. For those are the ones that are bringing תהילה, for those are the ones that the entire world was created for"
+    },
+    {
+      "recordingId": "116mcZdyGiy74ySHBDvjJK6nBNxfmxGpg",
+      "title": "RFeldstein Shmuz Ki Teitzay",
+      "matchedKey": "Vilna Gaon",
+      "gadol": "Vilna Gaon",
+      "reason": "This excerpt discusses a teaching attributed to the Vilna Gaon but does not recount a specific incident or story involving him.",
+      "excerpt": "ניגונים, ניגונים that make a person happy, ניגונים that make a person, you know, yeah, קומזיץ used to be you sit down and you, you know, having [unclear], you know the songs, the s"
+    },
+    {
+      "recordingId": "116mcZdyGiy74ySHBDvjJK6nBNxfmxGpg",
+      "title": "RFeldstein Shmuz Ki Teitzay",
+      "matchedKey": "Kotzker Rebbe",
+      "gadol": "Kotzker Rebbe",
+      "reason": "This excerpt discusses a teaching from the Kotzker Rebbe but does not recount a specific incident or story involving him.",
+      "excerpt": "[unclear] ומל ה׳ אלקיך את לבבך you have that ערלת הלב and you have to, you have to cut that off, you have to make it that your לב is פתוח to be able to be מקבל דברי תוכחה ודברי ירא"
+    },
+    {
+      "recordingId": "116mcZdyGiy74ySHBDvjJK6nBNxfmxGpg",
+      "title": "RFeldstein Shmuz Ki Teitzay",
+      "matchedKey": "Rambam",
+      "gadol": "Rabbi Yisrael Salanter",
+      "reason": "This excerpt discusses a teaching from Rabbi Yisrael Salanter but does not recount a specific incident or story involving him.",
+      "excerpt": "the way, most direct way, Rebbe Yisroel Salanter says, most direct way to, to, to, for it to impact you, it's the same thing when you learn דברי מוסר בעיון, and you learn the words"
+    },
+    {
+      "recordingId": "116mcZdyGiy74ySHBDvjJK6nBNxfmxGpg",
+      "title": "RFeldstein Shmuz Ki Teitzay",
+      "matchedKey": "Rambam",
+      "gadol": "Rambam",
+      "reason": "This excerpt discusses the Rambam's interpretation of a Gemara but does not recount a specific incident or story involving the Rambam.",
+      "excerpt": "רשע. Yeah? So the רמב״ם is saying like, the רמב״ם learned the גמרא like this: that the ברייתא says in our משנה you're a רמאי. Then he got to the גמרא of עני המהפך בחררה, so you're "
+    },
+    {
+      "recordingId": "116mcZdyGiy74ySHBDvjJK6nBNxfmxGpg",
+      "title": "RFeldstein Shmuz Ki Teitzay",
+      "matchedKey": "Rambam",
+      "gadol": "Rambam",
+      "reason": "This excerpt discusses the Rambam's teachings but does not recount a specific incident or story involving him.",
+      "excerpt": "ממילא, it's תוכן כזה, that the רמב״ם could put the two עולות together. The רמב״ם put together the ענין of עני המהפך בחררה, which is clearly that I, I undercut him. I mean, I took a"
+    },
+    {
+      "recordingId": "11fIOgtuxAJ_Gl6jY2Go_HopyhpXH8nBc",
+      "title": "Wednesday, January 14, 2026, 3:24 PM — Parshas Vaera — 25 Tevet 5786",
+      "matchedKey": "Rav Elya Lopian",
+      "gadol": "Rav Elya Lopian",
+      "reason": "This excerpt only quotes a teaching from Rav Elya Lopian without recounting any specific incident or story.",
+      "excerpt": "The קשיא is, that ר׳ אלי... ר׳ אליהו לופיאן's famous ווארט makes the קשיא stronger. ר׳ אליהו לופיאן says everything in life is either עונג, pleasure, or נגע, a wound. Everything. W"
+    },
+    {
+      "recordingId": "11fIOgtuxAJ_Gl6jY2Go_HopyhpXH8nBc",
+      "title": "Wednesday, January 14, 2026, 3:24 PM — Parshas Vaera — 25 Tevet 5786",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses a teaching of the Chofetz Chaim but does not recount a specific incident or story involving him.",
+      "excerpt": "מי האיש החפץ חיים, who is the man that desires life, אוהב ימים, he loves days, לראות טוב, to see the good, to see the good. How do you see the good? נצור לשונך מרע, stop speaking n"
+    },
+    {
+      "recordingId": "11fIOgtuxAJ_Gl6jY2Go_HopyhpXH8nBc",
+      "title": "Wednesday, January 14, 2026, 3:24 PM — Parshas Vaera — 25 Tevet 5786",
+      "matchedKey": "Rabbi Akiva",
+      "gadol": "Rabbi Akiva",
+      "reason": "This excerpt discusses a fax sent about Rabbi Akiva but does not contain an actual story or incident involving Rabbi Akiva himself.",
+      "excerpt": "So in the olden days we used to send faxes. So I sent a fax, pages and pages to my רבי, poor רבי. I was in ארץ ישראל, he was still in America, ר׳ משה [unclear]. I sent him a whole "
+    },
+    {
+      "recordingId": "11wyrYhRursQaKm_AMx4I5wAUY3nfk7mm",
+      "title": "אליעזר אצל הבאר-אסוך שמן",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "This excerpt discusses a question posed by the Brisker Rav but does not recount a specific incident or story involving him.",
+      "excerpt": "significant fact that the תורה is telling us. They didn't even finish דאווענינג and she came. And he says it over also when he tells when he tells um when he tells לבן and בתואל wh"
+    },
+    {
+      "recordingId": "11wyrYhRursQaKm_AMx4I5wAUY3nfk7mm",
+      "title": "אליעזר אצל הבאר-אסוך שמן",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "The excerpt only mentions the Brisker Rav in the context of a teaching and does not describe any specific incident or story involving him.",
+      "excerpt": "No, but the בריסקער רב is saying that he told them because he wanted them to see that he had special סיעתא דשמיא in making everything happen. Yeah."
+    },
+    {
+      "recordingId": "11wyrYhRursQaKm_AMx4I5wAUY3nfk7mm",
+      "title": "אליעזר אצל הבאר-אסוך שמן",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "This excerpt contains a discussion about the Brisker Rav's teachings but does not recount a specific incident or story involving him.",
+      "excerpt": "אוי, אוי, we'll get to it soon, we'll get to it, we'll get to it. This is the בריסקער רב. So I have a קשיא רבותי, I have a קשיא. I'm not, I can't say it's a שווערע קשיא, but I'll a"
+    },
+    {
+      "recordingId": "11wyrYhRursQaKm_AMx4I5wAUY3nfk7mm",
+      "title": "אליעזר אצל הבאר-אסוך שמן",
+      "matchedKey": "Brisker Rav",
+      "gadol": "Brisker Rav",
+      "reason": "This excerpt discusses a teaching from the Brisker Rav but does not recount a specific incident or story involving him.",
+      "excerpt": "How is that a ראיה that she's a ברוכה? Maybe it was a one-time נס, because like the בריסקער רב says, everything had to happen that day. This is my הערה. To say it's a קשיא, I don't"
+    },
+    {
+      "recordingId": "13YfvdWOcw0ffS5Ed0LNzD2vdiEuwkvMS",
+      "title": "פרשת ויצא",
+      "matchedKey": "Rav Aharon",
+      "gadol": "Rav Aharon Kotler",
+      "reason": "This excerpt discusses a teaching from Rav Aharon Kotler but does not recount a specific incident or story involving him.",
+      "excerpt": "המבזה את הבגדים סוף אינו נהנה מהם, the גמרא says, ברכות ס\"ב. המבזה את הבגדים סוף אינו נהנה מהם. The פשט is, זאגט רבי אהרן קוטלר, the אייבישטער האט באשאפן the בריאה that כפי how you"
+    },
+    {
+      "recordingId": "14ZYo7gwSU7kI2_FQp9O9DGSsTE2mJQbc",
+      "title": "וירא",
+      "matchedKey": "Rav Shach",
+      "gadol": "Rav Shach",
+      "reason": "This excerpt discusses Rav Shach's need for focus while learning but does not recount a specific incident or story involving him.",
+      "excerpt": "פרשיות האבות, [unclear] last month, Reb Shach needed a שומר, a [unclear] סדרה, because he just kept on getting distracted with all these different הערות, פשטים. You learn about the"
+    },
+    {
+      "recordingId": "16YPuc5c_V-nTXhZ9dwotwNHpI7-NBgzK",
+      "title": "Thursday, June 4, 2026, 8:23 PM — Parshas Behaaloscha — 19 Sivan 5786",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses a teaching of the Chofetz Chaim but does not recount a specific incident or story involving him.",
+      "excerpt": "In last week's parsha, the Torah tells us, דבר אל אהרן ואל בניו לאמר, כה תברכו את בני ישראל. So shall you bless כלל ישראל. The חפץ חיים once asked the following question. I would h"
+    },
+    {
+      "recordingId": "16YPuc5c_V-nTXhZ9dwotwNHpI7-NBgzK",
+      "title": "Thursday, June 4, 2026, 8:23 PM — Parshas Behaaloscha — 19 Sivan 5786",
+      "matchedKey": "Rav Miller",
+      "gadol": "Rav Avigdor Miller",
+      "reason": "This excerpt discusses a teaching from Rav Avigdor Miller but does not recount a specific incident or story involving him.",
+      "excerpt": "Imagine what עין טובה can bring? If somebody looks at someone else with a positive eye, that means he wants only good for them. When the גדול הדור, when the אב הנביאים looked at yo"
+    },
+    {
+      "recordingId": "17RMFUFZh9BYFkBVMsDMHXJp5UQUbXSyf",
+      "title": "וידו אוחזת בעקב עשיו-גם מה הנחמה של שני גויים בבטנך",
+      "matchedKey": "Chazon Ish",
+      "gadol": "Chazon Ish",
+      "reason": "This excerpt discusses a teaching and a scenario involving a Rabbi and a student but does not recount a specific incident or story about the Chazon Ish.",
+      "excerpt": "So hopefully that's— hopefully the בחור says, \"Okay, I hear,\" and he tries to work on himself to change and try to straighten out a little bit. That, that's the way it's supposed t"
+    },
+    {
+      "recordingId": "18mCReGijfPVtxTTsarTIsbzdl7zhm2j8",
+      "title": "Vayeishev + Chanukah - Hakaras Hatov",
+      "matchedKey": "Rav Dessler",
+      "gadol": "Rav Dessler",
+      "reason": "This excerpt discusses a teaching by Rav Dessler but does not recount a specific incident or story involving him.",
+      "excerpt": "What's, what's this whole, I don't know, I'm not sure, look over there in the מפרשים, he's talking about I didn't get involved, but, למעשה, what's the פשט? What's this whole רעש, a"
+    },
+    {
+      "recordingId": "19N1-0MNliimb-46uih7VgP_dm8bttTZx",
+      "title": "בין אדם לחבירו",
+      "matchedKey": "Rav Chaim",
+      "gadol": "Rav Chaim Kויפמאן",
+      "reason": "This excerpt discusses a question posed by Rav Chaim Kויפמאן but does not recount a specific incident or story involving him.",
+      "excerpt": "If there wouldn't be a חלק of כלל ישראל then they wouldn't be able to be in סנהדרין. So they were זוכה— he was זוכה לבוא בקהל because of that לגימה, and that brought them to be in "
+    },
+    {
+      "recordingId": "19N1-0MNliimb-46uih7VgP_dm8bttTZx",
+      "title": "בין אדם לחבירו",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses a teaching related to the Chofetz Chaim but does not recount a specific incident or story involving him.",
+      "excerpt": "כל אלמנה ויתום לא תענון, don't be מענה in [unclear] right, don't, don't, tshepper, don't tshepper, don't tshepper, אלמנה ויתום אם ענה תענה אותו כי צעק יצעק אלי שמוע אשמע צעקתו doub"
+    },
+    {
+      "recordingId": "19N1-0MNliimb-46uih7VgP_dm8bttTZx",
+      "title": "בין אדם לחבירו",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses the Chofetz Chaim's interpretation of Rashi but does not recount a specific incident or story involving him.",
+      "excerpt": "in in the in the פתיחה in לאוין, he brings down the שיטת רש\"י in פרשת משפטים, this שיטת רש\"י, and he rather quotes it a little different than the way it says it in the רש\"י. Maybe "
+    },
+    {
+      "recordingId": "1AKBc8PQS3hdWHJAVRH3x_p-cWIy3wokM",
+      "title": "פרשת כי תשא",
+      "matchedKey": "Rav Chaim",
+      "gadol": "Rav Chaim Kanievsky",
+      "reason": "This excerpt discusses concepts and teachings related to Rav Chaim but does not recount a specific incident or story involving him.",
+      "excerpt": "חלק עבודת השם, which is טהרה. And לעניות דעתי, I think the מסילת ישרים itself, from טהרה till the end, makes a whole, there's a whole, whole new מדרגה in עבודת השם. It's not סתם an"
+    },
+    {
+      "recordingId": "1AKBc8PQS3hdWHJAVRH3x_p-cWIy3wokM",
+      "title": "פרשת כי תשא",
+      "matchedKey": "Chofetz Chaim",
+      "gadol": "Chofetz Chaim",
+      "reason": "This excerpt discusses a teaching from Rav Wolbe and contrasts generational differences but does not recount a specific incident or story involving the Chofetz Chaim.",
+      "excerpt": "it's also, uh, you know, it's all how much he could do. And it doesn't take much to do anything today. Even to be a גרויסע מתמיד. Even to do like things like even to be a make a גר"
+    },
+    {
+      "recordingId": "1AKBc8PQS3hdWHJAVRH3x_p-cWIy3wokM",
+      "title": "פרשת כי תשא",
+      "matchedKey": "Rav Wolbe, Reb Yerucham",
+      "gadol": "Rav Wolbe, Reb Yerucham",
+      "reason": "The excerpt discusses concepts and challenges related to learning and personal motivation but does not recount a specific incident or story involving a Gadol.",
+      "excerpt": "and your parents say, what are you doing home? Go back to yeshiva, right? You're forced to be there. You have to be there. So, so, so you sit in the בית מדרש and you're also forced"
+    },
+    {
+      "recordingId": "1AKBc8PQS3hdWHJAVRH3x_p-cWIy3wokM",
+      "title": "פרשת כי תשא",
+      "matchedKey": "Steipler",
+      "gadol": "Steipler",
+      "reason": "This excerpt discusses a teaching from the Steipler but does not recount a specific incident or story involving him.",
+      "excerpt": "דעת אלקים תמצא. זאגט זאגט דער סטייפלער, that a person who's מבקש כסף, he's he's earning money, so it's a steady thing. A person, he has a job and he earns the money, the money come"
+    }
+  ]
+}

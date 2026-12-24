@@ -128,7 +128,6 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
     { href: '/rabbis', label: 'Rabbis' },
     { href: '/categories', label: 'Categories' },
     { href: '/printable', label: 'Printable Shiurim' },
-    { href: '/sources', label: 'Sources' },
     { href: '/daf', label: 'Daf Index' },
     { href: '/stories', label: 'Stories' },
   ] as const;
@@ -965,7 +964,6 @@ export function PublicBrowse() {
     { title: 'Rabbis', href: '/rabbis', description: 'Learn from familiar voices and discover a new teacher.' },
     { title: 'Categories', href: '/categories', description: 'Find your next shiur by subject and subcategory.' },
     { title: 'Printable Shiurim', href: '/printable', description: 'Read and print shiurim with full transcripts by category.' },
-    { title: 'Sources', href: '/sources', description: 'Browse every cited Gemara, Rashi, Ramban, and Halacha source verified on Sefaria.' },
     { title: 'Your Library', href: '/favorites', description: 'Return to the shiurim and playlists you have saved.' },
     { title: 'Privacy Policy', href: '/privacy', description: 'Read how Shivti handles listening and app data.' },
   ];

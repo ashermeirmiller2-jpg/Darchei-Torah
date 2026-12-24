@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState, Fragment, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { PublicHeader, RecordingCard, type Recording } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
 import { useListenerActions } from '@/components/listener-provider';
@@ -40,6 +40,52 @@ function normHe(s: string) {
     .replace(/[״”‟׳’‘'"]/gu, '')
     .toLowerCase();
 }
+
+type SourceIndexEntry = {
+  ref: string;
+  label: string;
+  heRef?: string;
+  url: string;
+  category: string;
+  shiurim: Array<{ id: string; rabbi: string; title: string; startSec: number }>;
+};
+type SourcesIndexPayload = {
+  stats?: { transcriptsWithSources: number; verifiedUniqueSources: number; totalCitations: number };
+  index?: SourceIndexEntry[];
+};
+
+const SOURCE_ALIASES: Array<[RegExp, string]> = [
+  [/\bshabbos\b/g, 'shabbat'],
+  [/\b(brochos|berachos|brachos)\b/g, 'berakhot'],
+  [/\bbereishis\b/g, 'genesis'],
+  [/\b(shemos|shmos)\b/g, 'exodus'],
+  [/\bvayikra\b/g, 'leviticus'],
+  [/\bbamidbar\b/g, 'numbers'],
+  [/\bdevarim\b/g, 'deuteronomy'],
+  [/\btehillim\b/g, 'psalms'],
+  [/\bmishlei\b/g, 'proverbs'],
+  [/\b(avos|avoth)\b/g, 'avot'],
+  [/\brambam\b/g, 'mishneh torah'],
+  [/\bgemorah?\b/g, 'gemara'],
+  [/\b(bava kamma|bava kama)\b/g, 'bava kamma'],
+  [/\b(bava metziah?|bava metzia)\b/g, 'bava metzia'],
+  [/\b(bava basra)\b/g, 'bava batra'],
+  [/\bkiddushin\b/g, 'kiddushin'],
+  [/\bkesubos\b/g, 'ketubot'],
+  [/\bgittin\b/g, 'gittin'],
+  [/\byevamos\b/g, 'yevamot'],
+  [/\bsukkah?\b/g, 'sukkah'],
+  [/\bpesachim\b/g, 'pesachim'],
+  [/\bshulchan\b/g, 'shulchan aruch'],
+];
+
+function normSourceQuery(raw: string) {
+  let s = normHe(raw).replace(/[,.:;()\-_\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const [re, rep] of SOURCE_ALIASES) s = s.replace(re, rep);
+  return s;
+}
+
+const SOURCE_CATEGORIES = ['All', 'Gemara', 'Tanach', 'Rishonim', 'Halacha', 'Mussar', 'Midrash'] as const;
 
 function HighlightedBidiSnippet({ text, terms }: { text: string; terms?: string[] }) {
   const cleanTerms = (terms || []).map((t) => normHe(t)).filter((t) => t.length >= 2);
@@ -135,6 +181,11 @@ export default function SearchPage() {
   const [fromDraft, setFromDraft] = useState(read(params.from));
   const [toDraft, setToDraft] = useState(read(params.to));
   const [dateError, setDateError] = useState('');
+  const [sourceIndex, setSourceIndex] = useState<SourceIndexEntry[]>([]);
+  const [sourceCat, setSourceCat] = useState<string>('All');
+  const [selectedSourceRef, setSelectedSourceRef] = useState<string>('');
+  const [showAllSources, setShowAllSources] = useState(false);
+  const [browseSourcesOpen, setBrowseSourcesOpen] = useState(false);
   const { width } = useWindowDimensions();
   const { playAll } = useListenerActions();
   const wide = width >= 1000;
@@ -150,6 +201,33 @@ export default function SearchPage() {
     AsyncStorage.getItem(historyKey).then((value) => { const parsed: unknown = JSON.parse(value || '[]'); if (active && Array.isArray(parsed)) setRecent(parsed.filter((item): item is string => typeof item === 'string').slice(0, 6)); }).catch(() => {});
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    let active = true;
+    fetch('/shivti-sources.json')
+      .then((r) => (r.ok ? (r.json() as Promise<SourcesIndexPayload>) : null))
+      .then((json) => { if (active && Array.isArray(json?.index)) setSourceIndex(json.index); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const matchingSources = useMemo(() => {
+    if (!sourceIndex.length) return [];
+    const qRaw = draft.trim();
+    const qNorm = normSourceQuery(qRaw);
+    const qTokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
+    const base = sourceCat === 'All' ? sourceIndex : sourceIndex.filter((e) => e.category === sourceCat);
+    if (!qTokens.length) return browseSourcesOpen ? base : [];
+    return base.filter((e) => {
+      const hay = normSourceQuery(`${e.label} ${e.ref} ${e.heRef || ''} ${e.category}`);
+      return qTokens.every((t) => hay.includes(t));
+    });
+  }, [sourceIndex, draft, sourceCat, browseSourcesOpen]);
+
+  const activeSourceEntry = useMemo(() => {
+    if (!selectedSourceRef) return null;
+    return matchingSources.find((e) => e.ref === selectedSourceRef) || sourceIndex.find((e) => e.ref === selectedSourceRef) || null;
+  }, [selectedSourceRef, matchingSources, sourceIndex]);
 
   const localPayload = useMemo<Payload | null>(() => {
     const home = getInstantHome<{ recordings?: Recording[] }>();
@@ -384,13 +462,26 @@ export default function SearchPage() {
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>EXPLORE THE SHIVTI LIBRARY</Text>
         <Text accessibilityRole="header" style={[styles.title, width < 600 && { fontSize: 34, lineHeight: 42 }]}>Your next shiur starts here.</Text>
-        <Text style={[styles.description, { color: c.onNavy }]}>Search a topic, Rabbi, title, or English date. Words can appear in any order.</Text>
+        <Text style={[styles.description, { color: c.onNavy }]}>Search a topic, Rabbi, title, source (like Berakhot 10a or Ramban), or English date.</Text>
         <View style={[styles.searchBar, Platform.OS === 'web' && styles.searchBarUnboxed]}>
-          <TextInput testID="public-search-input" accessibilityLabel="Search the Torah library" placeholder="What would you like to learn?" placeholderTextColor={design.colors.muted} value={draft} onChangeText={setDraft} onSubmitEditing={() => search()} returnKeyType="search" maxLength={200} style={styles.searchInput} />
+          <TextInput testID="public-search-input" accessibilityLabel="Search the Torah library" placeholder="What would you like to learn? Or search a source…" placeholderTextColor={design.colors.muted} value={draft} onChangeText={setDraft} onSubmitEditing={() => search()} returnKeyType="search" maxLength={200} style={styles.searchInput} />
           {Boolean(draft) && <Pressable testID="public-search-action" accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => search('')} style={styles.clear}><Text style={styles.textAction}>Clear</Text></Pressable>}
           <Pressable testID="public-search-action" accessibilityRole="button" onPress={() => search()} style={styles.primary}><Text testID="public-search-action-text" style={styles.primaryText}>Search</Text></Pressable>
         </View>
-        <Text style={styles.hint}>Try “Shabbos”, a Rabbi’s last name, or use quotes for an exact phrase.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 12 }}>
+          <Text style={[styles.hint, { marginTop: 0 }]}>Try “Shabbos”, “Ramban”, “Berakhot 10a”, a Rabbi’s last name, or quotes for an exact phrase.</Text>
+          {Platform.OS === 'web' && sourceIndex.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => { setBrowseSourcesOpen((v) => !v); setSelectedSourceRef(''); setShowAllSources(false); }}
+              style={[styles.sourceToggleBtn, browseSourcesOpen && styles.sourceToggleBtnActive]}
+            >
+              <Text style={[styles.sourceToggleText, browseSourcesOpen && styles.sourceToggleTextActive]}>
+                {browseSourcesOpen ? 'Hide sources' : `Browse ${sourceIndex.length} sources`}
+              </Text>
+            </Pressable>
+          )}
+        </View>
         {recent.length > 0 && <View style={styles.recent}><Text style={[styles.secondary, { color: c.onNavy }]}>Recent</Text>{recent.map((value) => <Choice key={value} label={value} selected={false} onPress={() => search(value)} />)}<Pressable accessibilityRole="button" onPress={() => { setRecent([]); void AsyncStorage.removeItem(historyKey).catch(() => {}); }}><Text style={styles.textAction}>Clear history</Text></Pressable></View>}
       </View>
       <View style={styles.toolbar}>
@@ -412,6 +503,98 @@ export default function SearchPage() {
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}
         <View style={styles.results}>
+          {Platform.OS === 'web' && sourceIndex.length > 0 && (matchingSources.length > 0 || browseSourcesOpen) && (
+            <View style={styles.sourcesSection}>
+              <View style={styles.transcriptHeader}>
+                <View style={{ gap: 2 }}>
+                  <Text accessibilityRole="header" style={styles.transcriptHeading}>
+                    {draft.trim() ? `Matching Sources (${matchingSources.length})` : `Sources (${matchingSources.length})`}
+                  </Text>
+                  <Text style={styles.secondary}>
+                    Select any verified Sefaria source to see every shiur that cites it and jump right to the timestamp.
+                  </Text>
+                </View>
+              </View>
+              <View style={[styles.choices, { marginTop: 0, marginBottom: 12 }]}>
+                {SOURCE_CATEGORIES.map((cat) => (
+                  <Choice
+                    key={cat}
+                    label={cat}
+                    selected={sourceCat === cat}
+                    onPress={() => { setSourceCat(cat); setSelectedSourceRef(''); setShowAllSources(false); }}
+                  />
+                ))}
+              </View>
+              {matchingSources.length === 0 ? (
+                <Text style={styles.secondary}>No sources match “{draft.trim()}” in {sourceCat}. Try “All” or another spelling.</Text>
+              ) : (
+                <View style={styles.topicPillsRow}>
+                  {(showAllSources ? matchingSources : matchingSources.slice(0, 18)).map((src) => {
+                    const isSelected = activeSourceEntry?.ref === src.ref;
+                    return (
+                      <Pressable
+                        key={src.ref}
+                        accessibilityRole="button"
+                        onPress={() => setSelectedSourceRef(isSelected ? '' : src.ref)}
+                        style={[styles.sourcePill, isSelected && styles.sourcePillActive]}
+                      >
+                        <Text style={[styles.topicPillName, isSelected && styles.sourcePillTextActive]}>{src.label}</Text>
+                        <Text style={[styles.topicPillMeta, isSelected && styles.sourcePillTextActive]}>
+                          {src.category} · {src.shiurim.length} {src.shiurim.length === 1 ? 'shiur' : 'shiurim'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+              {matchingSources.length > 18 && (
+                <Pressable accessibilityRole="button" onPress={() => setShowAllSources((v) => !v)} style={{ marginTop: 8 }}>
+                  <Text style={styles.textAction}>
+                    {showAllSources ? 'Show fewer sources' : `Show all ${matchingSources.length} source options`}
+                  </Text>
+                </Pressable>
+              )}
+              {activeSourceEntry && (
+                <View style={styles.activeSourcePanel}>
+                  <View style={styles.transcriptMetaRow}>
+                    <View style={{ flex: 1, minWidth: 180 }}>
+                      <Text style={styles.transcriptTitle}>{activeSourceEntry.label}</Text>
+                      <Text style={styles.secondary}>
+                        {activeSourceEntry.ref}{activeSourceEntry.heRef ? ` · ${activeSourceEntry.heRef}` : ''} · {activeSourceEntry.category}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                      <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(activeSourceEntry.url)}>
+                        <Text style={styles.textAction}>Open on Sefaria ↗</Text>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" onPress={() => setSelectedSourceRef('')}>
+                        <Text style={styles.secondary}>Close ×</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  <View style={{ gap: 8, marginTop: 10 }}>
+                    {activeSourceEntry.shiurim.map((sh, i) => (
+                      <Link
+                        key={`${sh.id}-${sh.startSec}-${i}`}
+                        href={`/recordings/${encodeURIComponent(sh.id)}?t=${sh.startSec}&study=transcript` as never}
+                        asChild
+                      >
+                        <Pressable accessibilityRole="link" style={styles.sourceShiurRow}>
+                          <View style={{ flex: 1, minWidth: 160 }}>
+                            <Text style={styles.sourceShiurTitle} numberOfLines={2}>{sh.title}</Text>
+                            <Text style={styles.transcriptMeta}>{sh.rabbi}</Text>
+                          </View>
+                          <Text style={styles.transcriptTime}>
+                            {sh.startSec > 0 ? `Jump to ${formatTs(sh.startSec)}` : 'Open shiur →'}
+                          </Text>
+                        </Pressable>
+                      </Link>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
           {matchingTopics.length > 0 && (
             <View style={styles.topicsSection}>
               <View style={styles.transcriptHeader}>
@@ -575,4 +758,15 @@ const styles = StyleSheet.create({
   topicPill: { backgroundColor: c.tint, borderWidth: 1, borderColor: c.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
   topicPillName: { color: c.accentInk, fontSize: 15, fontWeight: '700' },
   topicPillMeta: { color: c.muted, fontSize: 12, fontWeight: '600' },
+  sourceToggleBtn: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.45)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  sourceToggleBtnActive: { backgroundColor: '#17857d', borderColor: '#49b4af' },
+  sourceToggleText: { color: '#ffffff', fontSize: 12.5, fontWeight: '700' },
+  sourceToggleTextActive: { color: '#ffffff' },
+  sourcesSection: { marginBottom: 20, backgroundColor: c.surface, borderRadius: 20, borderWidth: 1, borderColor: c.border, padding: 18 },
+  sourcePill: { backgroundColor: c.canvas, borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, gap: 2 },
+  sourcePillActive: { backgroundColor: c.navy, borderColor: c.navy },
+  sourcePillTextActive: { color: '#ffffff' },
+  activeSourcePanel: { marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: c.tint, borderWidth: 1, borderColor: c.accent },
+  sourceShiurRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12 },
+  sourceShiurTitle: { color: c.ink, fontSize: 14, fontWeight: '700', lineHeight: 19 },
 });
