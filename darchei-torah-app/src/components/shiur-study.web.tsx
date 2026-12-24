@@ -240,9 +240,10 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
 
   const [shown,setShown]=useState(12);
   useEffect(()=>{
-    if (lines.length<=12 || storyRange) { setShown(lines.length); return; }
+    if (lines.length<=12) { setShown(lines.length); return; }
     setShown(12);
-    const timer=setTimeout(()=>setShown(lines.length),48);
+    const delay = storyRange ? 160 : 48;
+    const timer=setTimeout(()=>setShown(lines.length),delay);
     return ()=>clearTimeout(timer);
   },[lines.length, storyRange?.startSec, storyRange?.endSec]);
 
@@ -700,8 +701,9 @@ const styles=`
  .sh-title{font-size:16px!important;line-height:34px!important;margin:0 42px 0 0!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .sh-controls{clear:both;margin-top:8px!important;padding:3px!important;border-radius:12px!important}
  .sh-controls button{min-height:34px!important;font-size:13px!important;padding:3px 6px!important}
- .sh-bar{padding:3px 8px!important;gap:2px!important;overflow-x:auto;flex-wrap:nowrap}
- .sh-bar button{min-height:34px!important;padding:0 8px!important;font-size:12px!important}
+ .sh-bar{padding:4px 8px!important;gap:4px!important;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+ .sh-bar::-webkit-scrollbar{display:none}
+ .sh-bar button{min-height:36px!important;padding:0 10px!important;font-size:12px!important;white-space:nowrap!important;flex:0 0 auto!important}
  .sh-bar button span:not(.sh-sync-dot){display:none!important}
  .sh-sync-pill{min-height:30px!important;padding:0 9px!important;font-size:11px!important;white-space:nowrap;flex:none}
  .sh-sync-dot{display:inline-block!important}

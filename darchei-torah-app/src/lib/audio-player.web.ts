@@ -327,7 +327,13 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     const onLoadedMetadata = () => {
       if (mediaRef.current !== media) return;
       if (media.readyState >= 2) loadedRef.current = true;
-      applyPendingSeek();
+      const sought = applyPendingSeek();
+      if (sought && desiredPlayingRef.current && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
       emitStatus(true);
     };
 
@@ -339,6 +345,12 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
       emitStatus(true);
     };
 
@@ -349,6 +361,12 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
       emitStatus(true);
     };
 
@@ -356,6 +374,12 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
+      }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
       }
       emitStatus(true);
     };
@@ -685,8 +709,17 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       suppressPauseRef.current = false;
       emitStatus(true);
 
-      if (autoplay) {
+      // When jumping to a deep timestamp before metadata is loaded, wait for
+      // loadedmetadata -> seek -> seeked/canplay before calling media.play()
+      // so the browser doesn't start buffering/playing from 0:00 then abort & glitch.
+      if (autoplay && pendingSeekRef.current === null) {
         startPlayback(nextMedia);
+      } else if (autoplay && nextMedia.readyState < 1) {
+        try {
+          nextMedia.load();
+        } catch {
+          // Ignore load trigger error.
+        }
       }
     },
     seekTo: (seconds: number) => {
