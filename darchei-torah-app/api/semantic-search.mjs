@@ -19,7 +19,7 @@ const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
 let cachedSummariesByRec = null;
 let cachedStructured = null;
 const summaryResultCache = new Map();
-const MAX_SUMMARY_CACHE = 120;
+const MAX_SUMMARY_CACHE = 500;
 const CATALOG_TOTAL = 1244;
 
 const TITLE_TYPO_FIXES = new Map([
@@ -854,9 +854,10 @@ function recordSearchEval(query, hits, relevance, strength = []) {
 
 async function summarizeHits(query, hits, apiKey) {
   const top = hits.slice(0, 12);
-  const cacheKey = `${query.toLowerCase()}::${top.map((h) => `${h.recordingId}:${h.startSec}`).join(',')}`;
+  const normQ = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const cacheKey = `${normQ}::${top.map((h) => `${h.recordingId}:${h.startSec}`).join(',')}`;
   if (summaryResultCache.has(cacheKey)) {
-    return summaryResultCache.get(cacheKey);
+    return { ...summaryResultCache.get(cacheKey), cached: true };
   }
   const summaryLayer = loadSummaryLayer();
   const context = top
@@ -932,12 +933,12 @@ async function summarizeHits(query, hits, apiKey) {
     strength = top.map(() => null);
   }
 
-  const out = { summaries, relevance, strength };
+  const out = { summaries, relevance, strength, cached: false };
   if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
     const firstKey = summaryResultCache.keys().next().value;
     if (firstKey !== undefined) summaryResultCache.delete(firstKey);
   }
-  summaryResultCache.set(cacheKey, out);
+  summaryResultCache.set(cacheKey, { summaries, relevance, strength });
   return out;
 }
 
@@ -967,16 +968,17 @@ export default async function handler(req, res) {
         res.end(JSON.stringify({ error: 'Missing query or hits' }));
         return;
       }
-      const { summaries, relevance, strength } = await summarizeHits(query, hits, nvidiaKey);
-      const stats = recordSearchEval(query, hits.slice(0, 12), relevance, strength);
+      const { summaries, relevance, strength, cached } = await summarizeHits(query, hits, nvidiaKey);
+      const stats = cached ? null : recordSearchEval(query, hits.slice(0, 12), relevance, strength);
       res.statusCode = 200;
       res.end(JSON.stringify({
         summaries,
         relevance,
         strength,
-        relevantCount: stats.relevantCount,
-        irrelevantCount: stats.irrelevantCount,
-        accuracyPct: stats.accuracyPct,
+        cached: Boolean(cached),
+        relevantCount: stats?.relevantCount,
+        irrelevantCount: stats?.irrelevantCount,
+        accuracyPct: stats?.accuracyPct,
         model: NVIDIA_MODEL,
       }));
     } catch (err) {

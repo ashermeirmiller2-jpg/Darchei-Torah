@@ -154,6 +154,46 @@ function formatTs(seconds: number) {
     : `${m}:${String(rem).padStart(2, '0')}`;
 }
 const historyKey = 'shivti.search.recent.v1';
+const aiSummaryCacheKey = 'shivti.search.ai_summaries.v1';
+const MAX_LOCAL_SUMMARY_CACHE = 100;
+
+type CachedAiSummary = { summaries: string[]; relevance: Array<boolean | null>; strength: Array<number | null>; ts: number };
+
+function readAiSummaryCache(key: string): CachedAiSummary | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(aiSummaryCacheKey);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, CachedAiSummary>;
+    return map?.[key] || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAiSummaryCache(key: string, value: Omit<CachedAiSummary, 'ts'>) {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(aiSummaryCacheKey);
+    const map = (raw ? JSON.parse(raw) : {}) as Record<string, CachedAiSummary>;
+    map[key] = { ...value, ts: Date.now() };
+    const entries = Object.entries(map);
+    if (entries.length > MAX_LOCAL_SUMMARY_CACHE) {
+      entries.sort((a, b) => (a[1]?.ts || 0) - (b[1]?.ts || 0));
+      for (const [oldKey] of entries.slice(0, entries.length - MAX_LOCAL_SUMMARY_CACHE)) {
+        delete map[oldKey];
+      }
+    }
+    window.localStorage.setItem(aiSummaryCacheKey, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function makeAiCacheKey(query: string, hits: Array<{ recordingId: string; startSec: number }>) {
+  const normQ = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${normQ}::${hits.slice(0, 12).map((h) => `${h.recordingId}:${h.startSec}`).join(',')}`;
+}
 const sorts = [['relevance', 'Best match'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['shortest', 'Shortest'], ['title', 'A–Z']];
 const durations = [['', 'Any length'], ['short', 'Up to 20 min'], ['medium', '20–60 min'], ['long', 'Over 60 min']];
 const read = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) || '';
@@ -410,36 +450,49 @@ export default function SearchPage() {
           setTranscriptTotal(typeof data.totalMatches === 'number' ? data.totalMatches : hits.length);
           setTranscriptHasMore(Boolean(data.hasMore));
           if (hits.length > 0 && !controller.signal.aborted) {
-            setSummaryLoading(true);
-            fetch('/api/semantic-search', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: controller.signal,
-              body: JSON.stringify({
-                query: queryText,
-                hits: hits.slice(0, 10).map((h) => ({
-                  recordingId: h.recordingId,
-                  startSec: h.startSec,
-                  rabbi: h.rabbi,
-                  title: h.title,
-                  category: h.category,
-                  score: h.score,
-                  snippet: h.snippet,
-                })),
-              }),
-            })
-              .then((r) => (r.ok ? r.json() : null))
-              .then((s) => {
-                if (!controller.signal.aborted && Array.isArray(s?.summaries)) {
-                  setHitSummaries(s.summaries.map((item: unknown) => (typeof item === 'string' ? item : '')));
-                  setHitRelevance(Array.isArray(s?.relevance) ? s.relevance.map((item: unknown) => (typeof item === 'boolean' ? item : null)) : []);
-                  setHitStrength(Array.isArray(s?.strength) ? s.strength.map((item: unknown) => (typeof item === 'number' ? item : null)) : []);
-                }
+            const topHits = hits.slice(0, 10);
+            const cKey = makeAiCacheKey(queryText, topHits);
+            const saved = readAiSummaryCache(cKey);
+            if (saved && Array.isArray(saved.summaries)) {
+              setHitSummaries(saved.summaries);
+              setHitRelevance(Array.isArray(saved.relevance) ? saved.relevance : []);
+              setHitStrength(Array.isArray(saved.strength) ? saved.strength : []);
+            } else {
+              setSummaryLoading(true);
+              fetch('/api/semantic-search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: controller.signal,
+                body: JSON.stringify({
+                  query: queryText,
+                  hits: topHits.map((h) => ({
+                    recordingId: h.recordingId,
+                    startSec: h.startSec,
+                    rabbi: h.rabbi,
+                    title: h.title,
+                    category: h.category,
+                    score: h.score,
+                    snippet: h.snippet,
+                  })),
+                }),
               })
-              .catch(() => {})
-              .finally(() => {
-                if (!controller.signal.aborted) setSummaryLoading(false);
-              });
+                .then((r) => (r.ok ? r.json() : null))
+                .then((s) => {
+                  if (!controller.signal.aborted && Array.isArray(s?.summaries)) {
+                    const sums = s.summaries.map((item: unknown) => (typeof item === 'string' ? item : ''));
+                    const rels = Array.isArray(s?.relevance) ? s.relevance.map((item: unknown) => (typeof item === 'boolean' ? item : null)) : [];
+                    const strs = Array.isArray(s?.strength) ? s.strength.map((item: unknown) => (typeof item === 'number' ? item : null)) : [];
+                    setHitSummaries(sums);
+                    setHitRelevance(rels);
+                    setHitStrength(strs);
+                    writeAiSummaryCache(cKey, { summaries: sums, relevance: rels, strength: strs });
+                  }
+                })
+                .catch(() => {})
+                .finally(() => {
+                  if (!controller.signal.aborted) setSummaryLoading(false);
+                });
+            }
           }
         })
         .catch((err) => {
