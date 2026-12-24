@@ -54,6 +54,26 @@ type SourcesIndexPayload = {
   index?: SourceIndexEntry[];
 };
 
+type StoryIndexItem = {
+  id: string;
+  recordingId: string;
+  title: string;
+  headline?: string;
+  rabbi: string;
+  gadol: string;
+  middah: string;
+  startSec: number;
+  endSec?: number;
+  durationSec: number;
+  snippet: string;
+};
+type StoriesIndexPayload = {
+  totalStories?: number;
+  gadolCounts?: Record<string, number>;
+  middahCounts?: Record<string, number>;
+  stories?: StoryIndexItem[];
+};
+
 const SOURCE_ALIASES: Array<[RegExp, string]> = [
   [/\bshabbos\b/g, 'shabbat'],
   [/\b(brochos|berachos|brachos)\b/g, 'berakhot'],
@@ -186,6 +206,11 @@ export default function SearchPage() {
   const [selectedSourceRef, setSelectedSourceRef] = useState<string>('');
   const [showAllSources, setShowAllSources] = useState(false);
   const [browseSourcesOpen, setBrowseSourcesOpen] = useState(false);
+  const [storiesData, setStoriesData] = useState<StoriesIndexPayload | null>(null);
+  const [browseStoriesOpen, setBrowseStoriesOpen] = useState(false);
+  const [storyGadol, setStoryGadol] = useState('All');
+  const [storyMiddah, setStoryMiddah] = useState('All');
+  const [showAllStories, setShowAllStories] = useState(false);
   const { width } = useWindowDimensions();
   const { playAll } = useListenerActions();
   const wide = width >= 1000;
@@ -208,8 +233,38 @@ export default function SearchPage() {
       .then((r) => (r.ok ? (r.json() as Promise<SourcesIndexPayload>) : null))
       .then((json) => { if (active && Array.isArray(json?.index)) setSourceIndex(json.index); })
       .catch(() => {});
+    fetch('/shivti-stories.json')
+      .then((r) => (r.ok ? (r.json() as Promise<StoriesIndexPayload>) : null))
+      .then((json) => { if (active && Array.isArray(json?.stories)) setStoriesData(json); })
+      .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const storyGedolim = useMemo(() => {
+    if (!storiesData?.gadolCounts) return [];
+    return Object.entries(storiesData.gadolCounts).sort((a, b) => b[1] - a[1]);
+  }, [storiesData]);
+
+  const storyMiddos = useMemo(() => {
+    if (!storiesData?.middahCounts) return [];
+    return Object.entries(storiesData.middahCounts).sort((a, b) => b[1] - a[1]);
+  }, [storiesData]);
+
+  const matchingStories = useMemo(() => {
+    const all = storiesData?.stories || [];
+    if (!all.length) return [];
+    const qRaw = draft.trim().toLowerCase();
+    const tokens = qRaw ? qRaw.split(/\s+/).filter((t) => t.length >= 2) : [];
+    const filtering = storyGadol !== 'All' || storyMiddah !== 'All' || browseStoriesOpen;
+    if (!tokens.length && !filtering) return [];
+    return all.filter((s) => {
+      if (storyGadol !== 'All' && s.gadol !== storyGadol) return false;
+      if (storyMiddah !== 'All' && s.middah !== storyMiddah) return false;
+      if (!tokens.length) return true;
+      const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [storiesData, draft, storyGadol, storyMiddah, browseStoriesOpen]);
 
   const matchingSources = useMemo(() => {
     if (!sourceIndex.length) return [];
@@ -481,6 +536,17 @@ export default function SearchPage() {
               </Text>
             </Pressable>
           )}
+          {Platform.OS === 'web' && (storiesData?.stories?.length || 0) > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => { setBrowseStoriesOpen((v) => !v); setShowAllStories(false); }}
+              style={[styles.sourceToggleBtn, browseStoriesOpen && styles.sourceToggleBtnActive]}
+            >
+              <Text style={[styles.sourceToggleText, browseStoriesOpen && styles.sourceToggleTextActive]}>
+                {browseStoriesOpen ? 'Hide stories' : `Browse ${storiesData?.stories?.length || 0} stories`}
+              </Text>
+            </Pressable>
+          )}
         </View>
         {recent.length > 0 && <View style={styles.recent}><Text style={[styles.secondary, { color: c.onNavy }]}>Recent</Text>{recent.map((value) => <Choice key={value} label={value} selected={false} onPress={() => search(value)} />)}<Pressable accessibilityRole="button" onPress={() => { setRecent([]); void AsyncStorage.removeItem(historyKey).catch(() => {}); }}><Text style={styles.textAction}>Clear history</Text></Pressable></View>}
       </View>
@@ -503,6 +569,70 @@ export default function SearchPage() {
           <View style={styles.filterGroup}><Text style={styles.label}>Recording date</Text><TextInput testID="public-search-input" accessibilityLabel="Earliest recording date YYYY-MM-DD" placeholder="From: YYYY-MM-DD" value={fromDraft} onChangeText={setFromDraft} style={styles.smallInput} /><TextInput testID="public-search-input" accessibilityLabel="Latest recording date YYYY-MM-DD" placeholder="To: YYYY-MM-DD" value={toDraft} onChangeText={setToDraft} style={styles.smallInput} /><Pressable accessibilityRole="button" onPress={applyDates}><Text style={styles.textAction}>Apply dates</Text></Pressable>{Boolean(dateError) && <Text accessibilityRole="alert" style={styles.errorText}>{dateError}</Text>}</View>
         </View>}
         <View style={styles.results}>
+          {Platform.OS === 'web' && (storiesData?.stories?.length || 0) > 0 && (matchingStories.length > 0 || browseStoriesOpen) && (
+            <View style={styles.sourcesSection}>
+              <View style={styles.transcriptHeader}>
+                <View style={{ gap: 2 }}>
+                  <Text accessibilityRole="header" style={styles.transcriptHeading}>
+                    {draft.trim() || storyGadol !== 'All' || storyMiddah !== 'All'
+                      ? `Matching Gedolim Stories (${matchingStories.length})`
+                      : `Gedolim Stories (${matchingStories.length})`}
+                  </Text>
+                  <Text style={styles.secondary}>
+                    Search or filter by Gadol and Middah — tap any story to open the transcript with the full story highlighted.
+                  </Text>
+                </View>
+                <Link href="/stories" asChild>
+                  <Pressable accessibilityRole="link"><Text style={styles.textAction}>All Stories →</Text></Pressable>
+                </Link>
+              </View>
+              <View style={[styles.choices, { marginTop: 0, marginBottom: 8 }]}>
+                <Choice label="All Gedolim" selected={storyGadol === 'All'} onPress={() => { setStoryGadol('All'); setShowAllStories(false); }} />
+                {storyGedolim.slice(0, browseStoriesOpen ? 30 : 10).map(([name, cnt]) => (
+                  <Choice key={name} label={`${name} (${cnt})`} selected={storyGadol === name} onPress={() => { setStoryGadol(storyGadol === name ? 'All' : name); setShowAllStories(false); }} />
+                ))}
+              </View>
+              <View style={[styles.choices, { marginTop: 0, marginBottom: 12 }]}>
+                <Choice label="All Middos" selected={storyMiddah === 'All'} onPress={() => { setStoryMiddah('All'); setShowAllStories(false); }} />
+                {storyMiddos.map(([name, cnt]) => (
+                  <Choice key={name} label={`${name} (${cnt})`} selected={storyMiddah === name} onPress={() => { setStoryMiddah(storyMiddah === name ? 'All' : name); setShowAllStories(false); }} />
+                ))}
+              </View>
+              {matchingStories.length === 0 ? (
+                <Text style={styles.secondary}>No stories match that gadol/middah combination.</Text>
+              ) : (
+                <View style={{ gap: 8 }}>
+                  {(showAllStories ? matchingStories : matchingStories.slice(0, 6)).map((s) => (
+                    <Link
+                      key={s.id}
+                      href={`/recordings/${encodeURIComponent(s.recordingId)}?t=${s.startSec}${s.endSec ? `&end=${s.endSec}` : ''}&study=transcript` as never}
+                      asChild
+                    >
+                      <Pressable accessibilityRole="link" style={styles.sourceShiurRow}>
+                        <View style={{ flex: 1, minWidth: 200, gap: 3 }}>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                            <Text style={[styles.confBadge, styles.confStrong]}>{s.gadol}</Text>
+                            <Text style={[styles.confBadge, styles.confRelated]}>{s.middah}</Text>
+                            <Text style={styles.secondary}>{formatTs(s.durationSec)} clip</Text>
+                          </View>
+                          <Text style={styles.sourceShiurTitle}>{s.headline || s.title}</Text>
+                          <Text style={styles.transcriptSnippet} numberOfLines={2}>{s.snippet}</Text>
+                        </View>
+                        <Text style={styles.transcriptTime}>Jump to {formatTs(s.startSec)}</Text>
+                      </Pressable>
+                    </Link>
+                  ))}
+                  {matchingStories.length > 6 && (
+                    <Pressable accessibilityRole="button" onPress={() => setShowAllStories((v) => !v)} style={{ alignSelf: 'flex-start' }}>
+                      <Text style={styles.textAction}>
+                        {showAllStories ? 'Show fewer stories' : `Show all ${matchingStories.length} matching stories`}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </View>
+          )}
           {Platform.OS === 'web' && sourceIndex.length > 0 && (matchingSources.length > 0 || browseSourcesOpen) && (
             <View style={styles.sourcesSection}>
               <View style={styles.transcriptHeader}>

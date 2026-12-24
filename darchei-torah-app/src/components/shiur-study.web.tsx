@@ -42,7 +42,8 @@ type Edition = {title: string; sections: Section[]; sources: Source[]; pdf?: str
 type Speaker = 'rabbi'|'audience'|'unclear';
 type Turn = {speaker: Speaker; text: string};
 type Packet = {words?: Cue[]; status: 'ready'|'excerpt'|'draft'; paragraphs: string[]; turns?: Turn[]; written: Partial<Record<'en'|'he',Edition>>; writtenDraft?: Partial<Record<'en'|'he',Edition>>};
-type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; onPlay?: () => void};
+type StoryRange = { startSec: number; endSec: number; label?: string };
+type StudyInfo = {recordingId: string; title: string; rabbi?: string; rabbiHref?: string; storyRange?: StoryRange; onPlay?: () => void};
 type Props = StudyInfo & {startOpen?: boolean};
 type Request = StudyInfo & {pathname: string; revision: number; trigger: HTMLElement|null};
 type StudyController = {
@@ -227,7 +228,7 @@ function InlineSourceBar({sources,lang='en',onOpen}:{sources:ShiurSourceRef[];la
   </div>;
 }
 
-function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce,chapters,sources,onOpenSource}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number;chapters?:ShiurChapter[];sources?:ShiurSourceRef[];onOpenSource:(src:ShiurSourceRef)=>void}) {
+function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncNonce,chapters,sources,onOpenSource,storyRange}:{cues:Cue[];recordingId:string;onPlay?:()=>void;followAudio:boolean;onUserScroll:()=>void;syncNonce:number;chapters?:ShiurChapter[];sources?:ShiurSourceRef[];onOpenSource:(src:ShiurSourceRef)=>void;storyRange?:StoryRange|null}) {
   const {activeRecording}=useListenerPlayback();
   const {player}=useListenerStatus();
   const root=useRef<HTMLDivElement>(null);
@@ -239,11 +240,26 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
 
   const [shown,setShown]=useState(12);
   useEffect(()=>{
-    if (lines.length<=12) { setShown(lines.length); return; }
+    if (lines.length<=12 || storyRange) { setShown(lines.length); return; }
     setShown(12);
     const timer=setTimeout(()=>setShown(lines.length),48);
     return ()=>clearTimeout(timer);
-  },[lines.length]);
+  },[lines.length, storyRange?.startSec, storyRange?.endSec]);
+
+  const scrolledStoryRef=useRef('');
+  useEffect(()=>{
+    if (!storyRange || shown < lines.length) return;
+    const key = `${recordingId}:${storyRange.startSec}:${storyRange.endSec}`;
+    if (scrolledStoryRef.current === key) return;
+    const timer = setTimeout(()=>{
+      const el = root.current?.querySelector('.sh-story-start') as HTMLElement | null;
+      if (el) {
+        scrolledStoryRef.current = key;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  },[recordingId, storyRange?.startSec, storyRange?.endSec, shown, lines.length]);
 
   useEffect(()=>{
     if (selected && pendingSeek.current!==null) {
@@ -355,10 +371,28 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
     return mapSourcesToTimedLines(sources, lineBounds);
   }, [sources, lineBounds]);
 
+  const storySpan = useMemo(() => {
+    if (!storyRange || !lineBounds.length) return null;
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i < lineBounds.length; i++) {
+      const b = lineBounds[i];
+      if (b.end >= storyRange.startSec && b.start <= storyRange.endSec) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    if (first < 0) return null;
+    return { first, last };
+  }, [storyRange?.startSec, storyRange?.endSec, lineBounds]);
+
   return <div ref={root} className="sh-timed" onClick={handleClick}>
     {lines.slice(0,shown).map((line,i)=>{
       const ch = chapterMarkers.get(i);
       const lineSources = sourceMarkers.get(i);
+      const inStory = storySpan !== null && i >= storySpan.first && i <= storySpan.last;
+      const isStoryStart = storySpan !== null && i === storySpan.first;
+      const isStoryEnd = storySpan !== null && i === storySpan.last;
       const hasLatin = line.some(phrase => phrase.some(c => /\p{Script=Latin}/u.test(c.word)));
       const pDir: 'ltr'|'rtl' = hasLatin ? 'ltr' : 'rtl';
       return <Fragment key={i}>
@@ -370,7 +404,12 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
           </button>
         </h3>
       )}
-      <p dir={pDir}>
+      {isStoryStart && storyRange && (
+        <div className="sh-story-marker sh-story-start">
+          <span>STORY STARTS · {formatChapterTime(storyRange.startSec)}</span>
+        </div>
+      )}
+      <p dir={pDir} className={inStory ? 'sh-story-line' : undefined}>
       {line.map((phrase,j)=>{
         const isHeb = hasHebrewChar(phrase[0].word);
         if (!isHeb || pDir === 'rtl') {
@@ -408,6 +447,11 @@ function TimedTranscript({cues,recordingId,onPlay,followAudio,onUserScroll,syncN
         </Fragment>;
       })}
     </p>
+    {isStoryEnd && storyRange && (
+      <div className="sh-story-marker sh-story-end">
+        <span>STORY ENDS · {formatChapterTime(storyRange.endSec)}</span>
+      </div>
+    )}
     {lineSources&&<InlineSourceBar sources={lineSources} onOpen={onOpenSource}/>}
     </Fragment>;})}
   </div>;
@@ -705,6 +749,14 @@ const styles=`
 .sh-chapter-heading button{display:flex!important;align-items:center;gap:10px;width:100%;text-align:start;background:none;border:0;padding:4px 0;color:var(--ink);font:700 17px/1.3 Georgia,serif;cursor:pointer}
 .sh-chapter-heading button small{font:800 11.5px system-ui;color:var(--accent);background:var(--tint);padding:2px 8px;border-radius:999px;font-variant-numeric:tabular-nums;flex:none}
 .sh-chapter-heading button:hover span{text-decoration:underline;text-underline-offset:3px}
+.sh-story-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;margin:0 0 14px;border-radius:12px;background:#fef3c7;border:1px solid #f59e0b;color:#78350f;font:600 13px/1.35 system-ui}
+.sh-story-banner-actions{display:flex;gap:8px;align-items:center}
+.sh-story-banner button{border:1px solid #d97706;background:#fffbeb;color:#92400e;border-radius:8px;padding:4px 10px;font:700 12px system-ui;cursor:pointer}
+.sh-story-banner button:hover{background:#fde68a}
+.sh-story-line{background:rgba(254,243,199,0.58)!important;border-inline-start:4px solid #d97706!important;padding:8px 12px!important;margin-inline:-12px!important;border-radius:0 8px 8px 0!important}
+.sh-story-marker{display:flex;align-items:center;gap:8px;margin:12px -12px 6px;font:800 11px/1 system-ui;letter-spacing:.08em;color:#92400e}
+.sh-story-marker span{background:#fde68a;border:1px solid #f59e0b;padding:4px 10px;border-radius:999px}
+.sh-story-marker.sh-story-end{margin:6px -12px 16px}
 `;
 export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
@@ -795,9 +847,11 @@ function findText(root:HTMLElement,query:string){
 const papers:Paper[]=['day','paper','night'];
 const pref='shivti:reader:2:';
 
-function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:StudyInfo & {onClose:()=>void}){
+function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,storyRange:initialStoryRange,onPlay,onClose}:StudyInfo & {onClose:()=>void}){
   const initialCached=packetCache.has(recordingId)?packetCache.get(recordingId)??null:undefined;
   const [mode,setMode]=useState<Mode>('transcript');
+  const [storyHighlight,setStoryHighlight]=useState<StoryRange|null>(initialStoryRange||null);
+  useEffect(()=>{ setStoryHighlight(initialStoryRange||null); },[recordingId, initialStoryRange?.startSec, initialStoryRange?.endSec]);
   const [chazaraSheet,setChazaraSheet]=useState<ShiurChazara|null>(null);
   const [chaptersList,setChaptersList]=useState<ShiurChapter[]>([]);
   const [onlineSources,setOnlineSources]=useState<ShiurSourceRef[]>([]);
@@ -1336,7 +1390,14 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,onPlay,onClose}:Stu
           {mode==='transcript'&&packet&&<>
             {packet.status==='excerpt'&&<p className="sh-note"><strong>Short transcript preview.</strong> This is only an excerpt, not the full shiur.</p>}
             {packet.status==='draft'&&<p className="sh-note sh-draft-note"><strong>Unreviewed transcript draft</strong> This draft may contain mistakes. Check the recording for exact wording and source quotations.</p>}
-            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce} chapters={chaptersList} sources={onlineSources} onOpenSource={setActiveSource}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
+            {storyHighlight&&<div className="sh-story-banner" role="region" aria-label="Highlighted story">
+              <span>Highlighting story · {formatChapterTime(storyHighlight.startSec)} – {formatChapterTime(storyHighlight.endSec)} ({Math.max(1,Math.round((storyHighlight.endSec-storyHighlight.startSec)/60))} min)</span>
+              <span className="sh-story-banner-actions">
+                <button type="button" onClick={()=>jumpAudioTo(storyHighlight.startSec)}>▶ Play story</button>
+                <button type="button" onClick={()=>setStoryHighlight(null)}>Clear highlight</button>
+              </span>
+            </div>}
+            <article aria-label="Spoken transcript">{packet?.words ? <TimedTranscript cues={packet.words} recordingId={recordingId} onPlay={onPlay} followAudio={followAudio} onUserScroll={handleUserScroll} syncNonce={syncNonce} chapters={chaptersList} sources={onlineSources} onOpenSource={setActiveSource} storyRange={storyHighlight}/> : spoken.slice(0,spokenShown).map((turn,i)=><div key={i} className={turn.speaker==='audience'?'sh-question':undefined}>
               {turn.speaker&&spoken[i-1]?.speaker!==turn.speaker&&<span className="sh-speaker" data-audience={turn.speaker==='audience'}>{speakerLabel[turn.speaker]}</span>}
               {turn.blocks.map((p,j)=><Fragment key={j}><TranscriptParagraph text={p}/>{spokenInlineSources.get(`${i}:${j}`)&&<InlineSourceBar sources={spokenInlineSources.get(`${i}:${j}`)!} onOpen={setActiveSource}/>}</Fragment>)}
             </div>)}</article>

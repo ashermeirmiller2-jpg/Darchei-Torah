@@ -13,6 +13,7 @@ type StoryItem = {
   gadol: string;
   middah: string;
   startSec: number;
+  endSec?: number;
   durationSec: number;
   isEstimatedTime: boolean;
   snippet: string;
@@ -26,8 +27,8 @@ type StoriesPayload = {
 };
 
 const LENGTH_FILTERS = [
-  ['all', 'Any length'],
-  ['under3', 'Under 3 min'],
+  ['all', 'Any length (1+ min)'],
+  ['under3', '1–3 min'],
   ['3to5', '3–5 min'],
   ['over5', '5+ min'],
 ] as const;
@@ -155,7 +156,7 @@ export default function StoriesPage() {
             {filtered.slice(0, limit).map((s) => (
               <Link
                 key={s.id}
-                href={`/recordings/${encodeURIComponent(s.recordingId)}?t=${s.startSec}&study=transcript` as never}
+                href={`/recordings/${encodeURIComponent(s.recordingId)}?t=${s.startSec}${s.endSec ? `&end=${s.endSec}` : ''}&study=transcript` as never}
                 asChild
               >
                 <Pressable accessibilityRole="link" style={styles.card}>
