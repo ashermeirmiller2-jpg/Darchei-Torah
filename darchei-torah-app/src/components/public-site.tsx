@@ -118,6 +118,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
   useEffect(() => setHydrated(true), []);
   useEffect(() => { trackPublicPage(pathname); }, [pathname]);
   const isMobile = hydrated && width < 760;
+  const effectiveDark = hydrated && themeMode === 'dark';
   const submitSearch = () => {
     const normalizedQuery = query.trim();
     if (normalizedQuery) router.push(`/search?q=${encodeURIComponent(normalizedQuery)}` as never);
@@ -138,7 +139,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
   };
 
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, isMobile && styles.headerMobile]}>
       <View style={styles.headerTop}>
       <Link href="/" asChild>
         <Pressable style={styles.brandPressable}>
@@ -151,13 +152,13 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
       </Link>
 
       <View style={[styles.searchColumn, isMobile && styles.searchMobile]}>
-        <View style={[styles.search, styles.searchRinged]}>
-          <View style={styles.searchIcon}><PublicIcon name="search" size={18} color={design.colors.accent} /></View>
+        <View style={[styles.search, styles.searchRinged]} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'bar' } } : {}) as any}>
+          <View style={styles.searchIcon} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'icon' } } : {}) as any}><PublicIcon name="search" size={18} color={design.colors.accent} /></View>
           <TextInput
             accessibilityLabel="Search shiurim, topics, sources, gedolim, and quotes"
             onChangeText={setQuery}
             onSubmitEditing={submitSearch}
-            placeholder="Search topics, sources, gedolim, quotes…"
+            placeholder={isMobile ? 'Search shiurim, topics…' : 'Search topics, sources, gedolim, daf…'}
             placeholderTextColor={design.colors.muted}
             style={styles.searchInput}
             value={query}
@@ -167,7 +168,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
               <Text style={styles.searchClearText}>✕</Text>
             </Pressable>
           )}
-          <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit}>
+          <Pressable accessibilityLabel="Search" onPress={submitSearch} style={styles.searchSubmit} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'btn' } } : {}) as any}>
             <Text style={styles.searchSubmitText}>Search</Text>
           </Pressable>
         </View>
@@ -185,7 +186,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
               ['Transcript Quotes', '/search?q=Bitachon'],
             ].map(([label, href]) => (
               <Link key={label} href={href as never} asChild>
-                <Pressable accessibilityRole="link" style={styles.searchCatChip}>
+                <Pressable accessibilityRole="link" style={styles.searchCatChip} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'chip' } } : {}) as any}>
                   <Text style={styles.searchCatChipText}>{label}</Text>
                 </Pressable>
               </Link>
@@ -196,29 +197,44 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
       {Platform.OS === 'web' && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={themeMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          accessibilityState={{ checked: themeMode === 'dark' }}
+          accessibilityLabel={effectiveDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          accessibilityState={{ checked: effectiveDark }}
           onPress={toggleTheme}
-          style={[styles.navItem, { borderWidth: 1, borderColor: design.colors.border, paddingHorizontal: 11, marginLeft: 8, backgroundColor: themeMode === 'dark' ? '#193449' : design.colors.surface }]}
+          style={[styles.navItem, { borderWidth: 1, borderColor: design.colors.border, paddingHorizontal: 11, marginLeft: 8, backgroundColor: effectiveDark ? '#193449' : design.colors.surface }]}
         >
-          <Text style={[styles.navText, { color: themeMode === 'dark' ? '#7ce3d0' : design.colors.accentInk, fontSize: 13 }]}>
-            {hydrated ? (themeMode === 'dark' ? '☀ Light' : '☾ Dark') : '☾ Dark'}
+          <Text style={[styles.navText, { color: effectiveDark ? '#7ce3d0' : design.colors.accentInk, fontSize: 13 }]}>
+            {effectiveDark ? '☀ Light' : '☾ Dark'}
           </Text>
         </Pressable>
       )}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.navScroll} contentContainerStyle={styles.nav}>
-        {navItems.map((item) => {
-          const isActive = pathname === item.href || (item.href === '/favorites' && pathname === '/recent') || (item.href !== '/' && item.href !== '/favorites' && pathname.startsWith(item.href));
-          return (
-            <Link key={item.href} href={item.href as never} asChild>
-              <Pressable onHoverIn={() => warmNav(item.href)} onFocus={() => warmNav(item.href)} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
-                <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
-              </Pressable>
-            </Link>
-          );
-        })}
-      </ScrollView>
+      {isMobile ? (
+        <View style={[styles.navScroll, styles.navWrapped]}>
+          {navItems.map((item) => {
+            const isActive = pathname === item.href || (item.href === '/favorites' && pathname === '/recent') || (item.href !== '/' && item.href !== '/favorites' && pathname.startsWith(item.href));
+            return (
+              <Link key={item.href} href={item.href as never} asChild>
+                <Pressable onHoverIn={() => warmNav(item.href)} onFocus={() => warmNav(item.href)} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, styles.navItemMobile, isActive && styles.navItemActive])}>
+                  <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
+                </Pressable>
+              </Link>
+            );
+          })}
+        </View>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.navScroll} contentContainerStyle={styles.nav}>
+          {navItems.map((item) => {
+            const isActive = pathname === item.href || (item.href === '/favorites' && pathname === '/recent') || (item.href !== '/' && item.href !== '/favorites' && pathname.startsWith(item.href));
+            return (
+              <Link key={item.href} href={item.href as never} asChild>
+                <Pressable onHoverIn={() => warmNav(item.href)} onFocus={() => warmNav(item.href)} accessibilityState={{ selected: isActive }} style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}>
+                  <Text style={[styles.navText, isActive && styles.navTextActive]}>{item.label}</Text>
+                </Pressable>
+              </Link>
+            );
+          })}
+        </ScrollView>
+      )}
 
     </View>
   );
@@ -1110,18 +1126,20 @@ export function PublicHome() {
       ...(payload?.holidayShelves || []).flatMap((shelf) => shelf.recordings.slice(0, 6)),
       ...(payload?.trending || []).slice(0, 4),
     ];
-    const candidates = [...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, 6);
+    const isNarrowViewport = width < 760;
+    const candidates = [...parshaRecordings].filter((item) => hasFullTranscript(item.id)).slice(0, isNarrowViewport ? 2 : 6);
     if (!candidates.length && !shelfItems.length) return;
     const fastFirst = [
       ...shelfItems.filter((item) => !/\.(aac|m4a|m4b)$/i.test(item.name || '')),
       ...shelfItems.filter((item) => /\.(aac|m4a|m4b)$/i.test(item.name || '')),
     ];
-    const timer = setTimeout(() => {
+    const runPrefetch = () => {
       candidates.forEach((item) => prefetchTranscript(item.id));
-      warmAudioBatch(fastFirst.map((item) => toListenerRecording(item).source), { decodeLimit: 6, headLimit: 24 });
-    }, 25);
+      warmAudioBatch(fastFirst.map((item) => toListenerRecording(item).source), isNarrowViewport ? { decodeLimit: 0, headLimit: 3 } : { decodeLimit: 2, headLimit: 8 });
+    };
+    const timer = setTimeout(runPrefetch, isNarrowViewport ? 1500 : 600);
     return () => clearTimeout(timer);
-  }, [folderId, parshaRecordings, payload?.holidayShelves, payload?.trending]);
+  }, [folderId, parshaRecordings, payload?.holidayShelves, payload?.trending, width]);
   if (folderId) return <PublicFolderView key={folderId} folderId={folderId} />;
   const isNarrow = hydrated && width < 600;
   return <HomeBackdrop><ScrollView style={[styles.page, styles.homePage]} contentContainerStyle={styles.pageContent}><View style={[styles.shell, isNarrow && styles.shellMobile]}>
@@ -1155,13 +1173,18 @@ export function PublicRecordingList({ title, description, recordings, subcategor
       return Number.isFinite(durationMinutes) && Math.abs(durationMinutes - minutes) <= 1;
     });
   }, [filterEnabled, minutes, recordings]);
+  const { width } = useWindowDimensions();
   useEffect(() => {
     if (Platform.OS !== 'web' || !recordings.length) return;
+    const isNarrowViewport = width < 760;
     const timer = setTimeout(() => {
-      warmAudioBatch(recordings.slice(0, 16).map((item) => toListenerRecording(item).source), { decodeLimit: 4, headLimit: 16 });
-    }, 40);
+      warmAudioBatch(
+        recordings.slice(0, isNarrowViewport ? 3 : 8).map((item) => toListenerRecording(item).source),
+        isNarrowViewport ? { decodeLimit: 0, headLimit: 3 } : { decodeLimit: 2, headLimit: 8 },
+      );
+    }, isNarrowViewport ? 1200 : 500);
     return () => clearTimeout(timer);
-  }, [recordings]);
+  }, [recordings, width]);
   const categorySort=useRecordingSort(filteredRecordings);
   const schedule = calendarDate ? `${calendarDate}${calendarTime ? ` · ${calendarTime}` : ''}${timeZone ? ` · ${timeZone}` : ''}` : null;
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}><View style={styles.shell}><PublicHeader /><Text style={styles.pageEyebrow}>Shivti</Text><Text style={styles.pageTitle}>{title}</Text>{description && <Text style={styles.pageDescription}>{description}</Text>}{schedule && <Text style={styles.cardDate}>Category schedule · {schedule}</Text>}{subcategories.length > 0 && <View style={styles.categoryGrid}>{subcategories.map((category) => <Link key={category.id} href={`/categories/${category.id}` as never} asChild><Pressable style={styles.categoryCard}><Text style={styles.categoryName}>{category.name}</Text><Text numberOfLines={2} style={styles.categoryDescription}>{category.description || 'Browse this subcategory'}</Text></Pressable></Link>)}</View>}{recordings.length >= 12 && <View style={styles.categoryTimeCard}><Text style={styles.sessionEyebrow}>CATEGORY TIME FILTER</Text><Text style={styles.sessionTitle}>How much time do you have?</Text><RangeSlider accessibilityLabel={`Filter ${title} recordings by duration`} value={minutes} min={5} max={60} step={1} onChange={(value) => { setMinutes(value); setFilterEnabled(true); }} label="Minutes" showValue formatter={(value) => formatMinutesLabel(value)} trackStyle={styles.timeTrack} fillStyle={styles.timeFill} thumbStyle={styles.timeThumb} labelStyle={styles.sessionSliderLabel} valueStyle={styles.sessionSliderValue} deferChange /><View style={styles.categoryTimeActions}><Text style={styles.sessionHint}>{filterEnabled ? `${filteredRecordings.length} matching recordings` : `${recordings.length} recordings in this category`}</Text>{filterEnabled && <Pressable accessibilityLabel="Reset category time filter" onPress={() => setFilterEnabled(false)}><Text style={styles.viewAll}>Reset</Text></Pressable>}</View></View>}{categorySort.control}<View style={styles.recordingGrid}>{categorySort.sorted.slice(0,limit).map((recording) => <RecordingCard key={recording.id} recording={recording} />)}</View>{limit<filteredRecordings.length && <Pressable style={styles.stackToggle} onPress={()=>setLimit(v=>v+24)}><Text style={styles.stackToggleText}>Show more shiurim</Text></Pressable>}{pending && <ActivityIndicator accessibilityLabel="Loading shiurim"/>}{!pending && !incomplete && !filteredRecordings.length && <Text style={styles.stateText}>{filterEnabled ? 'No recordings match this duration in this category.' : 'No recordings found.'}</Text>}<ContributorFooter /></View></ScrollView>;
@@ -1331,14 +1354,17 @@ const styles = StyleSheet.create({
   timeFill: { backgroundColor: design.colors.accent, borderRadius: 999 },
   timeThumb: { backgroundColor: design.colors.surface, borderColor: design.colors.accent, borderWidth: 2 },
   header: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 24, borderWidth: 1, marginTop: 24, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 12, shadowColor: design.colors.navy, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.035, shadowRadius: 24 },
+  headerMobile: { borderRadius: 20, marginTop: 12, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10 },
   brandPressable: { alignItems: 'center', flexDirection: 'row', gap: 13 },
   brandLogo: { height: 56, width: 56 },
   brandTextWrap: { alignItems: 'flex-start' },
   logo: { color: design.colors.ink, fontSize: 28, fontWeight: '700', letterSpacing: -1 },
   tagline: { color: design.colors.accentInk, fontSize: 8, fontWeight: '700', letterSpacing: 1.7, marginTop: 3 },
   navScroll: { borderTopColor: design.colors.subtle, borderTopWidth: 1 },
+  navWrapped: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 10 },
   nav: { alignItems: 'center', flexDirection: 'row', gap: 3, paddingTop: 12 },
   navItem: { borderRadius: 12, minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 9 },
+  navItemMobile: { backgroundColor: design.colors.tint, minHeight: 36, paddingHorizontal: 10, paddingVertical: 7 },
   navItemActive: { backgroundColor: design.colors.navy },
   navText: { color: design.colors.muted, fontSize: 12, fontWeight: '600' },
   navTextActive: { color: design.colors.surface, fontWeight: '700' },
@@ -1351,7 +1377,7 @@ const styles = StyleSheet.create({
   searchRinged: { shadowColor: design.colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.18, shadowRadius: 8 },
   searchCatsRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
   searchCatsLabel: { color: design.colors.muted, fontSize: 11, fontWeight: '700', marginRight: 2 },
-  searchCatChip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  searchCatChip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1, borderRadius: 999, justifyContent: 'center', minHeight: 34, paddingHorizontal: 11, paddingVertical: 6 },
   searchCatChipText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700' },
   wrapperUnboxed: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingHorizontal: 0 },
   searchMobile: { flexBasis: '100%', width: '100%' },
@@ -1425,7 +1451,7 @@ const styles = StyleSheet.create({
   digestLinkText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   parshaCardMeta: { color: design.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
   parshaCardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 10 },
-  parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', height: 38, justifyContent: 'space-between', minHeight: 38, paddingHorizontal: 12, width: '100%' },
+  parshaCardFooter: { alignItems: 'center', backgroundColor: design.colors.tint, borderTopColor: design.colors.border, borderTopWidth: 1, flexDirection: 'row', height: 42, justifyContent: 'space-between', minHeight: 42, paddingHorizontal: 12, width: '100%' },
   parshaFooterText: { color: design.colors.accentInk, fontSize: 11, fontWeight: '700' },
   parshaFooterArrow: { color: design.colors.accentInk, fontSize: 14, fontWeight: '700' },
   parshaStack: { paddingTop: 10, width: 254 },
@@ -1449,12 +1475,12 @@ const styles = StyleSheet.create({
   cardMeta: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },
   cardSkip: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 9 },
-  cardSkipSmall: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 6 },
+  cardSkipSmall: { borderRadius: 9, justifyContent: 'center', minHeight: 36, paddingHorizontal: 9, paddingVertical: 6 },
   cardSkipText: { color: design.colors.accentInk, fontSize: 10, fontWeight: '800' },
   cardSkipTextSmall: { fontSize: 9 },
   cardActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 },
   cardActionButton: { alignItems: 'center', backgroundColor: design.colors.canvas, borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, height: 38, justifyContent: 'center', width: 38 },
-  cardActionButtonSmall: { borderRadius: 8, height: 30, width: 30 },
+  cardActionButtonSmall: { borderRadius: 9, height: 36, width: 36 },
   cardPlay: { backgroundColor: design.colors.navy, borderColor: design.colors.navy },
   cardActionPressed: { opacity: 0.72, transform: [{ scale: 0.95 }] },
   cardActionSelected: { backgroundColor: design.colors.mint, borderColor: design.colors.accent },
