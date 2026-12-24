@@ -75,7 +75,7 @@ export function ShiurStudyProvider({children}: {children: ReactNode}) {
   },[pathname]);
   const refresh=useCallback((info:StudyInfo)=>{
     setRequest(current=>current?.recordingId===info.recordingId&&
-      (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref||current.onPlay!==info.onPlay)
+      (current.title!==info.title||current.rabbi!==info.rabbi||current.rabbiHref!==info.rabbiHref||current.onPlay!==info.onPlay||current.storyRange?.startSec!==info.storyRange?.startSec||current.storyRange?.endSec!==info.storyRange?.endSec)
       ? {...current,...info}:current);
   },[]);
   useEffect(()=>{
@@ -753,30 +753,31 @@ const styles=`
 .sh-story-banner-actions{display:flex;gap:8px;align-items:center}
 .sh-story-banner button{border:1px solid #d97706;background:#fffbeb;color:#92400e;border-radius:8px;padding:4px 10px;font:700 12px system-ui;cursor:pointer}
 .sh-story-banner button:hover{background:#fde68a}
-.sh-story-line{background:rgba(254,243,199,0.58)!important;border-inline-start:4px solid #d97706!important;padding:8px 12px!important;margin-inline:-12px!important;border-radius:0 8px 8px 0!important}
+#shivti-study-drawer .sh-timed p.sh-story-line,.sh-story-line{background:rgba(254,243,199,0.68)!important;border-inline-start:4px solid #d97706!important;padding:8px 12px!important;margin-inline:-12px!important;border-radius:0 8px 8px 0!important}
 .sh-story-marker{display:flex;align-items:center;gap:8px;margin:12px -12px 6px;font:800 11px/1 system-ui;letter-spacing:.08em;color:#92400e}
 .sh-story-marker span{background:#fde68a;border:1px solid #f59e0b;padding:4px 10px;border-radius:999px}
 .sh-story-marker.sh-story-end{margin:6px -12px 16px}
 `;
-export function ShiurStudy({recordingId,title,rabbi,rabbiHref,startOpen=false,onPlay}:Props){
+export function ShiurStudy({recordingId,title,rabbi,rabbiHref,storyRange,startOpen=false,onPlay}:Props){
   const {selectedId,open,refresh}=useShiurStudy();
   const launcher=useRef<HTMLButtonElement>(null);
   const launchedFromLink=useRef<string|null>(null);
   const available=hasFullTranscript(recordingId);
   useEffect(()=>{
     if(!available)return;
-    const info={recordingId,title,rabbi,rabbiHref,onPlay};
-    if(startOpen&&launchedFromLink.current!==recordingId){
-      launchedFromLink.current=recordingId;
+    const info={recordingId,title,rabbi,rabbiHref,storyRange,onPlay};
+    const launchKey = `${recordingId}:${storyRange?.startSec ?? ''}:${storyRange?.endSec ?? ''}`;
+    if(startOpen&&launchedFromLink.current!==launchKey){
+      launchedFromLink.current=launchKey;
       open(info,launcher.current);
     } else refresh(info);
-  },[available,startOpen,recordingId,title,rabbi,rabbiHref,onPlay,open,refresh]);
+  },[available,startOpen,recordingId,title,rabbi,rabbiHref,storyRange?.startSec,storyRange?.endSec,onPlay,open,refresh]);
   if(!available)return startOpen?<p role="status" className="sh-unavailable">This shiur’s full transcript isn’t available yet.</p>:null;
   const expanded=selectedId===recordingId;
   const warm=()=>{ void prefetchTranscript(recordingId).catch(()=>{}); };
   return <button type="button" className="sh-launch" ref={launcher} aria-expanded={expanded} aria-controls={expanded?'shivti-study-drawer':undefined} onMouseEnter={warm} onFocus={warm} onPointerDown={warm} onClick={event=>{
     onPlay?.();
-    open({recordingId,title,rabbi,rabbiHref,onPlay},event.currentTarget);
+    open({recordingId,title,rabbi,rabbiHref,storyRange,onPlay},event.currentTarget);
   }}>
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Transcript
   </button>;
