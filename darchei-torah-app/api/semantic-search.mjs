@@ -802,29 +802,54 @@ async function readJsonBody(req) {
 }
 
 const searchEvalLog = [];
+const irrelevantAuditLog = [];
 const MAX_EVAL_LOG = 200;
+const MAX_IRRELEVANT_LOG = 500;
 
-function recordSearchEval(query, hits, relevance) {
+function recordSearchEval(query, hits, relevance, strength = []) {
   const graded = relevance.filter((v) => typeof v === 'boolean');
   const relevantCount = graded.filter(Boolean).length;
+  const irrelevantCount = graded.length - relevantCount;
   const accuracyPct = graded.length ? Math.round((relevantCount / graded.length) * 100) : null;
+  const items = hits.map((h, i) => ({
+    recordingId: h.recordingId || '',
+    title: String(h.title || '').slice(0, 80),
+    rabbi: String(h.rabbi || '').slice(0, 50),
+    startSec: Number(h.startSec) || 0,
+    score: typeof h.score === 'number' ? h.score : null,
+    relevant: typeof relevance[i] === 'boolean' ? relevance[i] : null,
+    strength: typeof strength[i] === 'number' ? strength[i] : null,
+    snippet: String(h.snippet || '').slice(0, 180),
+  }));
   const entry = {
     ts: new Date().toISOString(),
     query,
     total: hits.length,
     relevantCount,
+    irrelevantCount,
     accuracyPct,
-    items: hits.map((h, i) => ({
-      recordingId: h.recordingId || '',
-      title: String(h.title || '').slice(0, 80),
-      relevant: typeof relevance[i] === 'boolean' ? relevance[i] : null,
-    })),
+    items,
   };
   searchEvalLog.push(entry);
   if (searchEvalLog.length > MAX_EVAL_LOG) searchEvalLog.shift();
   // Structured backend log captured automatically by Vercel Runtime Logs for accuracy analysis.
   console.log('[search-eval]', JSON.stringify(entry));
-  return { relevantCount, gradedCount: graded.length, accuracyPct };
+
+  // Explicitly mark down every hit rated NOT relevant so searches can be audited in bulk later.
+  const flagged = items.filter((it) => it.relevant === false);
+  if (flagged.length > 0) {
+    const irrEntry = {
+      ts: entry.ts,
+      query,
+      irrelevantCount: flagged.length,
+      total: hits.length,
+      irrelevantHits: flagged,
+    };
+    irrelevantAuditLog.push(irrEntry);
+    if (irrelevantAuditLog.length > MAX_IRRELEVANT_LOG) irrelevantAuditLog.shift();
+    console.log('[search-irrelevant]', JSON.stringify(irrEntry));
+  }
+  return { relevantCount, irrelevantCount, gradedCount: graded.length, accuracyPct };
 }
 
 async function summarizeHits(query, hits, apiKey) {
@@ -866,9 +891,10 @@ async function summarizeHits(query, hits, apiKey) {
               'For EACH numbered transcript excerpt below:\n' +
               '1. Write a concise 1-to-2 sentence summary explaining HOW that excerpt connects to the user\'s search query and what the Rabbi says right at that moment.\n' +
               '2. Mark "relevant": true if this excerpt genuinely relates to or answers the user\'s search query, or false if it is only loosely/tangentially related.\n' +
+              '3. Rate "strength" as an integer from 1 to 10 indicating how strongly this excerpt matches the query (10 = direct exact answer/discussion, 1 = unrelated/irrelevant).\n' +
               'Be direct and specific — never start with filler like "This excerpt discusses". ' +
               'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
-              'Respond with ONLY valid JSON in this exact shape: {"items":[{"summary":"...","relevant":true},{"summary":"...","relevant":false}]} with one entry per excerpt in exact order.',
+              'Respond with ONLY valid JSON in this exact shape: {"items":[{"summary":"...","relevant":true,"strength":9},{"summary":"...","relevant":false,"strength":2}]} with one entry per excerpt in exact order.',
           },
           {
             role: 'user',
@@ -891,16 +917,22 @@ async function summarizeHits(query, hits, apiKey) {
 
   let summaries;
   let relevance;
+  let strength;
   if (Array.isArray(parsed?.items)) {
     summaries = top.map((_, i) => (typeof parsed.items[i]?.summary === 'string' ? parsed.items[i].summary.trim() : ''));
     relevance = top.map((_, i) => (typeof parsed.items[i]?.relevant === 'boolean' ? parsed.items[i].relevant : null));
+    strength = top.map((_, i) => {
+      const n = Number(parsed.items[i]?.strength);
+      return Number.isFinite(n) ? Math.max(1, Math.min(10, Math.round(n))) : (relevance[i] === true ? 7 : relevance[i] === false ? 2 : null);
+    });
   } else {
     const arr = Array.isArray(parsed?.summaries) ? parsed.summaries : Array.isArray(parsed) ? parsed : [];
     summaries = top.map((_, i) => (typeof arr[i] === 'string' ? arr[i].trim() : ''));
     relevance = top.map(() => null);
+    strength = top.map(() => null);
   }
 
-  const out = { summaries, relevance };
+  const out = { summaries, relevance, strength };
   if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
     const firstKey = summaryResultCache.keys().next().value;
     if (firstKey !== undefined) summaryResultCache.delete(firstKey);
@@ -935,13 +967,15 @@ export default async function handler(req, res) {
         res.end(JSON.stringify({ error: 'Missing query or hits' }));
         return;
       }
-      const { summaries, relevance } = await summarizeHits(query, hits, nvidiaKey);
-      const stats = recordSearchEval(query, hits.slice(0, 12), relevance);
+      const { summaries, relevance, strength } = await summarizeHits(query, hits, nvidiaKey);
+      const stats = recordSearchEval(query, hits.slice(0, 12), relevance, strength);
       res.statusCode = 200;
       res.end(JSON.stringify({
         summaries,
         relevance,
+        strength,
         relevantCount: stats.relevantCount,
+        irrelevantCount: stats.irrelevantCount,
         accuracyPct: stats.accuracyPct,
         model: NVIDIA_MODEL,
       }));

@@ -191,6 +191,7 @@ export default function SearchPage() {
   const [transcriptLoadingMore, setTranscriptLoadingMore] = useState(false);
   const [hitSummaries, setHitSummaries] = useState<string[]>([]);
   const [hitRelevance, setHitRelevance] = useState<Array<boolean | null>>([]);
+  const [hitStrength, setHitStrength] = useState<Array<number | null>>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
@@ -388,6 +389,7 @@ export default function SearchPage() {
     setTranscriptHasMore(false);
     setHitSummaries([]);
     setHitRelevance([]);
+    setHitStrength([]);
     setSummaryLoading(false);
     const timer = setTimeout(() => {
       const sp = new URLSearchParams({ q: queryText, offset: '0', limit: '10' });
@@ -421,6 +423,7 @@ export default function SearchPage() {
                   rabbi: h.rabbi,
                   title: h.title,
                   category: h.category,
+                  score: h.score,
                   snippet: h.snippet,
                 })),
               }),
@@ -430,6 +433,7 @@ export default function SearchPage() {
                 if (!controller.signal.aborted && Array.isArray(s?.summaries)) {
                   setHitSummaries(s.summaries.map((item: unknown) => (typeof item === 'string' ? item : '')));
                   setHitRelevance(Array.isArray(s?.relevance) ? s.relevance.map((item: unknown) => (typeof item === 'boolean' ? item : null)) : []);
+                  setHitStrength(Array.isArray(s?.strength) ? s.strength.map((item: unknown) => (typeof item === 'number' ? item : null)) : []);
                 }
               })
               .catch(() => {})
@@ -486,11 +490,13 @@ export default function SearchPage() {
         }),
       });
       if (sumRes.ok) {
-        const s = await sumRes.json() as { summaries?: unknown[]; relevance?: unknown[] };
+        const s = await sumRes.json() as { summaries?: unknown[]; relevance?: unknown[]; strength?: unknown[] };
         const newSums = Array.isArray(s.summaries) ? s.summaries.map((item) => (typeof item === 'string' ? item : '')) : more.map(() => '');
         const newRels = Array.isArray(s.relevance) ? s.relevance.map((item) => (typeof item === 'boolean' ? item : null)) : more.map(() => null);
+        const newStrs = Array.isArray(s.strength) ? s.strength.map((item) => (typeof item === 'number' ? item : null)) : more.map(() => null);
         setHitSummaries((prev) => [...prev, ...newSums]);
         setHitRelevance((prev) => [...prev, ...newRels]);
+        setHitStrength((prev) => [...prev, ...newStrs]);
       }
     } finally {
       setTranscriptLoadingMore(false);
@@ -780,33 +786,44 @@ export default function SearchPage() {
                 <Text style={styles.secondary}>{transcriptNotice || 'No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.'}</Text>
               ) : (
                 <View style={styles.transcriptList}>
-                  {transcriptHits.map((hit, idx) => {
-                    const cardSummary = hitSummaries[idx];
-                    const isRelevant = hitRelevance[idx];
-                    const conf = hit.confidence || 'Related';
-                    const isSemanticOnly = !hit.phraseMatch && (!hit.matchedTerms || hit.matchedTerms.length === 0) && hit.matchReason === 'semantic';
+                  {transcriptHits
+                    .map((hit, origIdx) => ({
+                      hit,
+                      origIdx,
+                      cardSummary: hitSummaries[origIdx],
+                      isRelevant: hitRelevance[origIdx],
+                      aiStrength: hitStrength[origIdx],
+                    }))
+                    .sort((a, b) => {
+                      const tier = (x: typeof a) =>
+                        x.hit.sourceBadge ? 0 : x.isRelevant === true ? 1 : x.isRelevant === false ? 3 : 2;
+                      const td = tier(a) - tier(b);
+                      if (td !== 0) return td;
+                      const sa = typeof a.aiStrength === 'number' ? a.aiStrength : -1;
+                      const sb = typeof b.aiStrength === 'number' ? b.aiStrength : -1;
+                      if (sb !== sa) return sb - sa;
+                      return (b.hit.score || 0) - (a.hit.score || 0);
+                    })
+                    .map(({ hit, origIdx, cardSummary, isRelevant, aiStrength }) => {
                     return (
-                      <Link key={`${hit.recordingId}-${hit.startSec}-${idx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
+                      <Link key={`${hit.recordingId}-${hit.startSec}-${origIdx}`} href={`/recordings/${encodeURIComponent(hit.recordingId)}?t=${hit.startSec}&study=transcript` as never} asChild>
                         <Pressable accessibilityRole="link" style={styles.transcriptCard}>
                           <View style={styles.transcriptMetaRow}>
                             <Text style={styles.transcriptMeta} numberOfLines={1}>{hit.rabbi} · {hit.category}</Text>
                             <View style={styles.transcriptBadges}>
                               {hit.sourceBadge ? (
                                 <Text style={[styles.confBadge, styles.confStrong]}>{hit.sourceBadge}</Text>
-                              ) : (
-                                <Text
-                                  style={[
-                                    styles.confBadge,
-                                    conf === 'Strong' ? styles.confStrong : conf === 'Weak' ? styles.confWeak : styles.confRelated,
-                                  ]}
-                                  {...(Platform.OS === 'web' && hit.vecScore != null ? { title: `Hybrid ${hit.score} · Cosine ${hit.vecScore.toFixed(2)} · KW ${hit.kwScore ?? 0}` } : {})}
-                                >
-                                  {conf} match
+                              ) : isRelevant === true ? (
+                                <Text style={[styles.confBadge, styles.confStrong]}>
+                                  ✓ AI Relevant{typeof aiStrength === 'number' ? ` · ${aiStrength}/10` : ''}
                                 </Text>
-                              )}
-                              {isRelevant === true && !hit.sourceBadge && <Text style={[styles.confBadge, styles.confStrong]}>✓ Relevant</Text>}
-                              {isRelevant === false && !hit.sourceBadge && <Text style={[styles.confBadge, styles.confWeak]}>Loose match</Text>}
-                              {isSemanticOnly && <Text style={styles.semanticBadge}>Semantic match</Text>}
+                              ) : isRelevant === false ? (
+                                <Text style={[styles.confBadge, styles.confWeak]}>
+                                  Not relevant{typeof aiStrength === 'number' ? ` · ${aiStrength}/10` : ''}
+                                </Text>
+                              ) : summaryLoading ? (
+                                <Text style={[styles.confBadge, styles.confRelated]}>AI rating…</Text>
+                              ) : null}
                               {hit.startSec > 0 && (
                                 <Text style={styles.transcriptTime}>
                                   Jump to {hit.approxTime ? `~${formatTs(hit.startSec)} approx` : formatTs(hit.startSec)}
