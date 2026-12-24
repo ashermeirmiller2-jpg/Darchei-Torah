@@ -72,18 +72,20 @@ export default function StoriesPage() {
   const filtered = useMemo(() => {
     if (!data?.stories) return [];
     const q = query.trim().toLowerCase();
-    return data.stories.filter((s) => {
-      if (gadol !== 'All' && s.gadol !== gadol) return false;
-      if (middah !== 'All' && s.middah !== middah) return false;
-      if (lenFilter === 'under3' && s.durationSec > 180) return false;
-      if (lenFilter === '3to5' && (s.durationSec <= 180 || s.durationSec > 300)) return false;
-      if (lenFilter === 'over5' && s.durationSec <= 300) return false;
-      if (q) {
-        const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return data.stories
+      .filter((s) => {
+        if (gadol !== 'All' && s.gadol !== gadol) return false;
+        if (middah !== 'All' && s.middah !== middah) return false;
+        if (lenFilter === 'under3' && s.durationSec > 180) return false;
+        if (lenFilter === '3to5' && (s.durationSec <= 180 || s.durationSec > 300)) return false;
+        if (lenFilter === 'over5' && s.durationSec <= 300) return false;
+        if (q) {
+          const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.durationSec - a.durationSec);
   }, [data, gadol, middah, lenFilter, query]);
 
   return (

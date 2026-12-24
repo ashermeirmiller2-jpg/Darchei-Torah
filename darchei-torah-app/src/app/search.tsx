@@ -354,13 +354,15 @@ export default function SearchPage() {
     const tokens = qRaw ? qRaw.split(/\s+/).filter((t) => t.length >= 2) : [];
     const filtering = storyGadol !== 'All' || storyMiddah !== 'All' || browseStoriesOpen;
     if (!tokens.length && !filtering) return [];
-    return all.filter((s) => {
-      if (storyGadol !== 'All' && s.gadol !== storyGadol) return false;
-      if (storyMiddah !== 'All' && s.middah !== storyMiddah) return false;
-      if (!tokens.length) return true;
-      const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
-      return tokens.every((t) => hay.includes(t));
-    });
+    return all
+      .filter((s) => {
+        if (storyGadol !== 'All' && s.gadol !== storyGadol) return false;
+        if (storyMiddah !== 'All' && s.middah !== storyMiddah) return false;
+        if (!tokens.length) return true;
+        const hay = `${s.gadol} ${s.middah} ${s.headline || ''} ${s.title} ${s.rabbi} ${s.snippet}`.toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      })
+      .sort((a, b) => b.durationSec - a.durationSec);
   }, [storiesData, draft, storyGadol, storyMiddah, browseStoriesOpen]);
 
   const matchingSources = useMemo(() => {
