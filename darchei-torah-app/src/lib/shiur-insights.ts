@@ -44,6 +44,9 @@ export function loadShiurSourcesByRecording(): Promise<Record<string, ShiurSourc
 
 let cached: InsightsBundle | null = null;
 let pending: Promise<InsightsBundle> | null = null;
+let cachedSummaries: Record<string, ShiurSummary> | null = null;
+let pendingSummaries: Promise<Record<string, ShiurSummary>> | null = null;
+const summaryListeners = new Set<() => void>();
 
 const empty: InsightsBundle = { summaries: {}, chazara: {}, related: {}, chapters: {} };
 
@@ -57,12 +60,41 @@ async function fetchJsonOrEmpty<T>(url: string): Promise<T> {
   }
 }
 
+export function loadShiurSummaries(): Promise<Record<string, ShiurSummary>> {
+  if (typeof window === 'undefined') return Promise.resolve({});
+  if (cachedSummaries) return Promise.resolve(cachedSummaries);
+  if (cached?.summaries && Object.keys(cached.summaries).length) {
+    cachedSummaries = cached.summaries;
+    return Promise.resolve(cachedSummaries);
+  }
+  if (pendingSummaries) return pendingSummaries;
+  pendingSummaries = fetchJsonOrEmpty<Record<string, ShiurSummary>>('/shivti-summaries.json').then((summaries) => {
+    cachedSummaries = summaries || {};
+    summaryListeners.forEach((fn) => fn());
+    return cachedSummaries;
+  });
+  return pendingSummaries;
+}
+
+export function getCachedShiurSummary(id?: string | null): ShiurSummary | null {
+  if (!id) return null;
+  const map = cachedSummaries || cached?.summaries;
+  return map?.[id] || null;
+}
+
+export function subscribeShiurSummaries(listener: () => void): () => void {
+  summaryListeners.add(listener);
+  return () => {
+    summaryListeners.delete(listener);
+  };
+}
+
 export function loadShiurInsights(): Promise<InsightsBundle> {
   if (typeof window === 'undefined') return Promise.resolve(empty);
   if (cached) return Promise.resolve(cached);
   if (pending) return pending;
   pending = Promise.all([
-    fetchJsonOrEmpty<Record<string, ShiurSummary>>('/shivti-summaries.json'),
+    loadShiurSummaries(),
     fetchJsonOrEmpty<Record<string, ShiurChazara>>('/shivti-chazara.json'),
     fetchJsonOrEmpty<Record<string, ShiurRelatedItem[]>>('/shivti-related.json'),
     fetchJsonOrEmpty<Record<string, ShiurChapter[]>>('/shivti-chapters.json'),

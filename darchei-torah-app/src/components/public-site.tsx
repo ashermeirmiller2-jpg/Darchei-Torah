@@ -1,6 +1,6 @@
 import { triggerDownload } from '@/lib/download-recording';
 import { BatchDownloadButtons } from '@/components/batch-download-buttons';
-import { loadShiurInsights, type ShiurSummary } from '@/lib/shiur-insights';
+import { getCachedShiurSummary, loadShiurSummaries, subscribeShiurSummaries, type ShiurSummary } from '@/lib/shiur-insights';
 import { RabbiGallery } from './rabbi-gallery';
 import { TopicTiles } from './category-tiles';
 import { ContributorFooter } from '@/components/contributor-footer';
@@ -72,7 +72,7 @@ const Cover = memo(function Cover({ recording, large = false, mobile = false }: 
   const artworkUrls = [recording.coverUrl, recording.rabbiPhotoUrl].filter((url, index, values): url is string => Boolean(url) && values.indexOf(url) === index);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const artworkUrl = artworkUrls.find((url) => url !== failedUrl);
-  const imageSource = artworkUrl ? { uri: artworkUrl.startsWith('http://') || artworkUrl.startsWith('https://') ? artworkUrl : apiUrl(artworkUrl) } : null;
+  const imageSource = artworkUrl ? { uri: apiUrl(artworkUrl) } : null;
   if (!imageSource) return <BrandedCover style={coverStyle} />;
   return (
     <View style={coverStyle}>
@@ -81,7 +81,7 @@ const Cover = memo(function Cover({ recording, large = false, mobile = false }: 
         <img
           alt=""
           decoding="async"
-          loading="lazy"
+          loading="eager"
           onError={() => setFailedUrl(artworkUrl || null)}
           src={imageSource.uri}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', display: 'block' }}
@@ -384,8 +384,34 @@ function extractParshaLabel(recording: Recording): string | null {
   return null;
 }
 
+function useShiurSummary(id?: string | null): ShiurSummary | null {
+  const [summary, setSummary] = useState<ShiurSummary | null>(() => getCachedShiurSummary(id));
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !id) return;
+    const hit = getCachedShiurSummary(id);
+    if (hit) {
+      setSummary(hit);
+      return;
+    }
+    let active = true;
+    const unsub = subscribeShiurSummaries(() => {
+      if (active) setSummary(getCachedShiurSummary(id));
+    });
+    void loadShiurSummaries().then(() => {
+      if (active) setSummary(getCachedShiurSummary(id));
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [id]);
+  return summary;
+}
+
 export const RecordingCard = memo(function RecordingCard({ recording, compact = false, onOpen, collection = false }: { recording: Recording; compact?: boolean; onOpen?:()=>void; collection?:boolean }) {
-  const title = normalizeRecordingTitle(recording.title);
+  const summary = useShiurSummary(recording.id);
+  const title = summary?.title || normalizeRecordingTitle(recording.title);
+  const subtitle = summary?.subtitle || null;
   const parshaLabel = useMemo(() => {
     const label = extractParshaLabel(recording);
     if (!label) return null;
@@ -426,6 +452,9 @@ export const RecordingCard = memo(function RecordingCard({ recording, compact = 
               <Text numberOfLines={compact ? undefined : 2} style={[styles.cardTitle, !compact && styles.cardTitleFixed]}>{title}</Text>
             </Pressable>
           </Link>
+          {subtitle && (
+            <Text numberOfLines={compact ? 2 : 2} style={styles.cardSubtitle}>{subtitle}</Text>
+          )}
           <RecordingTopicLabel recording={recording} style={styles.cardCategory} onNavigate={onOpen} />
           {compact && Platform.OS !== 'web'
             ? <Text numberOfLines={1} style={styles.cardMeta}>{recording.durationSeconds ? formatDuration(recording.durationSeconds) : ''}</Text>
@@ -1385,8 +1414,8 @@ const styles = StyleSheet.create({
   searchInput: { color: design.colors.ink, flex: 1, fontSize: 13, minWidth: 0, paddingVertical: 12 },
   searchClear: { alignItems: 'center', backgroundColor: design.colors.subtle, borderRadius: 999, height: 24, justifyContent: 'center', marginRight: 4, width: 24 },
   searchClearText: { color: design.colors.muted, fontSize: 11, fontWeight: '700' },
-  searchSubmit: { backgroundColor: design.colors.accent, borderRadius: 9, marginLeft: 8, paddingHorizontal: 14, paddingVertical: 10 },
-  searchSubmitText: { color: design.colors.surface, fontSize: 11, fontWeight: '800' },
+  searchSubmit: { alignItems: 'center', backgroundColor: '#127d77', borderRadius: 10, height: 38, justifyContent: 'center', marginLeft: 8, paddingHorizontal: 16 },
+  searchSubmitText: { color: design.colors.surface, fontSize: 12.5, fontWeight: '700', lineHeight: 15 },
   hero: {
     backgroundColor: design.colors.tint,
     borderColor: design.colors.border,
@@ -1471,6 +1500,7 @@ const styles = StyleSheet.create({
   cardCategory: { color: design.colors.accentInk, fontSize: 9, fontWeight: '700', letterSpacing: 1.3, textTransform: 'uppercase' },
   cardTitle: { color: design.colors.ink, fontSize: 16, fontWeight: '600', letterSpacing: -0.25, lineHeight: 23, marginTop: 9 },
   cardTitleFixed: { minHeight: 46 },
+  cardSubtitle: { color: design.colors.muted, fontSize: 12.5, lineHeight: 17.5, marginTop: 3, marginBottom: 4 },
   hotlineCode: { color: design.colors.accentInk, fontSize: 11, fontWeight: '600', marginTop: 10, fontVariant: ['tabular-nums'] },
   cardMeta: { color: design.colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
   cardDate: { color: design.colors.muted, fontSize: 11, marginTop: 5 },

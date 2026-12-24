@@ -17,6 +17,12 @@
       ]
     },
     {
+      "source": "/rabbi-photos/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
       "source": "/shivti-transcripts/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=3600" }
@@ -26,6 +32,12 @@
       "source": "/shivti-catalog.json",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/shivti-summaries.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=3600" }
       ]
     }
   ],
