@@ -11,18 +11,19 @@ export default function Root({ children }: PropsWithChildren) {
         <ScrollViewStyleReset />
         <link rel="preload" as="fetch" href="/shivti-catalog.json" crossOrigin="anonymous" />
         <link rel="preload" as="fetch" href="/shivti-summaries.json" crossOrigin="anonymous" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1eNV9MeCyZWejPiBR07dxbnqhHea6fsT7.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1pXvygqjWTD8hY-9FB7U_ojfYpEPsJ9NG.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/torahanytime-rabbi-657.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/torahanytime-rabbi-414.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1TpJt2G7KeTjLnJelL2LFIcH-h3BOl24E.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1QxBBOurQdTPUZH2YeW9bbypf2rP_06vc.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1RUdVkhTp-0rd7zLckCoOPJ9zRGM3HkER.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1jZ1I_CLH9XoHTYWpRNY-vDWntPsDgFWt.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1eC461XJ7SLfBh3-9l7fBr6eJO1BCUVrw.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1DPfXYcmfPh8G6MlJw1WStFaucMaCiwrf.webp" />
-        <link rel="preload" as="image" type="image/webp" href="/rabbi-photos/1vuGEc3G2kGxEUaWeZyhBXQAHiEKlqDYo.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1eNV9MeCyZWejPiBR07dxbnqhHea6fsT7.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1pXvygqjWTD8hY-9FB7U_ojfYpEPsJ9NG.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/torahanytime-rabbi-657.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/torahanytime-rabbi-414.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1TpJt2G7KeTjLnJelL2LFIcH-h3BOl24E.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1AtA-Pol_lcI_rObUeB1u-dYYgSW4fiwh.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1QxBBOurQdTPUZH2YeW9bbypf2rP_06vc.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1RUdVkhTp-0rd7zLckCoOPJ9zRGM3HkER.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1jZ1I_CLH9XoHTYWpRNY-vDWntPsDgFWt.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1eC461XJ7SLfBh3-9l7fBr6eJO1BCUVrw.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1DPfXYcmfPh8G6MlJw1WStFaucMaCiwrf.webp" />
+        <link rel="preload" as="image" type="image/webp" fetchPriority="high" href="/rabbi-photos/1vuGEc3G2kGxEUaWeZyhBXQAHiEKlqDYo.webp" />
+        <link rel="preconnect" href="https://shivti-audio.ashermiller.workers.dev" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://darchei-torah.onrender.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://proxier.torahanytime.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://lakewoodafyomi.appspot.com" crossOrigin="anonymous" />

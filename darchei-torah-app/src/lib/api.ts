@@ -1,4 +1,5 @@
 const productionApiUrl = 'https://darchei-torah.onrender.com';
+export const audioWorkerUrl = 'https://shivti-audio.ashermiller.workers.dev';
 
 export const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || productionApiUrl).replace(/\/$/, '');
 
@@ -57,7 +58,9 @@ export const apiUrl = (path: string) => {
   if (isVercelWebHost()) {
     const streamMatch = /^\/api\/recordings\/([^/?]+)$/.exec(path);
     if (streamMatch && streamMatch[1] !== 'folder') {
-      return `/api/stream?id=${encodeURIComponent(decodeURIComponent(streamMatch[1]))}`;
+      // Go straight to Cloudflare Worker audio cache (free, unmetered) — skips
+      // the Vercel 307 redirect hop and keeps all audio bytes off Vercel.
+      return `${audioWorkerUrl}/stream?id=${encodeURIComponent(decodeURIComponent(streamMatch[1]))}`;
     }
   }
   if (shouldUseSameOriginProxy(path)) return path;

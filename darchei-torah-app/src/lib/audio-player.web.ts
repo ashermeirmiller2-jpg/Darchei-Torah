@@ -57,12 +57,19 @@ function safeDuration(duration: number): number {
   return Number.isFinite(duration) && duration > 0 ? duration : 0;
 }
 
-function resolveChunkHeadUrl(uri: string): string | null {
+const AUDIO_WORKER_ORIGIN = 'https://shivti-audio.ashermiller.workers.dev';
+const warmedRanges = new Set<string>();
+
+function resolveWorkerStreamUrl(uri: string): string | null {
   try {
-    const parsed = new URL(uri, typeof window !== 'undefined' ? window.location.href : 'https://shivti.vercel.app');
+    const parsed = new URL(uri, typeof window !== 'undefined' ? window.location.href : 'https://shivti3.vercel.app');
+    if (parsed.hostname === 'shivti-audio.ashermiller.workers.dev' && parsed.pathname === '/stream') {
+      const id = parsed.searchParams.get('id');
+      if (id) return `${AUDIO_WORKER_ORIGIN}/stream?id=${encodeURIComponent(id)}`;
+    }
     if (parsed.pathname === '/api/stream') {
       const id = parsed.searchParams.get('id');
-      if (id) return `${parsed.origin}/api/audio-chunk?id=${encodeURIComponent(id)}&start=0`;
+      if (id) return `${AUDIO_WORKER_ORIGIN}/stream?id=${encodeURIComponent(id)}`;
     }
   } catch {
     // Ignore invalid URL.
@@ -70,12 +77,20 @@ function resolveChunkHeadUrl(uri: string): string | null {
   return null;
 }
 
+function resolveChunkHeadUrl(uri: string): string | null {
+  // Never fetch from Vercel /api/audio-chunk; always warm the Cloudflare Worker directly.
+  return resolveWorkerStreamUrl(uri);
+}
+
 function pumpHeadQueue() {
   while (activeHeadFetches < MAX_HEAD_CONCURRENCY && pendingHeadQueue.length > 0) {
     const headUrl = pendingHeadQueue.shift();
     if (!headUrl) continue;
     activeHeadFetches += 1;
-    fetch(headUrl, { priority: 'low' } as RequestInit)
+    fetch(headUrl, {
+      priority: 'low',
+      headers: { Range: 'bytes=0-65535' },
+    } as RequestInit)
       .then((res) => res.arrayBuffer().catch(() => null))
       .catch(() => null)
       .finally(() => {
@@ -96,6 +111,41 @@ function prefetchAudioHeadUri(uri: string) {
   warmedHeads.add(headUrl);
   pendingHeadQueue.push(headUrl);
   pumpHeadQueue();
+}
+
+/**
+ * Warm both the audio header and an estimated byte range near startSec
+ * directly on the Cloudflare Worker (never Vercel) so jumping to a story
+ * hits a warm edge cache in ~100ms instead of waiting on Render.
+ */
+export function warmAudioAtPosition(source: AudioSource, startSec: number, durationSec?: number) {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  const uri = resolveSourceUri(source);
+  if (!uri) return;
+  const workerUrl = resolveWorkerStreamUrl(uri);
+  if (!workerUrl) return;
+
+  prefetchAudioHeadUri(uri);
+  if (!Number.isFinite(startSec) || startSec <= 5) return;
+
+  // Use ~12 KB/s (96 kbps) estimate; warm 256 KB around the target position.
+  const estBytesPerSec = 12_000;
+  const estStart = Math.max(65_536, Math.floor((startSec - 2) * estBytesPerSec));
+  const estEnd = estStart + 262_143;
+  const rangeKey = `${workerUrl}#${Math.floor(estStart / 262_144)}`;
+  if (warmedRanges.has(rangeKey)) return;
+  if (warmedRanges.size >= 120) {
+    const first = warmedRanges.values().next().value;
+    if (first) warmedRanges.delete(first);
+  }
+  warmedRanges.add(rangeKey);
+  void fetch(workerUrl, {
+    priority: 'low',
+    headers: { Range: `bytes=${estStart}-${estEnd}` },
+  } as RequestInit)
+    .then((res) => res.arrayBuffer().catch(() => null))
+    .catch(() => null);
+  void durationSec;
 }
 
 export function warmAudioSource(source: AudioSource, preload: 'metadata' | 'auto' = 'auto') {
@@ -431,7 +481,10 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       try {
         const parsed = new URL(media.currentSrc || media.src, window.location.href);
-        if (parsed.pathname === '/api/stream') {
+        if (
+          parsed.pathname === '/api/stream' ||
+          (parsed.hostname === 'shivti-audio.ashermiller.workers.dev' && parsed.pathname === '/stream')
+        ) {
           const id = parsed.searchParams.get('id');
           if (id) {
             const fallbackUrl = `https://darchei-torah.onrender.com/api/recordings/${encodeURIComponent(id)}`;

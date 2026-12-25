@@ -18,7 +18,7 @@ import { formatChapterTime, loadShiurInsights, loadShiurSourcesByRecording, type
 import { SourceReaderModal } from '@/components/source-reader-modal';
 import { getInstantHome } from '@/lib/instant-catalog';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
-import { warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
+import { warmAudioAtPosition, warmAudioBatch, warmAudioSource } from '@/lib/audio-player';
 import { getInstantRecordingDetails, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 
 type Recording = RecordingBrowseMetadata & {
@@ -61,7 +61,11 @@ export default function RecordingDetailsPage() {
   useEffect(() => {
     if (Platform.OS !== 'web' || !validId) return;
     if (recording) {
-      warmAudioSource(toListenerRecording(recording).source, 'auto');
+      if (startAtParam > 0) {
+        warmAudioAtPosition(toListenerRecording(recording).source, startAtParam, recording.durationSeconds ?? undefined);
+      } else {
+        warmAudioSource(toListenerRecording(recording).source, 'auto');
+      }
       if (related.length) warmAudioBatch(related.slice(0, 4).map((r) => toListenerRecording(r).source), { decodeLimit: 1, headLimit: 4 });
       return;
     }

@@ -1,8 +1,10 @@
 import { Link } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PublicHeader } from '@/components/public-site';
 import { publicDesign as design } from '@/constants/public-design';
+import { apiUrl } from '@/lib/api';
+import { warmAudioAtPosition } from '@/lib/audio-player';
 
 type StoryItem = {
   id: string;
@@ -27,8 +29,8 @@ type StoriesPayload = {
 };
 
 const LENGTH_FILTERS = [
-  ['all', 'Any length (1+ min)'],
-  ['under3', '1–3 min'],
+  ['all', 'Any length'],
+  ['under3', 'Under 3 min'],
   ['3to5', '3–5 min'],
   ['over5', '5+ min'],
 ] as const;
@@ -87,6 +89,17 @@ export default function StoriesPage() {
       })
       .sort((a, b) => b.durationSec - a.durationSec);
   }, [data, gadol, middah, lenFilter, query]);
+
+  // When a user narrows down to a gadol (or middah/search), prewarm the top
+  // visible story clips directly on the Cloudflare Worker (never Vercel) so
+  // clicking a story starts playback almost instantly.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !filtered.length) return;
+    if (gadol === 'All' && middah === 'All' && !query.trim()) return;
+    for (const s of filtered.slice(0, 6)) {
+      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+    }
+  }, [filtered, gadol, middah, query]);
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -161,7 +174,20 @@ export default function StoriesPage() {
                 href={`/recordings/${encodeURIComponent(s.recordingId)}?t=${s.startSec}${s.endSec ? `&end=${s.endSec}` : ''}&study=transcript` as never}
                 asChild
               >
-                <Pressable accessibilityRole="link" style={styles.card}>
+                <Pressable
+                  accessibilityRole="link"
+                  style={styles.card}
+                  onHoverIn={() => {
+                    if (Platform.OS === 'web') {
+                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+                    }
+                  }}
+                  onPressIn={() => {
+                    if (Platform.OS === 'web') {
+                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+                    }
+                  }}
+                >
                   <View style={styles.badgeRow}>
                     <Text style={styles.gadolBadge}>{s.gadol}</Text>
                     <Text style={styles.middahBadge}>{s.middah}</Text>

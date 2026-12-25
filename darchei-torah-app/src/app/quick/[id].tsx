@@ -11,13 +11,12 @@ function fmt(sec: number) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-// Same audio pattern as the main site: /api/stream?id= on Vercel hosts,
-// Render backend otherwise (see src/lib/api.ts).
+// Direct to Cloudflare Worker audio cache (free, unmetered bandwidth; never Vercel).
 function audioUrl(id: string) {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const host = window.location.hostname;
     if (host.endsWith('.vercel.app') || host === 'shivtitorah.com' || host === 'www.shivtitorah.com') {
-      return `/api/stream?id=${encodeURIComponent(id)}`;
+      return `https://shivti-audio.ashermiller.workers.dev/stream?id=${encodeURIComponent(id)}`;
     }
   }
   return `https://darchei-torah.onrender.com/api/recordings/${encodeURIComponent(id)}`;
