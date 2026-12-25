@@ -615,14 +615,8 @@ function ParshaUniformCard({ recordings, parshaName }: { recordings: Recording[]
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [summary, setSummary] = useState<ShiurSummary | null>(null);
   const first = recordings[0];
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !first?.id) return;
-    let active = true;
-    void loadShiurInsights().then((b) => { if (active) setSummary(b.summaries[first.id] || null); });
-    return () => { active = false; };
-  }, [first?.id]);
+  const summary = useShiurSummary(first?.id);
   const rawTitle = summary?.title || normalizeRecordingTitle(first.title);
   const title = rawTitle;
   const showParshaLabel = Boolean(

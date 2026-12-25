@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
   rateRow: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 18, paddingHorizontal: 14, paddingVertical: 10 },
   rateLabel: { color: design.colors.ink, fontSize: 13, fontWeight: '700' },
   speedOptions: { flexDirection: 'row', gap: 6 },
-  speedChip: { borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6 },
+  speedChip: { borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: 12, paddingVertical: 6 },
   speedChipActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
   speedChipText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700' },
   speedChipTextActive: { color: '#fff' },

@@ -74,7 +74,10 @@ input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
   outline-offset: 0;
   box-shadow: inset 0 -2px #087f83;
 }
-:is(button, [role="button"])[data-testid="public-search-action"],
+:is(button, [role="button"])[data-testid="public-search-action"] {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 :has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]) {
   background: transparent;
   border: 0;
@@ -125,7 +128,7 @@ input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
 .rg-action{margin-top:auto;font-size:13px;font-weight:650;color:#14635d}
 .rg-action span{margin-left:4px;font-size:17px}
 .rg-card:hover{border-color:#6aa6a0;box-shadow:0 7px 18px #14304a18}
-@media(max-width:600px){.rg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.rg-card strong{font-size:17px}.rg-tools label{flex-basis:100%}.rg select{height:38px}.rg-nav{gap:5px}.rg button{width:34px;height:34px}.rg-nav a{padding:0 10px;height:38px}.rg h2{font-size:26px}}
+@media(max-width:600px){.rg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.rg-card strong{font-size:17px}.rg-tools label{flex-basis:100%}.rg select{height:40px;line-height:normal;padding:0 12px}.rg-nav{gap:5px}.rg button{width:34px;height:34px}.rg-nav a{padding:0 10px;height:38px}.rg h2{font-size:26px}}
 
 .ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:15px}
 .ct-tiles a.ct-tile{isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;position:relative;text-decoration:none;overflow:hidden;white-space:normal;padding:22px;border-radius:20px;background:var(--tone);color:white;font:500 14px system-ui;min-height:172px;box-sizing:border-box}

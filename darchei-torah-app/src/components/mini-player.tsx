@@ -76,6 +76,8 @@ export function MiniPlayer() {
     resumeFromSavedPosition,
   } = useListener();
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [artFailed, setArtFailed] = useState(false);
+  useEffect(() => { setArtFailed(false); }, [activeRecording?.id, activeRecording?.coverUrl]);
   const [chapters, setChapters] = useState<ShiurChapter[]>([]);
   const [lightEntry, setLightEntry] = useState<LightMapEntry | null>(null);
   const [lightModeOn, setLightModeOn] = useState(false);
@@ -204,8 +206,8 @@ export function MiniPlayer() {
             style={styles.identity}
           >
             <View style={styles.art}>
-              {activeRecording.coverUrl ? (
-                <Image source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} />
+              {activeRecording.coverUrl && !artFailed ? (
+                <Image onError={() => setArtFailed(true)} source={{ uri: activeRecording.coverUrl }} style={StyleSheet.absoluteFill} />
               ) : (
                 <Image source={neutralCover} style={styles.mark} />
               )}
@@ -394,7 +396,7 @@ export function MiniPlayer() {
         </View>
 
         {!isDesktop && (
-          <Pressable onPress={openFullPlayer} accessibilityRole="button" accessibilityLabel="Open full-screen player" style={styles.secondaryControls}>
+          <View style={styles.secondaryControls}>
             <View style={styles.seekControls}>
               {[-15, 30].map((seconds) => (
                 <Pressable
@@ -455,7 +457,7 @@ export function MiniPlayer() {
                 <Text style={styles.resumeText}>Continue · {formatTime(savedPosition)}</Text>
               </Pressable>
             )}
-          </Pressable>
+          </View>
         )}
       </View>
 
@@ -479,8 +481,8 @@ export function MiniPlayer() {
 
             <View style={styles.panelTopSummary}>
               <View style={styles.panelArtWrap}>
-                {activeRecording.coverUrl ? (
-                  <Image source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} />
+                {activeRecording.coverUrl && !artFailed ? (
+                  <Image onError={() => setArtFailed(true)} source={{ uri: activeRecording.coverUrl }} style={styles.panelArt} />
                 ) : (
                   <Image source={neutralCover} style={styles.panelLogo} />
                 )}
@@ -739,7 +741,7 @@ const styles = StyleSheet.create({
   progress: { backgroundColor: '#345065', borderRadius: 999, height: 6, marginTop: 10, width: '100%' },
   secondaryControls: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 2, paddingTop: 6, width: '100%' },
   seekControls: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center' },
-  seekControl: { alignItems: 'center', backgroundColor: design.colors.navyRaised, borderColor: design.colors.navyRaised, borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 30, minWidth: 32, paddingHorizontal: 9, paddingVertical: 5 },
+  seekControl: { alignItems: 'center', backgroundColor: design.colors.navyRaised, borderColor: design.colors.navyRaised, borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 36, minWidth: 36, paddingHorizontal: 11, paddingVertical: 6 },
   seekControlActive: { backgroundColor: design.colors.accent, borderColor: '#49b4af' },
   seekControlText: { color: design.colors.onNavy, fontSize: 11, fontWeight: '800' },
   resumeButtonCompact: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
