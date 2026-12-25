@@ -17,6 +17,7 @@ type StoryItem = {
   startSec: number;
   endSec?: number;
   durationSec: number;
+  recordingDurationSec?: number;
   isEstimatedTime: boolean;
   snippet: string;
 };
@@ -97,7 +98,7 @@ export default function StoriesPage() {
     if (Platform.OS !== 'web' || !filtered.length) return;
     if (gadol === 'All' && middah === 'All' && !query.trim()) return;
     for (const s of filtered.slice(0, 6)) {
-      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.recordingDurationSec);
     }
   }, [filtered, gadol, middah, query]);
 
@@ -179,12 +180,12 @@ export default function StoriesPage() {
                   style={styles.card}
                   onHoverIn={() => {
                     if (Platform.OS === 'web') {
-                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.recordingDurationSec);
                     }
                   }}
                   onPressIn={() => {
                     if (Platform.OS === 'web') {
-                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.durationSec);
+                      warmAudioAtPosition(apiUrl(`/api/recordings/${encodeURIComponent(s.recordingId)}`), s.startSec, s.recordingDurationSec);
                     }
                   }}
                 >

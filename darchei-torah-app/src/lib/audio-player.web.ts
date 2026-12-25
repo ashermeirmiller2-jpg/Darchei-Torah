@@ -59,6 +59,13 @@ function safeDuration(duration: number): number {
 
 const AUDIO_WORKER_ORIGIN = 'https://shivti-audio.ashermiller.workers.dev';
 const warmedRanges = new Set<string>();
+const knownTotalBytes = new Map<string, number>();
+
+function parseTotalBytesFromRange(header: string | null): number {
+  if (!header) return 0;
+  const m = /\/(\d+)$/.exec(header.trim());
+  return m ? Number(m[1]) : 0;
+}
 
 function resolveWorkerStreamUrl(uri: string): string | null {
   try {
@@ -114,38 +121,62 @@ function prefetchAudioHeadUri(uri: string) {
 }
 
 /**
- * Warm both the audio header and an estimated byte range near startSec
- * directly on the Cloudflare Worker (never Vercel) so jumping to a story
- * hits a warm edge cache in ~100ms instead of waiting on Render.
+ * Warm the audio header, an HTMLAudioElement metadata handle, AND the exact
+ * byte range near startSec directly on the Cloudflare Worker (never Vercel) so
+ * clicking a story jumps immediately and plays from a warm edge cache.
  */
-export function warmAudioAtPosition(source: AudioSource, startSec: number, durationSec?: number) {
+export function warmAudioAtPosition(source: AudioSource, startSec: number, recordingDurationSec?: number) {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   const uri = resolveSourceUri(source);
   if (!uri) return;
   const workerUrl = resolveWorkerStreamUrl(uri);
   if (!workerUrl) return;
 
-  prefetchAudioHeadUri(uri);
-  if (!Number.isFinite(startSec) || startSec <= 5) return;
+  // Keep a warm HTMLAudioElement with metadata so play() seeks immediately.
+  warmAudioSource(uri, 'metadata');
 
-  // Use ~12 KB/s (96 kbps) estimate; warm 256 KB around the target position.
-  const estBytesPerSec = 12_000;
-  const estStart = Math.max(65_536, Math.floor((startSec - 2) * estBytesPerSec));
-  const estEnd = estStart + 262_143;
-  const rangeKey = `${workerUrl}#${Math.floor(estStart / 262_144)}`;
-  if (warmedRanges.has(rangeKey)) return;
-  if (warmedRanges.size >= 120) {
-    const first = warmedRanges.values().next().value;
-    if (first) warmedRanges.delete(first);
+  const warmRangeForTotal = (totalBytes: number) => {
+    if (!Number.isFinite(startSec) || startSec <= 5) return;
+    const estBytesPerSec =
+      totalBytes > 0 && recordingDurationSec && recordingDurationSec > 0
+        ? totalBytes / recordingDurationSec
+        : 24_000; // 192 kbps fallback (common for Shivti MP3s)
+    const rawStart = Math.max(65_536, Math.floor((startSec - 1.5) * estBytesPerSec));
+    const estStart = totalBytes > 0 ? Math.min(rawStart, Math.max(0, totalBytes - 131_072)) : rawStart;
+    const estEnd = totalBytes > 0 ? Math.min(totalBytes - 1, estStart + 262_143) : estStart + 262_143;
+    const rangeKey = `${workerUrl}#${Math.floor(estStart / 262_144)}`;
+    if (warmedRanges.has(rangeKey)) return;
+    if (warmedRanges.size >= 120) {
+      const first = warmedRanges.values().next().value;
+      if (first) warmedRanges.delete(first);
+    }
+    warmedRanges.add(rangeKey);
+    void fetch(workerUrl, {
+      priority: 'low',
+      headers: { Range: `bytes=${estStart}-${estEnd}` },
+    } as RequestInit)
+      .then((res) => res.arrayBuffer().catch(() => null))
+      .catch(() => null);
+  };
+
+  const cachedTotal = knownTotalBytes.get(workerUrl) ?? 0;
+  if (cachedTotal > 0) {
+    warmRangeForTotal(cachedTotal);
+    return;
   }
-  warmedRanges.add(rangeKey);
+
+  // Fetch head first to learn exact totalBytes from Content-Range, then warm exact offset.
   void fetch(workerUrl, {
     priority: 'low',
-    headers: { Range: `bytes=${estStart}-${estEnd}` },
+    headers: { Range: 'bytes=0-65535' },
   } as RequestInit)
-    .then((res) => res.arrayBuffer().catch(() => null))
+    .then(async (res) => {
+      const total = parseTotalBytesFromRange(res.headers.get('content-range'));
+      if (total > 0) knownTotalBytes.set(workerUrl, total);
+      await res.arrayBuffer().catch(() => null);
+      warmRangeForTotal(total);
+    })
     .catch(() => null);
-  void durationSec;
 }
 
 export function warmAudioSource(source: AudioSource, preload: 'metadata' | 'auto' = 'auto') {
