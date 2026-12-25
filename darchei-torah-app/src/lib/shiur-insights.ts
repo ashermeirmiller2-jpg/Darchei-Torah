@@ -123,3 +123,27 @@ export function formatChapterTime(seconds: number): string {
     ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
     : `${m}:${String(rem).padStart(2, '0')}`;
 }
+
+const GEMARA_PATTERN = /\b(kiddushin|kidushin|bava\s+(?:kamma|kama|metzia|metziah|batra|basra)|bava\b|gemara|gemora|daf\s+\d|masech(?:es|et|ta)|chabura|iyun|iyyun|bikiyus|bekiyus|bekius|b'iyun|berakhot|berachos|brachos|pesachim|sukkah|gittin|ketubot|kesubos|yevamot|yevamos|sanhedrin|makkot|makkos|megillah|taanit|taanis|chagigah|beitzah|eruvin|yoma|shekalim|nedarim|nazir|sotah|avodah\s+zarah|horayot|zevachim|menachot|chullin|bechorot|arachin|temurah|keritot|meilah|niddah|sugya|sugyos|קידושין|בבא|גמרא|דף|עיון|בקיאות|סוגיא)\b/i;
+const NON_GEMARA_SERIES_PATTERN = /\b(shmuess|shmuzin|parsha|parashas|parshas|holiday|chanukah|purim|pesach\s+inspiration|mussar|story|stories)\b/i;
+
+export function isGemaraShiur(recording?: { title?: string | null; category?: string | null; description?: string | null } | null): boolean {
+  if (!recording) return false;
+  const primary = `${recording.category || ''} ${recording.title || ''}`;
+  if (GEMARA_PATTERN.test(primary)) return true;
+  if (NON_GEMARA_SERIES_PATTERN.test(recording.category || '')) return false;
+  return GEMARA_PATTERN.test(recording.description || '');
+}
+
+export type LomdusRole = 'Gemara Pshat' | 'Rishonim' | 'Kasha / Terutz' | 'Lamdanut / Chakira' | 'Halacha L\'Maaseh' | 'Maaseh / Story' | 'Overview';
+
+export function classifyLomdusRole(label: string): LomdusRole {
+  const s = label.toLowerCase();
+  if (/\b(kasha|question|difficulty|problem|terutz|answer|resolution|tirutz|klutz)\b/.test(s)) return 'Kasha / Terutz';
+  if (/\b(rashi|tosfos|tosafot|rambam|ramban|rashba|ritva|ran|rosh|rishonim|rishon|tur|meiri)\b/.test(s)) return 'Rishonim';
+  if (/\b(chakira|lamdus|lomdus|nafka mina|yesod|sevara|machlokes|machloket|shita|concept|analysis|iyun)\b/.test(s)) return 'Lamdanut / Chakira';
+  if (/\b(halacha|psak|practical|shulchan aruch|mishna berura|l'maaseh|lamaaseh|din|ruling|modern)\b/.test(s)) return 'Halacha L\'Maaseh';
+  if (/\b(story|maaseh|mashal|anecdote|gadol|chofetz chaim|chazon ish|rav |reb )\b/.test(s)) return 'Maaseh / Story';
+  if (/\b(gemara|mishna|mishnah|daf|amud|pshat|text|opening|intro|background)\b/.test(s)) return 'Gemara Pshat';
+  return 'Overview';
+}

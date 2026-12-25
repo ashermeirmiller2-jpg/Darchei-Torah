@@ -9,7 +9,7 @@ import {
   formatDuration,
   type Recording,
 } from '@/components/public-site';
-import { getShiurSkipSeconds } from '@/components/listener-provider';
+import { getShiurSkipSeconds, useListenerActions, useListenerLibrary } from '@/components/listener-provider';
 import { apiUrl, toListenerRecording } from '@/lib/public-recordings';
 import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
@@ -169,6 +169,8 @@ export function StructuredCategoryBrowser({
   const [query, setQuery] = useState('');
   const [reverseOrder, setReverseOrder] = useState(false);
   const [showAllShiurim, setShowAllShiurim] = useState(false);
+  const { learnedSet } = useListenerLibrary();
+  const { playAll } = useListenerActions();
 
   // Reset search filter when changing speaker or series
   useEffect(() => {
@@ -317,6 +319,31 @@ export function StructuredCategoryBrowser({
                 Reset
               </button>
             )}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, margin: '10px 0 12px' }}>
+            <button
+              type="button"
+              className="kd-back-link"
+              style={{ fontWeight: 700, cursor: 'pointer' }}
+              onClick={() => playAll(activeSeries.recordings.map(toListenerRecording))}
+            >
+              ▶ Play series (auto-play next)
+            </button>
+            {(() => {
+              const learnedCount = activeSeries.recordings.filter((r) => learnedSet.has(r.id)).length;
+              const pct = activeSeries.recordings.length ? Math.round((learnedCount / activeSeries.recordings.length) * 100) : 0;
+              return (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 200px', maxWidth: 320 }}>
+                  <div style={{ flex: 1, height: 8, borderRadius: 999, background: 'rgba(18, 125, 119, 0.14)', overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: '#127d77', borderRadius: 999, transition: 'width 0.25s ease' }} />
+                  </div>
+                  <small style={{ fontSize: 12, fontWeight: 700, color: '#127d77', whiteSpace: 'nowrap' }}>
+                    {learnedCount} / {activeSeries.recordings.length} learned
+                  </small>
+                </div>
+              );
+            })()}
           </div>
 
           <div style={{ margin: '10px 0 12px' }}>
@@ -498,11 +525,14 @@ export function SeriesRecordingRow({
   const skipSeconds = getShiurSkipSeconds(recordingListener);
   const duration = recording.durationSeconds ? formatDuration(recording.durationSeconds) : '';
   const printable = hasFullTranscript(recording.id);
+  const { learnedSet } = useListenerLibrary();
+  const { toggleLearned } = useListenerActions();
+  const learned = learnedSet.has(recording.id);
 
   return (
     <div className="kd-row" role="listitem">
       <span className="kd-num" aria-hidden="true">
-        {number}
+        {learned ? '✓' : number}
       </span>
       <Link href={`/recordings/${recording.id}` as never} className="kd-row-main">
         <span className="kd-row-title" dir="auto">
@@ -516,6 +546,26 @@ export function SeriesRecordingRow({
       </Link>
       <div className="kd-row-actions">
         {duration ? <span className="kd-dur">{duration}</span> : null}
+        <button
+          type="button"
+          aria-pressed={learned}
+          aria-label={learned ? `Unmark ${rowTitle} as learned` : `Mark ${rowTitle} as learned`}
+          title={learned ? 'Marked as learned (click to undo)' : 'Manually mark as learned'}
+          onClick={() => toggleLearned(recording.id)}
+          style={{
+            borderRadius: 999,
+            border: learned ? '1px solid #127d77' : '1px solid rgba(23,44,68,0.2)',
+            background: learned ? '#127d77' : 'transparent',
+            color: learned ? '#ffffff' : 'inherit',
+            fontSize: 11,
+            fontWeight: 700,
+            padding: '4px 9px',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {learned ? '✓ Learned' : 'Mark learned'}
+        </button>
         {highlightTranscripts && printable && (
           <CardTranscriptButton
             recording={recording}

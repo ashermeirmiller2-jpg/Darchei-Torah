@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 export const listenerStorageKeys = {
   favorites: '@darchei-torah/favorites',
+  learned: '@darchei-torah/learned',
   positions: '@darchei-torah/positions',
   playlists: '@darchei-torah/playlists',
   recent: '@darchei-torah/recent',

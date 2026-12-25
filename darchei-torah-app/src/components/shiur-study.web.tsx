@@ -1185,6 +1185,27 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,storyRange:initialS
     });
     return map;
   },[display,onlineSources]);
+  const writtenSourcePlacement=useMemo(()=>{
+    const inlineRefs=new Set<string>();
+    writtenInlineSources.forEach((srcs)=>srcs.forEach((s)=>inlineRefs.add(s.ref)));
+    const before:ShiurSourceRef[]=[];
+    const end:ShiurSourceRef[]=[];
+    for(const src of onlineSources){
+      if(inlineRefs.has(src.ref))continue;
+      const isPrimaryText=/^(gemara|mishnah|tanach|torah|chumash|talmud)$/i.test(src.category||'');
+      const nearStart=typeof src.startSec==='number'&&src.startSec>=0&&src.startSec<=240;
+      if((isPrimaryText&&(nearStart||typeof src.startSec!=='number'))&&before.length<4){
+        before.push(src);
+      }else{
+        end.push(src);
+      }
+    }
+    return {
+      before,
+      inlineCount:inlineRefs.size,
+      end,
+    };
+  },[onlineSources,writtenInlineSources]);
   const spokenInlineSources=useMemo(()=>{
     const map=new Map<string,ShiurSourceRef[]>();
     if(!spoken.length||!onlineSources.length||packet?.words)return map;
@@ -1473,14 +1494,14 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,storyRange:initialS
                   <p className="sh-edition-credit">{lang==='he'?'עיבוד מתוך השיעור המוקלט, לא תמלול מילה במילה':'Adapted from the recorded shiur, not a word-for-word transcript.'}</p>
                   {onlineSources.length>0&&<button type="button" className="sh-edition-sources-jump" onClick={()=>body.current?.querySelector('#shivti-sources-title')?.scrollIntoView({behavior:'smooth',block:'start'})}>
                     {lang==='he'
-                      ? `${onlineSources.length} מקורות · לחץ לתרגום מילה במילה ↓`
-                      : `${onlineSources.length} Primary Sources · Interlinear Translation ↓`}
+                      ? `${writtenSourcePlacement.before.length} לפני · ${writtenSourcePlacement.inlineCount} בגוף · ${writtenSourcePlacement.end.length} בסוף ↓`
+                      : `${onlineSources.length} Sources (${writtenSourcePlacement.before.length} Before · ${writtenSourcePlacement.inlineCount} Inline · ${writtenSourcePlacement.end.length} End) ↓`}
                   </button>}
                 </header>
-                {onlineSources.length>0&&<div className="sh-source-inline-card" aria-label={lang==='he'?'מקורות בשיעור':'Sources in this shiur'}>
-                  <h4>{lang==='he'?'מראי מקומות · לחץ למקור עם תרגום מילה במילה':'Sources in this shiur · Tap any source for interlinear translation'}</h4>
+                {writtenSourcePlacement.before.length>0&&<div className="sh-source-inline-card" aria-label={lang==='he'?'מקורות יסוד לפני הקריאה':'Core texts to read before this shiur'}>
+                  <h4>{lang==='he'?'לפני שקוראים · מקורות היסוד לשיעור (לחץ לתרגום מילה במילה)':'Before You Read · Core Sources Needed for the Shiur (Tap for interlinear)'}</h4>
                   <div className="sh-source-pill-list">
-                    {onlineSources.map((src,idx)=><button key={`${src.ref}-${idx}`} type="button" className="sh-source-pill-btn" onClick={()=>setActiveSource(src)}>
+                    {writtenSourcePlacement.before.map((src,idx)=><button key={`${src.ref}-${idx}`} type="button" className="sh-source-pill-btn" onClick={()=>setActiveSource(src)}>
                       <bdi>{src.label}</bdi>
                       <small>{lang==='he'?'תרגום':'Interlinear'}</small>
                     </button>)}
@@ -1491,9 +1512,9 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,storyRange:initialS
                   <div><button className="sh-control" type="button" disabled={busy||!editing.text.trim()} onClick={()=>void saveEdit()}>{busy?'Saving…':'Save public text'}</button>
                     <button className="sh-control" type="button" disabled={busy} onClick={()=>{setEditing(null);setEditError('')}}>Cancel</button></div>
                 </div>:<Fragment key={j}><p>{display.seferStyle?writtenEmphasis(p):p}</p>{writtenInlineSources.get(`${i}:${j}`)&&<InlineSourceBar sources={writtenInlineSources.get(`${i}:${j}`)!} lang={lang} onOpen={setActiveSource}/>}{adminMode&&token&&!editing&&<button className="sh-control" type="button" disabled={busy} onClick={()=>void beginEdit(i,j)}>Edit paragraph {i+1}.{j+1}</button>}</Fragment>)}</section>)}
-                {(onlineSources.length>0||display.sources.length>0)&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
-                  <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות (ספריא + תרגום מילה במילה)':'Mareh mekomos (Sefaria + Interlinear)'}</h3>
-                  {onlineSources.length>0&&<ul className="sh-edition-source-list">{onlineSources.map((src,i)=><li key={`${src.ref}-${i}`}>
+                {(writtenSourcePlacement.end.length>0||display.sources.length>0)&&<section className="sh-edition-sources" aria-labelledby="shivti-sources-title">
+                  <h3 id="shivti-sources-title">{lang==='he'?'מראי מקומות נוספים להרחבה (ספריא + תרגום מילה במילה)':'Additional References & Further Study (Sefaria + Interlinear)'}</h3>
+                  {writtenSourcePlacement.end.length>0&&<ul className="sh-edition-source-list">{writtenSourcePlacement.end.map((src,i)=><li key={`${src.ref}-${i}`}>
                     <button type="button" className="sh-source-row-btn" onClick={()=>setActiveSource(src)}>
                       <span style={{flex:'1 1 200px'}}>
                         <bdi style={{display:'block'}}>{src.label}</bdi>
@@ -1509,7 +1530,7 @@ function ShiurStudyDrawer({recordingId,title,rabbi,rabbiHref,storyRange:initialS
                       </span>
                     </button>
                   </li>)}</ul>}
-                  {!!display.sources.length&&<ul className="sh-edition-source-list" style={onlineSources.length?{marginTop:8,borderTop:'1px solid var(--line)',paddingTop:4}:undefined}>{display.sources.map((s,i)=><li key={`ed-${i}`}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer"><bdi>{s.label}</bdi>{' '}<bdi className="sh-source-site" lang="en">HebrewBooks ↗</bdi><span className="sh-visually-hidden"> {lang==='he'?'נפתח בכרטיסייה חדשה':'opens in a new tab'}</span></a>:<span><bdi>{s.label}</bdi></span>}</li>)}</ul>}
+                  {!!display.sources.length&&<ul className="sh-edition-source-list" style={writtenSourcePlacement.end.length?{marginTop:8,borderTop:'1px solid var(--line)',paddingTop:4}:undefined}>{display.sources.map((s,i)=><li key={`ed-${i}`}>{s.href?<a href={s.href} target="_blank" rel="noopener noreferrer"><bdi>{s.label}</bdi>{' '}<bdi className="sh-source-site" lang="en">HebrewBooks ↗</bdi><span className="sh-visually-hidden"> {lang==='he'?'נפתח בכרטיסייה חדשה':'opens in a new tab'}</span></a>:<span><bdi>{s.label}</bdi></span>}</li>)}</ul>}
                 </section>}
               </article>
             </>}

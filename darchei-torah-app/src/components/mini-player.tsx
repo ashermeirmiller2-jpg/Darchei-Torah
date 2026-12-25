@@ -15,7 +15,7 @@ import { getShiurSkipSeconds, useListener } from '@/components/listener-provider
 import { SeekBar } from '@/components/seek-bar';
 import { SleepTimerControls } from '@/components/sleep-timer-controls';
 import { PublicIcon } from '@/components/public-icon';
-import { formatChapterTime, loadShiurInsights, type ShiurChapter } from '@/lib/shiur-insights';
+import { classifyLomdusRole, formatChapterTime, isGemaraShiur, loadShiurInsights, type ShiurChapter } from '@/lib/shiur-insights';
 
 const neutralCover = require('@/assets/shiur-covers/fallback.png');
 
@@ -620,9 +620,29 @@ export function MiniPlayer() {
                     )}
                   </View>
                 </View>
+                {isGemaraShiur(activeRecording) && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
+                    {(['Kasha / Terutz', 'Rishonim', 'Lamdanut / Chakira', 'Halacha L\'Maaseh', 'Maaseh / Story', 'Gemara Pshat'] as const).map((role) => {
+                      const hit = chapters.find((ch) => classifyLomdusRole(ch.label) === role);
+                      if (!hit) return null;
+                      return (
+                        <Pressable
+                          key={role}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Jump to ${role} at ${formatChapterTime(hit.startSec)}`}
+                          onPress={() => { void player.seekTo(hit.startSec); player.play(); }}
+                          style={styles.chapterStepBtn}
+                        >
+                          <Text style={styles.chapterStepText}>{role} · {formatChapterTime(hit.startSec)}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
                 <ScrollView style={{ maxHeight: 150 }} showsVerticalScrollIndicator={false}>
                   {chapters.map((ch, idx) => {
                     const isCurrent = idx === activeChapterIdx;
+                    const lomdusRole = isGemaraShiur(activeRecording) ? classifyLomdusRole(ch.label) : null;
                     return (
                       <Pressable
                         key={`${ch.startSec}-${idx}`}
@@ -631,7 +651,9 @@ export function MiniPlayer() {
                         style={[styles.chapterRow, isCurrent && styles.chapterRowActive]}
                       >
                         <Text style={[styles.chapterRowTime, isCurrent && styles.chapterRowTimeActive]}>{formatChapterTime(ch.startSec)}</Text>
-                        <Text numberOfLines={1} style={[styles.chapterRowLabel, isCurrent && styles.chapterRowLabelActive]}>{ch.label}</Text>
+                        <Text numberOfLines={1} style={[styles.chapterRowLabel, isCurrent && styles.chapterRowLabelActive]}>
+                          {lomdusRole && lomdusRole !== 'Overview' ? `[${lomdusRole}] ${ch.label}` : ch.label}
+                        </Text>
                       </Pressable>
                     );
                   })}
