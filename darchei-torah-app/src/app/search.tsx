@@ -96,8 +96,8 @@ type DafIndexPayload = {
 };
 
 const SOURCE_ALIASES: Array<[RegExp, string]> = [
-  [/\bshabbos\b/g, 'shabbat'],
-  [/\b(brochos|berachos|brachos)\b/g, 'berakhot'],
+  [/\b(shabbos|shabes|shabbes|shabos|shabbas)\b/g, 'shabbat'],
+  [/\b(brochos|berachos|brachos|berachot)\b/g, 'berakhot'],
   [/\bbereishis\b/g, 'genesis'],
   [/\b(shemos|shmos)\b/g, 'exodus'],
   [/\bvayikra\b/g, 'leviticus'],
@@ -111,13 +111,35 @@ const SOURCE_ALIASES: Array<[RegExp, string]> = [
   [/\b(bava kamma|bava kama)\b/g, 'bava kamma'],
   [/\b(bava metziah?|bava metzia)\b/g, 'bava metzia'],
   [/\b(bava basra)\b/g, 'bava batra'],
-  [/\bkiddushin\b/g, 'kiddushin'],
+  [/\b(kidushin|kiddushin)\b/g, 'kiddushin'],
   [/\bkesubos\b/g, 'ketubot'],
   [/\bgittin\b/g, 'gittin'],
   [/\byevamos\b/g, 'yevamot'],
-  [/\bsukkah?\b/g, 'sukkah'],
+  [/\b(sukkah?|sukkos|succos)\b/g, 'sukkah'],
   [/\bpesachim\b/g, 'pesachim'],
   [/\bshulchan\b/g, 'shulchan aruch'],
+  // Hebrew masechta/source aliases (normalized final letters already applied by normHe)
+  [/שבת/g, 'shabbat'],
+  [/קידושינ|קדושינ/g, 'kiddushin'],
+  [/ברכות/g, 'berakhot'],
+  [/בבא קמא/g, 'bava kamma'],
+  [/בבא מציעא/g, 'bava metzia'],
+  [/בבא בתרא/g, 'bava batra'],
+  [/בבא/g, 'bava'],
+  [/פסחימ/g, 'pesachim'],
+  [/סוכה|סוכות/g, 'sukkah'],
+  [/גיטינ/g, 'gittin'],
+  [/כתובות/g, 'ketubot'],
+  [/יבמות/g, 'yevamot'],
+  [/רמבמ/g, 'mishneh torah'],
+  [/בראשית/g, 'genesis'],
+  [/שמות/g, 'exodus'],
+  [/ויקרא/g, 'leviticus'],
+  [/במדבר/g, 'numbers'],
+  [/דברימ/g, 'deuteronomy'],
+  [/תהילימ|תהלימ/g, 'psalms'],
+  [/משלי/g, 'proverbs'],
+  [/אבות/g, 'avot'],
 ];
 
 function normSourceQuery(raw: string) {
@@ -388,10 +410,40 @@ export default function SearchPage() {
     const recordings = home?.recordings || [];
     if (!recordings.length) return null;
     const collections = getInstantCollections();
-    return searchCatalogLocal(recordings, collections, { q: draft.trim(), rabbi, category, collection, duration, sort, from, to });
-  }, [catalogVersion, draft, rabbi, category, collection, duration, sort, from, to]);
+    return searchCatalogLocal(recordings, collections, { q: draft.trim(), rabbi, category, collection, series, duration, sort, from, to });
+  }, [catalogVersion, draft, rabbi, category, collection, series, duration, sort, from, to]);
 
   const payload = localPayload || remotePayload;
+  const catalogTotalCount = useMemo(() => {
+    const home = getInstantHome<{ recordings?: Recording[] }>();
+    return home?.recordings?.length || 0;
+  }, [catalogVersion]);
+
+  const unifiedBreakdown = useMemo(() => {
+    const titleCount = payload?.results.length || 0;
+    const dafShiurIds = new Set<string>();
+    for (const d of matchingDafs) {
+      for (const lk of d.links) dafShiurIds.add(lk.recordingId);
+    }
+    const sourceShiurIds = new Set<string>();
+    for (const s of matchingSources) {
+      for (const sh of s.shiurim) sourceShiurIds.add(sh.id);
+    }
+    const transcriptShiurIds = new Set<string>(transcriptHits.map((h) => h.recordingId));
+    const allIds = new Set<string>([
+      ...(payload?.results || []).map((r) => r.id),
+      ...dafShiurIds,
+      ...sourceShiurIds,
+      ...transcriptShiurIds,
+    ]);
+    return {
+      totalUnique: allIds.size,
+      titleCount,
+      dafCount: dafShiurIds.size,
+      sourceCount: sourceShiurIds.size,
+      transcriptCount: transcriptTotal || transcriptHits.length,
+    };
+  }, [payload?.results, matchingDafs, matchingSources, transcriptHits, transcriptTotal]);
 
   const matchingTopics = useMemo(() => {
     const qTrim = draft.trim();
@@ -453,14 +505,14 @@ export default function SearchPage() {
     let active = true;
     setLoading(!localPayload);
     const timer = setTimeout(() => {
-      const query = new URLSearchParams({ q: draft.trim(), rabbi, category, collection, duration, sort, from, to });
+      const query = new URLSearchParams({ q: draft.trim(), rabbi, category, collection, series, duration, sort, from, to });
       fetchPublicJson<Payload>(`/api/search?${query}`, 30_000)
         .then((value) => { if (active) setRemotePayload(value); })
         .catch((reason) => { if (active && !localPayload) setError(reason instanceof Error ? reason.message : 'Unable to search. Please try again.'); })
         .finally(() => { if (active) setLoading(false); });
     }, localPayload ? 200 : 0);
     return () => { active = false; clearTimeout(limitTimer); clearTimeout(timer); };
-  }, [draft, rabbi, category, collection, duration, sort, from, to, retry, localPayload]);
+  }, [draft, rabbi, category, collection, series, duration, sort, from, to, retry, localPayload]);
 
   useEffect(() => {
     const queryText = draft.trim();
@@ -630,7 +682,7 @@ export default function SearchPage() {
   const filters = payload?.filters || { rabbis: [], categories: [], collections: [] };
   return <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
     <View style={styles.shell}>
-      <PublicHeader query={draft} setQuery={setDraft} />
+      <PublicHeader query={draft} setQuery={setDraft} hideSearch />
       <View style={styles.hero}>
         <View style={[styles.searchBar, styles.searchBarRing]} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'hero' } } : {}) as any}>
           <TextInput testID="public-search-input" accessibilityLabel="Search the Torah library" placeholder="Search a topic, source, daf, gadol, middah, rabbi, or quote…" placeholderTextColor={design.colors.muted} value={draft} onChangeText={setDraft} onSubmitEditing={() => search()} returnKeyType="search" maxLength={200} style={styles.searchInput} />
@@ -699,7 +751,27 @@ export default function SearchPage() {
         {recent.length > 0 && <View style={styles.recent}><Text style={styles.secondary}>Recent</Text>{recent.map((value) => <Choice key={value} label={value} selected={false} onPress={() => search(value)} />)}<Pressable accessibilityRole="button" onPress={() => { setRecent([]); void AsyncStorage.removeItem(historyKey).catch(() => {}); }}><Text style={styles.textAction}>Clear history</Text></Pressable></View>}
       </View>
       <View style={styles.toolbar}>
-        <Text accessibilityLiveRegion="polite" style={styles.resultHeading}>{loading ? 'Searching the library…' : error ? 'Search unavailable' : `${payload?.results.length || 0} shiurim found`}</Text>
+        <View style={{ gap: 2 }}>
+          <Text accessibilityLiveRegion="polite" style={styles.resultHeading}>
+            {loading
+              ? 'Searching the library…'
+              : error
+                ? 'Search unavailable'
+                : draft.trim()
+                  ? `${unifiedBreakdown.totalUnique} matching shiur${unifiedBreakdown.totalUnique === 1 ? '' : 'im'}`
+                  : `${payload?.results.length || 0} shiurim found`}
+          </Text>
+          {!loading && !error && Boolean(draft.trim()) && (unifiedBreakdown.dafCount > 0 || unifiedBreakdown.sourceCount > 0 || unifiedBreakdown.transcriptCount > 0) && (
+            <Text style={styles.secondary}>
+              {[
+                `${unifiedBreakdown.titleCount} title/topic`,
+                unifiedBreakdown.dafCount > 0 ? `${unifiedBreakdown.dafCount} daf` : '',
+                unifiedBreakdown.sourceCount > 0 ? `${unifiedBreakdown.sourceCount} source` : '',
+                unifiedBreakdown.transcriptCount > 0 ? `${unifiedBreakdown.transcriptCount} transcript passage${unifiedBreakdown.transcriptCount === 1 ? '' : 's'}` : '',
+              ].filter(Boolean).join(' · ')}
+            </Text>
+          )}
+        </View>
         {!wide && <Choice label={`Filters${active.length ? ` (${active.length})` : ''}`} selected={filtersOpen} onPress={() => setFiltersOpen((value) => !value)} />}
         <View style={styles.choices}>{sorts.map(([value, label]) => <Choice key={value} label={label} selected={sort === value} onPress={() => choose('sort', value)} />)}</View>
       </View>
@@ -973,7 +1045,7 @@ export default function SearchPage() {
                 <View style={{ gap: 2 }}>
                   <Text accessibilityRole="header" style={styles.transcriptHeading}>Search inside transcripts</Text>
                   <Text style={styles.secondary}>
-                    Searching 134 transcribed shiurim of 1,244 total — matching title &amp; rabbi results appear below
+                    Searching transcribed shiurim{catalogTotalCount > 0 ? ` of ${catalogTotalCount.toLocaleString()} total` : ''} — matching title &amp; rabbi results appear below
                   </Text>
                 </View>
                 <Text style={styles.secondary}>

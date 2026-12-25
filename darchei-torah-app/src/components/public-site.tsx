@@ -105,7 +105,7 @@ function BrandedCover({ style }: { style: object }) {
   return <View style={[style, styles.coverFallback]}><Image contentFit="contain" source={shivtiLogo} style={styles.coverLogo} /><Text style={styles.coverCaption}>Shivti · Shiurim</Text></View>;
 }
 
-export const PublicHeader = memo(function PublicHeader({ query: value, setQuery: update }: { query?: string; setQuery?: (value: string) => void } = {}) {
+export const PublicHeader = memo(function PublicHeader({ query: value, setQuery: update, hideSearch = false }: { query?: string; setQuery?: (value: string) => void; hideSearch?: boolean } = {}) {
   const [localQuery, setLocalQuery] = useState('');
   const query = value ?? localQuery;
   const setQuery = update ?? setLocalQuery;
@@ -115,8 +115,27 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
   const { width } = useWindowDimensions();
   const [hydrated, setHydrated] = useState(false);
   const [themeMode, toggleTheme] = useThemeMode();
+  const searchInputRef = useRef<TextInput>(null);
   useEffect(() => setHydrated(true), []);
   useEffect(() => { trackPublicPage(pathname); }, [pathname]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const isCmdK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+      const isSlash = e.key === '/' && !isTyping && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!isCmdK && !isSlash) return;
+      e.preventDefault();
+      if (hideSearch) {
+        const heroInput = document.querySelector<HTMLInputElement>('[data-shivti-search="hero"] input');
+        if (heroInput) { heroInput.focus(); heroInput.select(); return; }
+      }
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hideSearch]);
   const isMobile = hydrated && width < 760;
   const effectiveDark = hydrated && themeMode === 'dark';
   const submitSearch = () => {
@@ -151,14 +170,16 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
         </Pressable>
       </Link>
 
+      {!hideSearch && (
       <View style={[styles.searchColumn, isMobile && styles.searchMobile]}>
         <View style={[styles.search, styles.searchRinged]} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'bar' } } : {}) as any}>
           <View style={styles.searchIcon} {...(Platform.OS === 'web' ? { dataSet: { shivtiSearch: 'icon' } } : {}) as any}><PublicIcon name="search" size={18} color={design.colors.accent} /></View>
           <TextInput
+            ref={searchInputRef}
             accessibilityLabel="Search shiurim, topics, sources, gedolim, and quotes"
             onChangeText={setQuery}
             onSubmitEditing={submitSearch}
-            placeholder={isMobile ? 'Search shiurim, topics…' : 'Search topics, sources, gedolim, daf…'}
+            placeholder={isMobile ? 'Search shiurim, topics…' : 'Search topics, sources, gedolim, daf…  (/)'}
             placeholderTextColor={design.colors.muted}
             style={styles.searchInput}
             value={query}
@@ -194,6 +215,7 @@ export const PublicHeader = memo(function PublicHeader({ query: value, setQuery:
           </View>
         )}
       </View>
+      )}
       {Platform.OS === 'web' && (
         <Pressable
           accessibilityRole="button"

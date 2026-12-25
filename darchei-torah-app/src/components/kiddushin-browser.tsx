@@ -168,11 +168,13 @@ export function StructuredCategoryBrowser({
 
   const [query, setQuery] = useState('');
   const [reverseOrder, setReverseOrder] = useState(false);
+  const [showAllShiurim, setShowAllShiurim] = useState(false);
 
   // Reset search filter when changing speaker or series
   useEffect(() => {
     setQuery('');
     setReverseOrder(false);
+    setShowAllShiurim(false);
   }, [categoryId, speakerParam, seriesParam]);
 
   const speakers = useMemo(() => buildSpeakers(recordings, categoryName), [recordings, categoryName]);
@@ -382,7 +384,7 @@ export function StructuredCategoryBrowser({
           </div>
         </section>
       ) : (
-        /* Level 1: Category separated by speaker */
+        /* Level 1: Category separated by speaker + direct shiurim view */
         <section aria-label={`${categoryName} speakers`}>
           {embedded ? (
             <div className="ct-line">
@@ -430,6 +432,36 @@ export function StructuredCategoryBrowser({
               </Link>
             ))}
           </div>
+
+          {recordings.length > 0 && (
+            <div style={{ marginTop: 22 }}>
+              <div className="ct-line" style={{ marginBottom: 10 }}>
+                <h2 style={{ fontSize: '1.05rem', margin: 0 }}>All {categoryName} shiurim</h2>
+                <small className="kd-count-pill">{countLabel(recordings.length)}</small>
+              </div>
+              <div className="kd-rows" role="list">
+                {(showAllShiurim ? sortSeriesRecordings(recordings) : sortSeriesRecordings(recordings).slice(0, 12)).map((recording, idx) => (
+                  <SeriesRecordingRow
+                    key={recording.id}
+                    recording={recording}
+                    number={idx + 1}
+                    highlightTranscripts={highlightTranscripts}
+                  />
+                ))}
+              </div>
+              {recordings.length > 12 && (
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="kd-back-link"
+                    onClick={() => setShowAllShiurim((v) => !v)}
+                  >
+                    {showAllShiurim ? 'Show fewer shiurim' : `Show all ${recordings.length} shiurim`}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
     </>

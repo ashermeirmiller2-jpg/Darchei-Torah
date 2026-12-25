@@ -153,6 +153,34 @@ export default function RecordingDetailsPage() {
     const dur = Number(item.durationSeconds);
     return !(dur > 0 && dur < 15);
   }).sort((a, b) => b.sim - a.sim || a.recording.id.localeCompare(b.recording.id));
+  const seriesNav = (() => {
+    if (!recording) return { prev: null as Recording | null, next: null as Recording | null, label: '' };
+    const homeRecs = getInstantHome<{ recordings?: Recording[] }>()?.recordings || [];
+    const curCat = (recording.category || '').trim().toLowerCase();
+    const curRabbi = (recording.rabbiId || recording.rabbiName || '').trim().toLowerCase();
+    const siblings = homeRecs.filter((r) => {
+      if (!r || !r.id) return false;
+      const dur = Number(r.durationSeconds);
+      if (dur > 0 && dur < 15) return false;
+      const sameCat = curCat && (r.category || '').trim().toLowerCase() === curCat;
+      const sameRabbi = curRabbi && ((r.rabbiId || '').trim().toLowerCase() === curRabbi || (r.rabbiName || '').trim().toLowerCase() === curRabbi);
+      return sameCat && sameRabbi;
+    });
+    if (siblings.length < 2) return { prev: null as Recording | null, next: null as Recording | null, label: '' };
+    siblings.sort((a, b) => {
+      const ta = safeRecordingTimestamp((a as any).recordingDate || (a as any).englishDate);
+      const tb = safeRecordingTimestamp((b as any).recordingDate || (b as any).englishDate);
+      if (ta && tb && ta !== tb) return ta - tb;
+      return normalizeRecordingTitle(a.title).localeCompare(normalizeRecordingTitle(b.title), undefined, { numeric: true, sensitivity: 'base' });
+    });
+    const idx = siblings.findIndex((r) => r.id === recording.id);
+    if (idx < 0) return { prev: null as Recording | null, next: null as Recording | null, label: '' };
+    return {
+      prev: idx > 0 ? siblings[idx - 1] : null,
+      next: idx < siblings.length - 1 ? siblings[idx + 1] : null,
+      label: `${idx + 1} of ${siblings.length}`,
+    };
+  })();
   const title = normalizeRecordingTitle(recording?.title) || 'Recording';
   const queuedSet = recording ? [toListenerRecording(recording), ...related.map(toListenerRecording)] : [];
   const startStudyAudio = () => {
@@ -190,6 +218,29 @@ export default function RecordingDetailsPage() {
   const portraitHref = Platform.OS === 'web' && recording && recording.rabbiName && coverUrl && coverUrl === recording.rabbiPhotoUrl ? recordingBrowseHref('rabbis', recording.rabbiId) : undefined;
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.container}>
     <PublicHeader />
+    {recording && (
+      <View accessibilityLabel="Breadcrumbs" style={styles.breadcrumbs}>
+        <Link href="/" asChild><Pressable accessibilityRole="link"><Text style={styles.crumbLink}>Home</Text></Pressable></Link>
+        {recording.category && (
+          <>
+            <Text style={styles.crumbSep}>›</Text>
+            <Link href={((recording.categoryId ? `/categories/${encodeURIComponent(recording.categoryId)}` : `/search?q=${encodeURIComponent(recording.category)}`) as never)} asChild>
+              <Pressable accessibilityRole="link"><Text style={styles.crumbLink}>{recording.category}</Text></Pressable>
+            </Link>
+          </>
+        )}
+        {recording.rabbiName && recording.rabbiId && (
+          <>
+            <Text style={styles.crumbSep}>›</Text>
+            <Link href={`/rabbis/${encodeURIComponent(recording.rabbiId)}` as never} asChild>
+              <Pressable accessibilityRole="link"><Text style={styles.crumbLink}>{recording.rabbiName}</Text></Pressable>
+            </Link>
+          </>
+        )}
+        <Text style={styles.crumbSep}>›</Text>
+        <Text numberOfLines={1} style={styles.crumbCurrent}>{shiurSummary?.title || title}</Text>
+      </View>
+    )}
     {recording ? <>{portraitHref ? <Link href={portraitHref as never} asChild><Pressable accessibilityRole="link" accessibilityLabel={`Browse shiurim by ${recording.rabbiName}`} style={styles.cover}>{coverImage}</Pressable></Link> : <View style={styles.cover}>{coverImage}</View>}<Text style={styles.eyebrow}>RECORDING</Text><Text style={styles.title}>{shiurSummary?.title || title}</Text>{shiurSummary?.subtitle && <Text style={styles.summarySub}>{shiurSummary.subtitle}</Text>}<RecordingTopicLabel recording={recording} style={styles.folderLabel} /><RecordingRabbiLabel recording={recording} style={styles.meta} suffix={recording.durationSeconds && recording.durationSeconds > 0 ? ` · ${formatDuration(recording.durationSeconds)}` : ''} />{recording.hotlineId && <View style={styles.hotline}><Text style={styles.hotlineText}>Hotline ID · {recording.hotlineId}#</Text><Text style={styles.hotlineHint}>From the hotline menu, enter this ID and press #. You can also wait three seconds after the last digit.</Text></View>}{recording.description && <Text style={styles.description}>{recording.description}</Text>}</> : <View style={styles.detailsState}>
       <Text style={styles.eyebrow}>RECORDING</Text>
       <Text style={styles.title}>Recording</Text>
@@ -205,6 +256,27 @@ export default function RecordingDetailsPage() {
     <View style={styles.actions}>{recording && <><Pressable accessibilityRole="button" onPress={() => { play(toListenerRecording(recording), queuedSet, startAtParam > 0 ? startAtParam : undefined); if (Platform.OS === 'web' && startAtParam > 0 && hasFullTranscript(recording.id)) { studyController.open({ recordingId: recording.id, title, rabbi: recording.rabbiName || undefined, rabbiHref: recordingBrowseHref('rabbis', recording.rabbiId), storyRange, onPlay: startStudyAudio }); } }} style={styles.primary}><Text style={styles.primaryText}>{startAtParam > 0 ? `▶  Play from ${formatDuration(startAtParam)}` : '▶  Play recording'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ selected: isFavorite(recording.id) }} onPress={() => toggleFavorite(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>{isFavorite(recording.id) ? '★ Saved' : '☆ Save'}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => addToQueue(toListenerRecording(recording))} style={styles.secondary}><Text style={styles.secondaryText}>＋ Queue</Text></Pressable><Pressable accessibilityRole="button" onPress={() => triggerDownload(recording.id)} style={styles.secondary}><Text style={styles.secondaryText}>↓ Download</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share this shiur" onPress={() => void shareRecording()} style={styles.secondary}><Text style={styles.secondaryText}>{shareLabel}</Text></Pressable></>}
       {Platform.OS === 'web' && validId && (recording || !validId.startsWith('torahanytime-')) && <ShiurStudy key={validId} recordingId={validId} title={title} rabbi={recording?.rabbiName || undefined} rabbiHref={recordingBrowseHref('rabbis', recording?.rabbiId)} storyRange={storyRange} startOpen={study === 'transcript' || startAtParam > 0} onPlay={startStudyAudio} />}
     </View>{recording && showSkipButton && <Pressable accessibilityRole="button" accessibilityLabel={`Skip to shiur at ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`} onPress={() => { if (activeRecording?.id === recording.id) { seekTo(skipSeconds); if (!isPlaying) resumePlayback(); } else { play(toListenerRecording(recording), queuedSet, skipSeconds); } }} style={styles.skipButton}><Text style={styles.skipButtonText}>{`Skip to Shiur · ${Math.floor(skipSeconds / 60)}:${String(Math.floor(skipSeconds % 60)).padStart(2, '0')}`}</Text></Pressable>}
+    {recording && (seriesNav.prev || seriesNav.next) && (
+      <View style={styles.seriesNavRow}>
+        {seriesNav.prev ? (
+          <Link href={`/recordings/${encodeURIComponent(seriesNav.prev.id)}` as never} asChild>
+            <Pressable accessibilityRole="link" style={styles.seriesNavBtn}>
+              <Text style={styles.seriesNavLabel}>‹ Previous in series</Text>
+              <Text numberOfLines={1} style={styles.seriesNavTitle}>{normalizeRecordingTitle(seriesNav.prev.title)}</Text>
+            </Pressable>
+          </Link>
+        ) : <View style={{ flex: 1 }} />}
+        {seriesNav.label ? <Text style={styles.seriesNavCount}>{seriesNav.label}</Text> : null}
+        {seriesNav.next ? (
+          <Link href={`/recordings/${encodeURIComponent(seriesNav.next.id)}` as never} asChild>
+            <Pressable accessibilityRole="link" style={[styles.seriesNavBtn, { alignItems: 'flex-end' }]}>
+              <Text style={styles.seriesNavLabel}>Next in series ›</Text>
+              <Text numberOfLines={1} style={styles.seriesNavTitle}>{normalizeRecordingTitle(seriesNav.next.title)}</Text>
+            </Pressable>
+          </Link>
+        ) : <View style={{ flex: 1 }} />}
+      </View>
+    )}
     {Platform.OS === 'web' && recording && chapters.length > 0 && (
       <View style={styles.chaptersBox}>
         <Text style={styles.chaptersHeading}>Chapters</Text>
@@ -307,4 +379,4 @@ export default function RecordingDetailsPage() {
     )}
     </SafeAreaView>;}
   function formatDuration(seconds: number) { return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`; }
-  const styles = StyleSheet.create({ hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginTop: 24, marginBottom: 24, maxWidth: 280, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 }, summarySub: { color: design.colors.muted, fontSize: 16, lineHeight: 24, marginTop: 8 }, chaptersBox: { marginTop: 22, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface }, chaptersHeading: { color: design.colors.ink, fontSize: 14, fontWeight: '800', marginBottom: 10, letterSpacing: 0.3 }, chaptersList: { gap: 7 }, chapterPill: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: design.colors.canvas, borderWidth: 1, borderColor: design.colors.border }, chapterTime: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'], minWidth: 42 }, chapterLabel: { color: design.colors.ink, fontSize: 13.5, fontWeight: '600', flex: 1 }, relatedBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 }, relatedBadge: { color: design.colors.accentInk, backgroundColor: design.colors.tint, fontSize: 10.5, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }, relatedMetaInline: { color: design.colors.muted, fontSize: 12 } });
+  const styles = StyleSheet.create({ breadcrumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 12, marginBottom: 4 }, crumbLink: { color: design.colors.accentInk, fontSize: 13, fontWeight: '600' }, crumbSep: { color: design.colors.muted, fontSize: 13 }, crumbCurrent: { color: design.colors.muted, fontSize: 13, fontWeight: '600', flexShrink: 1 }, seriesNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 18 }, seriesNavBtn: { flex: 1, minWidth: 160, backgroundColor: design.colors.surface, borderColor: design.colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, gap: 2 }, seriesNavLabel: { color: design.colors.accentInk, fontSize: 11.5, fontWeight: '700', letterSpacing: 0.2 }, seriesNavTitle: { color: design.colors.ink, fontSize: 13.5, fontWeight: '600' }, seriesNavCount: { color: design.colors.muted, fontSize: 12, fontWeight: '700' }, hotline: { marginTop: 16, padding: 14, borderRadius: 12, backgroundColor: design.colors.tint, borderColor: design.colors.border, borderWidth: 1 }, hotlineText: { color: design.colors.accentInk, fontWeight: '700', fontSize: 14 }, hotlineHint: { color: design.colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 }, safe: { backgroundColor: design.colors.canvas, flex: 1 }, detailsState: { paddingVertical: 14 }, detailLoader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 18 }, stateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' }, cover: { alignSelf: 'center', backgroundColor: design.colors.tint, borderRadius: 26, height: 280, marginTop: 24, marginBottom: 24, maxWidth: 280, overflow: 'hidden', width: '100%' }, coverFallback: { color: design.colors.accent, fontSize: 28, fontWeight: '800', textAlign: 'center', marginTop: 100 }, eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800' , letterSpacing: 1.5 }, title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 36, fontWeight: '400', letterSpacing: -0.8, lineHeight: 45, marginTop: 12 }, folderLabel: { color: design.colors.accentInk, fontSize: 12, fontWeight: '700', marginTop: 4 }, meta: { color: design.colors.accent, marginTop: 8 }, date: { color: design.colors.muted, fontSize: 13, marginTop: 6 }, description: { color: design.colors.muted, fontSize: 15, lineHeight: 23, marginTop: 22 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 26 }, primary: { backgroundColor: design.colors.accent, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14 }, primaryText: { color: design.colors.surface, fontWeight: '800' }, secondary: { borderColor: design.colors.border, borderRadius: 10, borderWidth: 1, backgroundColor: design.colors.surface, paddingHorizontal: 15, paddingVertical: 12 }, secondaryText: { color: design.colors.ink, fontWeight: '700' }, skipButton: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, marginTop: 18, paddingHorizontal: 16, paddingVertical: 10 }, skipButtonText: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', letterSpacing: 0.2 }, heading: { color: design.colors.ink, fontSize: 20, fontWeight: '800', marginTop: 34 }, related: { borderBottomColor: design.colors.border, borderBottomWidth: 1, paddingVertical: 14 }, relatedTitle: { color: design.colors.ink, fontWeight: '700' }, relatedMeta: { color: design.colors.muted, fontSize: 12, marginTop: 4 }, summarySub: { color: design.colors.muted, fontSize: 16, lineHeight: 24, marginTop: 8 }, chaptersBox: { marginTop: 22, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: design.colors.border, backgroundColor: design.colors.surface }, chaptersHeading: { color: design.colors.ink, fontSize: 14, fontWeight: '800', marginBottom: 10, letterSpacing: 0.3 }, chaptersList: { gap: 7 }, chapterPill: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: design.colors.canvas, borderWidth: 1, borderColor: design.colors.border }, chapterTime: { color: design.colors.accentInk, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'], minWidth: 42 }, chapterLabel: { color: design.colors.ink, fontSize: 13.5, fontWeight: '600', flex: 1 }, relatedBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5 }, relatedBadge: { color: design.colors.accentInk, backgroundColor: design.colors.tint, fontSize: 10.5, fontWeight: '800', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }, relatedMetaInline: { color: design.colors.muted, fontSize: 12 } });

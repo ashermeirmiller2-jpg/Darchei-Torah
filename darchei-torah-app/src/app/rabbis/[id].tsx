@@ -123,7 +123,17 @@ export default function RabbiProfile() {
     finally { setResuming(false); }
   }
   const needle = folderQuery.trim().toLocaleLowerCase();
-  const folders = useMemo(() => (level?.folders || []).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle)), [level?.folders, needle]);
+  const folders = useMemo(() => {
+    const filtered = (level?.folders || []).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle));
+    return [...filtered].sort((a, b) => {
+      const aYear = /^57\d{2}$/.test(a.name.trim()) ? Number(a.name.trim()) : 0;
+      const bYear = /^57\d{2}$/.test(b.name.trim()) ? Number(b.name.trim()) : 0;
+      if (aYear && bYear) return bYear - aYear;
+      if (aYear && !bYear) return -1;
+      if (!aYear && bYear) return 1;
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }, [level?.folders, needle]);
   const recordings = useMemo(() => (level?.recordings || []).filter((item) => !needle || normalizeRecordingTitle(item.title).toLocaleLowerCase().includes(needle)), [level?.recordings, needle]);
   useEffect(() => {
     if (Platform.OS !== 'web') return;

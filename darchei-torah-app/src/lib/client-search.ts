@@ -5,6 +5,10 @@ const naturalCompare = new Intl.Collator('en', { numeric: true, sensitivity: 'ba
 const aliases: Record<string, string> = {
   shabbos: 'shabbat',
   shabbath: 'shabbat',
+  shabes: 'shabbat',
+  shabbes: 'shabbat',
+  shabos: 'shabbat',
+  shabbas: 'shabbat',
   halachah: 'halacha',
   halakha: 'halacha',
   chanukah: 'hanukkah',
@@ -12,14 +16,49 @@ const aliases: Record<string, string> = {
   chanukkah: 'hanukkah',
   chanookah: 'hanukkah',
   sukkos: 'sukkot',
+  succos: 'sukkot',
   tefillin: 'tefilin',
   kiddushin: 'kidushin',
   tefillah: 'tefila',
+  bikiyus: 'bekiyus',
+  bekius: 'bekiyus',
+  bikius: 'bekiyus',
+  bekiyos: 'bekiyus',
+  iyyun: 'iyun',
+  biyun: 'iyun',
+  chazakah: 'chazaka',
+  chazoko: 'chazaka',
+  berachos: 'berakhot',
+  brachos: 'berakhot',
+  brochos: 'berakhot',
+  berachot: 'berakhot',
+  baba: 'bava',
+  kesubos: 'ketubot',
+  ketuvos: 'ketubot',
+  yevamos: 'yevamot',
+  shavuos: 'shavuot',
+  makkos: 'makkot',
   // Common Hebrew terms so Library search finds them alongside English
   'חלום': 'dream',
   'חלומות': 'dream',
   'שבת': 'shabbat',
   'קידושין': 'kidushin',
+  'קדושין': 'kidushin',
+  'בבא': 'bava',
+  'מציעא': 'metzia',
+  'בתרא': 'batra',
+  'קמא': 'kamma',
+  'ברכות': 'berakhot',
+  'פסחים': 'pesachim',
+  'סוכה': 'sukkah',
+  'גיטין': 'gittin',
+  'כתובות': 'ketubot',
+  'יבמות': 'yevamot',
+  'קנין': 'kinyan',
+  'קניין': 'kinyan',
+  'חזקה': 'chazaka',
+  'עיון': 'iyun',
+  'בקיאות': 'bekiyus',
   'תשובה': 'teshuva',
   'תפילה': 'tefila',
   'תפלה': 'tefila',
@@ -34,6 +73,9 @@ const aliases: Record<string, string> = {
   'וישב': 'vayeshev',
   'שמות': 'shemos',
   'בראשית': 'bereshit',
+  'רמבם': 'rambam',
+  'רמבן': 'ramban',
+  'רשי': 'rashi',
 };
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'on', 'about', 'by', 'with', 'and', 'of', 'shiur', 'shiurim', 'rabbi', 'rav', 'reb']);
@@ -193,6 +235,7 @@ export type SearchOptions = {
   rabbi?: string;
   category?: string;
   collection?: string;
+  series?: string;
   duration?: string;
   sort?: string;
   from?: string;
@@ -200,7 +243,7 @@ export type SearchOptions = {
 };
 
 export function searchCatalogLocal(recordings: any[], collections: any[] = [], options: SearchOptions = {}) {
-  const query = String(options.q || '').slice(0, 200).trim();
+  const query = String(options.q || '').replace(/[“”„‟]/g, '"').slice(0, 200).trim();
   const indexed = getIndexedRows(recordings, collections);
 
   if (
@@ -208,6 +251,7 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
     !options.rabbi &&
     !options.category &&
     !options.collection &&
+    !options.series &&
     !options.duration &&
     !options.from &&
     !options.to &&
@@ -236,10 +280,20 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
       ensureRowSearchText(row);
       const fieldWords = row.fieldWords!;
       const fields = row.fields!;
-      if (phrases.length && !phrases.every((phrase) => row.text!.includes(phrase))) continue;
+      if (phrases.length && !phrases.every((phrase) => !phrase || row.text!.includes(phrase))) continue;
       let score = 0;
       let approximate = false;
       let ok = true;
+      if (!terms.length && phrases.length) {
+        // Pure quoted-phrase search: score matches based on which field contains the phrase.
+        for (const phrase of phrases) {
+          if (!phrase) continue;
+          if (fields[0].includes(phrase)) score += 24;
+          else if (fields[1].includes(phrase)) score += 16;
+          else if (fields[2].includes(phrase)) score += 12;
+          else score += 6;
+        }
+      }
       for (const term of terms) {
         let points = 0;
         for (let index = 0; index < fieldWords.length; index++) {
@@ -281,7 +335,8 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
   const normRabbiFilter = options.rabbi ? normalizeSearchText(options.rabbi) : '';
   const normCatFilter = options.category ? normalizeSearchText(options.category) : '';
   const normColFilter = options.collection ? normalizeSearchText(options.collection) : '';
-  const needsNorm = Boolean(normRabbiFilter || normCatFilter || normColFilter);
+  const normSeriesTerms = options.series ? normalizeSearchText(options.series).split(' ').filter(Boolean) : [];
+  const needsNorm = Boolean(normRabbiFilter || normCatFilter || normColFilter || normSeriesTerms.length);
 
   const selected = rows.filter(({ row }) => {
     if (needsNorm) {
@@ -289,6 +344,11 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
       if (normRabbiFilter && row.normRabbi !== normRabbiFilter) return false;
       if (normCatFilter && !row.normCategories!.includes(normCatFilter)) return false;
       if (normColFilter && !row.normGroups!.includes(normColFilter)) return false;
+      if (normSeriesTerms.length) {
+        ensureRowSearchText(row);
+        const seriesHay = `${row.normCategories!.join(' ')} ${row.normGroups!.join(' ')} ${row.fields![0]}`;
+        if (!normSeriesTerms.every((t) => seriesHay.includes(t))) return false;
+      }
     }
     const seconds = Number(row.recording.durationSeconds);
     if (options.duration === 'short' && !(seconds > 0 && seconds <= 1200)) return false;
