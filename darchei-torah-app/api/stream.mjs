@@ -1,13 +1,11 @@
-// Redirects audio requests to the Cloudflare Worker audio cache instead of
-// proxying audio bytes through Vercel. Audio bytes flow through the
-// Cloudflare chunk cache (free, unmetered), not Vercel (Fast Origin Transfer
-// quota); the worker falls back to Render on error and serves 206 byte ranges
-// and CORS headers directly. Do not reintroduce proxying or no-store byte
-// streaming here.
+// Redirects audio requests directly to the upstream Render origin instead of
+// proxying audio bytes through Vercel. Audio bytes must not flow through
+// Vercel (Fast Origin Transfer); upstream serves 206 ranges and CORS headers
+// directly. Do not reintroduce proxying or no-store byte streaming here.
 
 export const config = { runtime: 'edge' };
 
-const UPSTREAM = 'https://shivti-audio.ashermiller.workers.dev';
+const UPSTREAM = 'https://darchei-torah.onrender.com';
 const VALID_ID = /^[-A-Za-z0-9_:]{1,180}$/;
 
 export default async function handler(req) {
@@ -35,7 +33,7 @@ export default async function handler(req) {
     return new Response('Invalid recording ID', { status: 400 });
   }
 
-  const target = UPSTREAM + '/stream?id=' + encodeURIComponent(id);
+  const target = UPSTREAM + '/api/recordings/' + encodeURIComponent(id);
 
   return new Response(null, {
     status: 307,
