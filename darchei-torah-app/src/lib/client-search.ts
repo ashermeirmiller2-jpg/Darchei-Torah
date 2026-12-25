@@ -1,6 +1,14 @@
+import { safeRecordingTimestamp } from './public-recordings';
+
+const naturalCompare = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+
 const aliases: Record<string, string> = {
   shabbos: 'shabbat',
   shabbath: 'shabbat',
+  shabes: 'shabbat',
+  shabbes: 'shabbat',
+  shabos: 'shabbat',
+  shabbas: 'shabbat',
   halachah: 'halacha',
   halakha: 'halacha',
   chanukah: 'hanukkah',
@@ -8,9 +16,66 @@ const aliases: Record<string, string> = {
   chanukkah: 'hanukkah',
   chanookah: 'hanukkah',
   sukkos: 'sukkot',
+  succos: 'sukkot',
   tefillin: 'tefilin',
   kiddushin: 'kidushin',
   tefillah: 'tefila',
+  bikiyus: 'bekiyus',
+  bekius: 'bekiyus',
+  bikius: 'bekiyus',
+  bekiyos: 'bekiyus',
+  iyyun: 'iyun',
+  biyun: 'iyun',
+  chazakah: 'chazaka',
+  chazoko: 'chazaka',
+  berachos: 'berakhot',
+  brachos: 'berakhot',
+  brochos: 'berakhot',
+  berachot: 'berakhot',
+  baba: 'bava',
+  kesubos: 'ketubot',
+  ketuvos: 'ketubot',
+  yevamos: 'yevamot',
+  shavuos: 'shavuot',
+  makkos: 'makkot',
+  // Common Hebrew terms so Library search finds them alongside English
+  'חלום': 'dream',
+  'חלומות': 'dream',
+  'שבת': 'shabbat',
+  'קידושין': 'kidushin',
+  'קדושין': 'kidushin',
+  'בבא': 'bava',
+  'מציעא': 'metzia',
+  'בתרא': 'batra',
+  'קמא': 'kamma',
+  'ברכות': 'berakhot',
+  'פסחים': 'pesachim',
+  'סוכה': 'sukkah',
+  'גיטין': 'gittin',
+  'כתובות': 'ketubot',
+  'יבמות': 'yevamot',
+  'קנין': 'kinyan',
+  'קניין': 'kinyan',
+  'חזקה': 'chazaka',
+  'עיון': 'iyun',
+  'בקיאות': 'bekiyus',
+  'תשובה': 'teshuva',
+  'תפילה': 'tefila',
+  'תפלה': 'tefila',
+  'חנוכה': 'hanukkah',
+  'פסח': 'pesach',
+  'פורים': 'purim',
+  'סוכות': 'sukkot',
+  'יוסף': 'yosef',
+  'ויגש': 'vayigash',
+  'ויחי': 'vayechi',
+  'מקץ': 'miketz',
+  'וישב': 'vayeshev',
+  'שמות': 'shemos',
+  'בראשית': 'bereshit',
+  'רמבם': 'rambam',
+  'רמבן': 'ramban',
+  'רשי': 'rashi',
 };
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'on', 'about', 'by', 'with', 'and', 'of', 'shiur', 'shiurim', 'rabbi', 'rav', 'reb']);
@@ -125,7 +190,13 @@ function getIndexedRows(recordings: any[], collections: any[]): IndexedRow[] {
   const rabbiSet = new Set<string>();
   const categorySet = new Set<string>();
   const collectionSet = new Set<string>();
-  cachedRows = recordings.map((recording) => {
+  cachedRows = recordings
+    // Hide corrupted/test 0:06 junk recordings from search
+    .filter((recording) => {
+      const dur = Number(recording?.durationSeconds);
+      return !(dur > 0 && dur < 15);
+    })
+    .map((recording) => {
     const categories = [...new Set([recording.category, ...(recording.categoryPath || []).map((item: any) => item.name)].filter(Boolean))] as string[];
     const groups = memberships.get(recording.id) || (recording.collection ? [recording.collection] : []);
     if (recording.rabbiName) rabbiSet.add(recording.rabbiName);
@@ -136,7 +207,7 @@ function getIndexedRows(recordings: any[], collections: any[]): IndexedRow[] {
       recording,
       categories,
       groups,
-      dateMs: Date.parse(dateStr) || 0,
+      dateMs: safeRecordingTimestamp(dateStr),
       dateStr,
     };
   });
@@ -164,6 +235,7 @@ export type SearchOptions = {
   rabbi?: string;
   category?: string;
   collection?: string;
+  series?: string;
   duration?: string;
   sort?: string;
   from?: string;
@@ -171,7 +243,7 @@ export type SearchOptions = {
 };
 
 export function searchCatalogLocal(recordings: any[], collections: any[] = [], options: SearchOptions = {}) {
-  const query = String(options.q || '').slice(0, 200).trim();
+  const query = String(options.q || '').replace(/[“”„‟]/g, '"').slice(0, 200).trim();
   const indexed = getIndexedRows(recordings, collections);
 
   if (
@@ -179,6 +251,7 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
     !options.rabbi &&
     !options.category &&
     !options.collection &&
+    !options.series &&
     !options.duration &&
     !options.from &&
     !options.to &&
@@ -207,10 +280,20 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
       ensureRowSearchText(row);
       const fieldWords = row.fieldWords!;
       const fields = row.fields!;
-      if (phrases.length && !phrases.every((phrase) => row.text!.includes(phrase))) continue;
+      if (phrases.length && !phrases.every((phrase) => !phrase || row.text!.includes(phrase))) continue;
       let score = 0;
       let approximate = false;
       let ok = true;
+      if (!terms.length && phrases.length) {
+        // Pure quoted-phrase search: score matches based on which field contains the phrase.
+        for (const phrase of phrases) {
+          if (!phrase) continue;
+          if (fields[0].includes(phrase)) score += 24;
+          else if (fields[1].includes(phrase)) score += 16;
+          else if (fields[2].includes(phrase)) score += 12;
+          else score += 6;
+        }
+      }
       for (const term of terms) {
         let points = 0;
         for (let index = 0; index < fieldWords.length; index++) {
@@ -252,7 +335,8 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
   const normRabbiFilter = options.rabbi ? normalizeSearchText(options.rabbi) : '';
   const normCatFilter = options.category ? normalizeSearchText(options.category) : '';
   const normColFilter = options.collection ? normalizeSearchText(options.collection) : '';
-  const needsNorm = Boolean(normRabbiFilter || normCatFilter || normColFilter);
+  const normSeriesTerms = options.series ? normalizeSearchText(options.series).split(' ').filter(Boolean) : [];
+  const needsNorm = Boolean(normRabbiFilter || normCatFilter || normColFilter || normSeriesTerms.length);
 
   const selected = rows.filter(({ row }) => {
     if (needsNorm) {
@@ -260,6 +344,11 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
       if (normRabbiFilter && row.normRabbi !== normRabbiFilter) return false;
       if (normCatFilter && !row.normCategories!.includes(normCatFilter)) return false;
       if (normColFilter && !row.normGroups!.includes(normColFilter)) return false;
+      if (normSeriesTerms.length) {
+        ensureRowSearchText(row);
+        const seriesHay = `${row.normCategories!.join(' ')} ${row.normGroups!.join(' ')} ${row.fields![0]}`;
+        if (!normSeriesTerms.every((t) => seriesHay.includes(t))) return false;
+      }
     }
     const seconds = Number(row.recording.durationSeconds);
     if (options.duration === 'short' && !(seconds > 0 && seconds <= 1200)) return false;
@@ -271,11 +360,14 @@ export function searchCatalogLocal(recordings: any[], collections: any[] = [], o
   });
 
   selected.sort((a, b) => {
-    if (options.sort === 'title') return String(a.row.recording.title || '').localeCompare(String(b.row.recording.title || ''));
-    if (options.sort === 'shortest') return (Number(a.row.recording.durationSeconds) || Infinity) - (Number(b.row.recording.durationSeconds) || Infinity);
-    if (options.sort === 'oldest') return a.row.dateMs - b.row.dateMs;
-    if (options.sort === 'newest') return b.row.dateMs - a.row.dateMs;
-    return b.score - a.score || b.row.dateMs - a.row.dateMs;
+    const titleA = String(a.row.recording.title || '');
+    const titleB = String(b.row.recording.title || '');
+    if (options.sort === 'title') return naturalCompare(titleA, titleB) || String(a.row.recording.id || '').localeCompare(String(b.row.recording.id || ''));
+    if (options.sort === 'shortest') return (Number(a.row.recording.durationSeconds) || Infinity) - (Number(b.row.recording.durationSeconds) || Infinity) || naturalCompare(titleA, titleB);
+    if (options.sort === 'oldest') return a.row.dateMs - b.row.dateMs || naturalCompare(titleA, titleB);
+    if (options.sort === 'newest') return b.row.dateMs - a.row.dateMs || naturalCompare(titleA, titleB);
+    // Natural numeric sort as tie-breaker so Kiddushin 1, 2, 10, 11, 20 stay in proper order!
+    return b.score - a.score || (query ? naturalCompare(titleA, titleB) : b.row.dateMs - a.row.dateMs) || String(a.row.recording.id || '').localeCompare(String(b.row.recording.id || ''));
   });
 
   return {

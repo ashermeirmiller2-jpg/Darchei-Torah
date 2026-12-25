@@ -8,6 +8,10 @@ export function warmAudioSource(_source: AudioSource, _preload: 'metadata' | 'au
   // Native platforms stream directly via expo-audio.
 }
 
+export function warmAudioAtPosition(_source: AudioSource, _startSec: number, _durationSec?: number) {
+  // Native platforms stream directly via expo-audio.
+}
+
 export function warmAudioBatch(
   _sources: AudioSource[],
   _options?: { decodeLimit?: number; headLimit?: number },

@@ -20,7 +20,15 @@ export function StackBrowser<T extends {id:string;title?:string}>({items,render,
     <View style={s.header}>
       {cover && <Image source={apiUrl(cover)} contentFit="cover" style={s.image}/>}
       <View style={s.copy}><Text style={s.kicker}>SHIUR COLLECTION</Text><Text accessibilityRole="header" style={s.heading}>{title}</Text><Text style={s.caption}>{items.length} shiurim</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close collection" onPress={onClose} style={s.close}><Text style={s.closeText}>×</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close collection" onPress={onClose} style={s.close}>
+        {Platform.OS === 'web' ? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" style={{ display: 'block' }}>
+            <path d="M6 6L18 18M18 6L6 18" />
+          </svg>
+        ) : (
+          <Text style={s.closeText}>×</Text>
+        )}
+      </Pressable>
     </View>
     <TextInput accessibilityLabel="Search this collection" placeholder="Search titles in this collection" placeholderTextColor="#526c70" style={s.input} value={query} onChangeText={v=>{setQuery(v);setLimit(24);}}/>
     <Text accessibilityLiveRegion="polite" style={s.count}>{query.trim()?matches.length+' matches':'All shiurim'}</Text>
@@ -59,7 +67,7 @@ const s=StyleSheet.create({
   header:{padding:18,backgroundColor:'#123e44',flexDirection:'row',alignItems:'center',gap:12},
   copy:{flex:1},image:{height:64,width:64,borderRadius:12,backgroundColor:'#26575a'},kicker:{color:'#aee0d1',fontSize:10,fontWeight:'800',letterSpacing:1.5},
   heading:{color:'#fff',fontWeight:'700',fontSize:23},caption:{color:'#d1e6df',marginTop:3},
-  close:{width:44,height:44,justifyContent:'center',alignItems:'center',borderRadius:22,backgroundColor:'#28555b'},closeText:{fontSize:26,color:'#fff'},
+  close:{width:44,height:44,justifyContent:'center',alignItems:'center',borderRadius:22,backgroundColor:'#28555b'},closeText:{fontSize:26,lineHeight:26,color:'#fff',includeFontPadding:false,textAlign:'center',textAlignVertical:'center'},
   input:{marginHorizontal:16,marginTop:14,minHeight:46,paddingHorizontal:12,backgroundColor:'#e7f0ed',borderRadius:10,color:'#153847'},
   count:{color:'#466268',fontWeight:'600',marginHorizontal:16,marginVertical:10},
   row:{borderBottomWidth:1,borderColor:'#dbe8e3',paddingVertical:10},

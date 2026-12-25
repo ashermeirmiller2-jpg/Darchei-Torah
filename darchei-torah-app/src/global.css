@@ -74,7 +74,10 @@ input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
   outline-offset: 0;
   box-shadow: inset 0 -2px #087f83;
 }
-:is(button, [role="button"])[data-testid="public-search-action"],
+:is(button, [role="button"])[data-testid="public-search-action"] {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 :has(> input[aria-label="Search shiurim"]) > :is([aria-label="Search"], [aria-label="Clear search"]) {
   background: transparent;
   border: 0;
@@ -125,14 +128,14 @@ input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
 .rg-action{margin-top:auto;font-size:13px;font-weight:650;color:#14635d}
 .rg-action span{margin-left:4px;font-size:17px}
 .rg-card:hover{border-color:#6aa6a0;box-shadow:0 7px 18px #14304a18}
-@media(max-width:600px){.rg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.rg-card strong{font-size:17px}.rg-tools label{flex-basis:100%}.rg select{height:38px}.rg-nav{gap:5px}.rg button{width:34px;height:34px}.rg-nav a{padding:0 10px;height:38px}.rg h2{font-size:26px}}
+@media(max-width:600px){.rg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.rg-card strong{font-size:17px}.rg-tools label{flex-basis:100%}.rg select{height:40px;line-height:normal;padding:0 12px}.rg-nav{gap:5px}.rg button{width:34px;height:34px}.rg-nav a{padding:0 10px;height:38px}.rg h2{font-size:26px}}
 
 .ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:15px}
 .ct-tiles a.ct-tile{isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;position:relative;text-decoration:none;overflow:hidden;white-space:normal;padding:22px;border-radius:20px;background:var(--tone);color:white;font:500 14px system-ui;min-height:172px;box-sizing:border-box}
 .ct-tone0{--tone:#133d55}.ct-tone1{--tone:#126762}.ct-tone2{--tone:#54507a}.ct-tone3{--tone:#804936}
 .ct-tiles a.ct-tile:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse at 115% 120%,transparent 0 10px,#fff2 11px,transparent 12px);mask-image:linear-gradient(110deg,transparent 35%,black)}
 .ct-icon{background:#ffffff21;display:grid;place-items:center;width:45px;height:45px;border-radius:14px;overflow:hidden;margin-bottom:20px}
-.ct-icon img{width:100%;height:100%;object-fit:cover}
+.ct-icon img{width:100%;height:100%;object-fit:cover;object-position:center top}
 .ct-tile strong{font:normal 26px/1.12 Georgia,serif;overflow-wrap:anywhere;max-width:100%}
 .ct-tile .ct-arrow{position:absolute;right:20px;top:18px;font-size:22px}
 .ct-tile small,.ct-summary{font:500 13px/1.4 system-ui;color:#fff;margin-top:6px}
@@ -184,4 +187,34 @@ input:is([aria-label="Search shiurim"], [data-testid="public-search-input"],
 .ct-portions b{font-size:18px}.ct-portions span[lang=he]{font-size:16px}
 .ct-page h2{font-size:25px}.ct-tools input{flex-basis:100%;padding-inline:6px}.ct-tools select{flex:1 1 115px;min-width:0}.ct-week{flex:1 1 100%}
 .ct-page .ct-books button{padding-inline:12px}.ct-tools,.ct-books{gap:7px}
+}
+.kd-back-link{font:650 14px system-ui;color:#086864;text-decoration:none;padding:9px 14px;border-radius:10px;background:#e4f2f0;display:inline-flex;align-items:center}
+.kd-back-link:hover{background:#d4ebe8}
+.kd-speakers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;margin-top:20px}
+.kd-speaker-item,.kd-series-item{direction:ltr;display:flex;align-items:center;gap:14px;padding:15px 18px;background:#fff;border:1px solid #dce6ec;border-radius:14px;text-decoration:none;color:#16344c;transition:border-color .15s,background .15s}
+.kd-speaker-item:hover,.kd-series-item:hover{background:#eef7f6;border-color:#7bb8af}
+.kd-avatar{width:46px;height:46px;border-radius:50%;background:#e4f2f0;color:#086864;font:700 15px system-ui;display:grid;place-items:center;overflow:hidden;flex-shrink:0}
+.kd-avatar img{width:100%;height:100%;object-fit:cover;object-position:center top}
+.kd-speaker-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left}
+.kd-speaker-info strong,.kd-series-item strong{font:650 16px/1.3 system-ui;color:#16344c;overflow-wrap:anywhere;text-align:left}
+.kd-speaker-info small,.kd-series-item span{font:500 13px system-ui;color:#526a7b}
+.kd-chevron{font:600 18px system-ui;color:#086864;flex-shrink:0}
+.kd-count-pill{font:600 13px system-ui;color:#526a7b}
+.kd-series-list{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.kd-series-item{justify-content:space-between}
+.kd-series-item>div{display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left}
+.kd-rows{display:flex;flex-direction:column;background:#fff;border:1px solid #dce6ec;border-radius:16px;overflow:hidden;margin-top:16px}
+.kd-row{direction:ltr;display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid #edf2f6;transition:background .12s}
+.kd-row:last-child{border-bottom:0}
+.kd-row:hover{background:#f7fbfb}
+.kd-num{min-width:36px;height:36px;padding:0 8px;border-radius:10px;background:#e8f4f3;color:#086864;font:700 14px/36px system-ui;text-align:center;font-variant-numeric:tabular-nums;flex-shrink:0}
+.kd-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-decoration:none;text-align:left}
+.kd-row-title{font:650 15px/1.35 system-ui;color:#16344c;overflow-wrap:anywhere;text-align:left}
+.kd-row-main:hover .kd-row-title{color:#086864;text-decoration:underline}
+.kd-row-sub{font:500 12.5px/1.35 system-ui;color:#546a7b;overflow-wrap:anywhere}
+.kd-row-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.kd-dur{font:600 13px system-ui;color:#526a7b;font-variant-numeric:tabular-nums;margin-right:4px}
+@media(max-width:650px){
+.kd-row{flex-wrap:wrap;gap:10px;padding:12px}
+.kd-row-actions{width:100%;justify-content:flex-end;padding-left:46px}
 }

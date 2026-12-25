@@ -34,11 +34,18 @@ function readStoredFullCatalog(): SnapshotCatalog | null {
 }
 
 function writeStoredFullCatalog(snapshot: SnapshotCatalog) {
-  try {
-    if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
-    localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(snapshot));
-  } catch {
-    // Ignore quota errors.
+  if (Platform.OS !== 'web' || typeof localStorage === 'undefined') return;
+  const persist = () => {
+    try {
+      localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore quota errors.
+    }
+  };
+  if (typeof window !== 'undefined' && typeof (window as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback === 'function') {
+    (window as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(persist, { timeout: 2500 });
+  } else {
+    setTimeout(persist, 800);
   }
 }
 

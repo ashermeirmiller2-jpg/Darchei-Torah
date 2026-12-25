@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { safeRecordingTimestamp } from '@/lib/public-recordings';
 
 type Sortable = { title?:string; name?:string; recordedAt?:string|null; recordingDate?:string|null; createdTime?:string|null; durationSeconds?:number|null };
 const options = [['recent','Most recent'],['oldest','Oldest first'],['title','Title A–Z'],['duration','Shortest first']] as const;
@@ -7,8 +8,8 @@ type Order = typeof options[number][0];
 
 function timestamp(recording:Sortable) {
   for (const value of [recording.recordingDate,recording.recordedAt,recording.createdTime]) {
-    const time=Date.parse(value || '');
-    if (Number.isFinite(time)) return time;
+    const time=safeRecordingTimestamp(value);
+    if (time > 0) return time;
   }
   return null;
 }

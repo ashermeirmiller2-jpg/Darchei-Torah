@@ -31,7 +31,7 @@ export type PlatformAudioPlayer = {
 const MAX_WARM_POOL = 8;
 const warmPool = new Map<string, HTMLAudioElement>();
 const MAX_WARMED_HEADS = 180;
-const MAX_HEAD_CONCURRENCY = 3;
+const MAX_HEAD_CONCURRENCY = 2;
 const warmedHeads = new Set<string>();
 const pendingHeadQueue: string[] = [];
 let activeHeadFetches = 0;
@@ -57,12 +57,26 @@ function safeDuration(duration: number): number {
   return Number.isFinite(duration) && duration > 0 ? duration : 0;
 }
 
-function resolveChunkHeadUrl(uri: string): string | null {
+const AUDIO_WORKER_ORIGIN = 'https://shivti-audio.ashermiller.workers.dev';
+const warmedRanges = new Set<string>();
+const knownTotalBytes = new Map<string, number>();
+
+function parseTotalBytesFromRange(header: string | null): number {
+  if (!header) return 0;
+  const m = /\/(\d+)$/.exec(header.trim());
+  return m ? Number(m[1]) : 0;
+}
+
+function resolveWorkerStreamUrl(uri: string): string | null {
   try {
-    const parsed = new URL(uri, typeof window !== 'undefined' ? window.location.href : 'https://shivti.vercel.app');
+    const parsed = new URL(uri, typeof window !== 'undefined' ? window.location.href : 'https://shivti3.vercel.app');
+    if (parsed.hostname === 'shivti-audio.ashermiller.workers.dev' && parsed.pathname === '/stream') {
+      const id = parsed.searchParams.get('id');
+      if (id) return `${AUDIO_WORKER_ORIGIN}/stream?id=${encodeURIComponent(id)}`;
+    }
     if (parsed.pathname === '/api/stream') {
       const id = parsed.searchParams.get('id');
-      if (id) return `${parsed.origin}/api/audio-chunk?id=${encodeURIComponent(id)}&start=0`;
+      if (id) return `${AUDIO_WORKER_ORIGIN}/stream?id=${encodeURIComponent(id)}`;
     }
   } catch {
     // Ignore invalid URL.
@@ -70,12 +84,20 @@ function resolveChunkHeadUrl(uri: string): string | null {
   return null;
 }
 
+function resolveChunkHeadUrl(uri: string): string | null {
+  // Never fetch from Vercel /api/audio-chunk; always warm the Cloudflare Worker directly.
+  return resolveWorkerStreamUrl(uri);
+}
+
 function pumpHeadQueue() {
   while (activeHeadFetches < MAX_HEAD_CONCURRENCY && pendingHeadQueue.length > 0) {
     const headUrl = pendingHeadQueue.shift();
     if (!headUrl) continue;
     activeHeadFetches += 1;
-    fetch(headUrl, { priority: 'low' } as RequestInit)
+    fetch(headUrl, {
+      priority: 'low',
+      headers: { Range: 'bytes=0-65535' },
+    } as RequestInit)
       .then((res) => res.arrayBuffer().catch(() => null))
       .catch(() => null)
       .finally(() => {
@@ -96,6 +118,65 @@ function prefetchAudioHeadUri(uri: string) {
   warmedHeads.add(headUrl);
   pendingHeadQueue.push(headUrl);
   pumpHeadQueue();
+}
+
+/**
+ * Warm the audio header, an HTMLAudioElement metadata handle, AND the exact
+ * byte range near startSec directly on the Cloudflare Worker (never Vercel) so
+ * clicking a story jumps immediately and plays from a warm edge cache.
+ */
+export function warmAudioAtPosition(source: AudioSource, startSec: number, recordingDurationSec?: number) {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  const uri = resolveSourceUri(source);
+  if (!uri) return;
+  const workerUrl = resolveWorkerStreamUrl(uri);
+  if (!workerUrl) return;
+
+  // Keep a warm HTMLAudioElement with metadata so play() seeks immediately.
+  warmAudioSource(uri, 'metadata');
+
+  const warmRangeForTotal = (totalBytes: number) => {
+    if (!Number.isFinite(startSec) || startSec <= 5) return;
+    const estBytesPerSec =
+      totalBytes > 0 && recordingDurationSec && recordingDurationSec > 0
+        ? totalBytes / recordingDurationSec
+        : 24_000; // 192 kbps fallback (common for Shivti MP3s)
+    const rawStart = Math.max(65_536, Math.floor((startSec - 1.5) * estBytesPerSec));
+    const estStart = totalBytes > 0 ? Math.min(rawStart, Math.max(0, totalBytes - 131_072)) : rawStart;
+    const estEnd = totalBytes > 0 ? Math.min(totalBytes - 1, estStart + 262_143) : estStart + 262_143;
+    const rangeKey = `${workerUrl}#${Math.floor(estStart / 262_144)}`;
+    if (warmedRanges.has(rangeKey)) return;
+    if (warmedRanges.size >= 120) {
+      const first = warmedRanges.values().next().value;
+      if (first) warmedRanges.delete(first);
+    }
+    warmedRanges.add(rangeKey);
+    void fetch(workerUrl, {
+      priority: 'low',
+      headers: { Range: `bytes=${estStart}-${estEnd}` },
+    } as RequestInit)
+      .then((res) => res.arrayBuffer().catch(() => null))
+      .catch(() => null);
+  };
+
+  const cachedTotal = knownTotalBytes.get(workerUrl) ?? 0;
+  if (cachedTotal > 0) {
+    warmRangeForTotal(cachedTotal);
+    return;
+  }
+
+  // Fetch head first to learn exact totalBytes from Content-Range, then warm exact offset.
+  void fetch(workerUrl, {
+    priority: 'low',
+    headers: { Range: 'bytes=0-65535' },
+  } as RequestInit)
+    .then(async (res) => {
+      const total = parseTotalBytesFromRange(res.headers.get('content-range'));
+      if (total > 0) knownTotalBytes.set(workerUrl, total);
+      await res.arrayBuffer().catch(() => null);
+      warmRangeForTotal(total);
+    })
+    .catch(() => null);
 }
 
 export function warmAudioSource(source: AudioSource, preload: 'metadata' | 'auto' = 'auto') {
@@ -215,6 +296,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
   const pendingSeekRef = useRef<number | null>(null);
   const unmuteOnReadyRef = useRef(false);
   const unmuteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryCountRef = useRef(0);
   const didJustFinishRef = useRef(false);
   const isBufferingRef = useRef(false);
   const errorRef = useRef<string | null>(null);
@@ -299,13 +382,20 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     }
   }, []);
 
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
   const restoreMute = useCallback(() => {
     clearUnmuteTimer();
     unmuteOnReadyRef.current = false;
     if (mediaRef.current) {
       mediaRef.current.muted = mutedRef.current;
     }
-  }, [clearUnmuteTimer]);
+  }, [clearRetryTimer, clearUnmuteTimer]);
 
   const attachMediaListeners = useCallback((media: HTMLAudioElement) => {
     cleanupListenersRef.current?.();
@@ -327,7 +417,13 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     const onLoadedMetadata = () => {
       if (mediaRef.current !== media) return;
       if (media.readyState >= 2) loadedRef.current = true;
-      applyPendingSeek();
+      const sought = applyPendingSeek();
+      if (sought && desiredPlayingRef.current && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
       emitStatus(true);
     };
 
@@ -339,6 +435,12 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
       emitStatus(true);
     };
 
@@ -346,8 +448,16 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       loadedRef.current = true;
       isBufferingRef.current = false;
+      retryCountRef.current = 0;
+      clearRetryTimer();
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
+      }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
       }
       emitStatus(true);
     };
@@ -356,6 +466,12 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
+      }
+      if (desiredPlayingRef.current && pendingSeekRef.current === null && media.paused) {
+        try {
+          const p = media.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
       }
       emitStatus(true);
     };
@@ -371,6 +487,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       loadedRef.current = true;
       isBufferingRef.current = false;
       didJustFinishRef.current = false;
+      retryCountRef.current = 0;
+      clearRetryTimer();
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
@@ -407,7 +525,10 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       try {
         const parsed = new URL(media.currentSrc || media.src, window.location.href);
-        if (parsed.pathname === '/api/stream') {
+        if (
+          parsed.pathname === '/api/stream' ||
+          (parsed.hostname === 'shivti-audio.ashermiller.workers.dev' && parsed.pathname === '/stream')
+        ) {
           const id = parsed.searchParams.get('id');
           if (id) {
             const fallbackUrl = `https://darchei-torah.onrender.com/api/recordings/${encodeURIComponent(id)}`;
@@ -429,6 +550,32 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
         }
       } catch {
         // Ignore URL parsing issues.
+      }
+      // Retry transient failures (e.g. HTTP 503 during first-time AAC/M4A transcoding on Render)
+      // while the user still wants playback.
+      const srcToRetry = media.currentSrc || media.src;
+      if (desiredPlayingRef.current && srcToRetry && retryCountRef.current < 2) {
+        const attempt = retryCountRef.current;
+        retryCountRef.current += 1;
+        const delayMs = attempt === 0 ? 2500 : 5000;
+        const resumeAt = Number.isFinite(media.currentTime) && media.currentTime > 0 ? media.currentTime : null;
+        if (resumeAt !== null && pendingSeekRef.current === null) pendingSeekRef.current = resumeAt;
+        isBufferingRef.current = true;
+        errorRef.current = null;
+        clearRetryTimer();
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (mediaRef.current !== media || !desiredPlayingRef.current) return;
+          try {
+            media.load();
+            const p = media.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch {
+            // Ignore reload error; onError will handle final failure.
+          }
+        }, delayMs);
+        emitStatus(true);
+        return;
       }
       desiredPlayingRef.current = false;
       loadedRef.current = false;
@@ -463,7 +610,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       media.removeEventListener('ended', onEnded);
       media.removeEventListener('error', onError);
     };
-  }, [emitStatus, restoreMute]);
+  }, [clearRetryTimer, emitStatus, restoreMute]);
 
   const startPlayback = useCallback((media: HTMLAudioElement) => {
     const attempt = ++playAttemptRef.current;
@@ -486,7 +633,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       restoreMute();
       emitStatus(true);
     }
-  }, [emitStatus, restoreMute]);
+  }, [clearRetryTimer, emitStatus, restoreMute]);
 
   const ensureMedia = useCallback(() => {
     if (!mediaRef.current && typeof Audio !== 'undefined') {
@@ -501,6 +648,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
   useEffect(() => {
     return () => {
       clearUnmuteTimer();
+      clearRetryTimer();
       cleanupListenersRef.current?.();
       const media = mediaRef.current;
       if (media) {
@@ -514,7 +662,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
         mediaRef.current = null;
       }
     };
-  }, [clearUnmuteTimer]);
+  }, [clearRetryTimer, clearUnmuteTimer]);
 
   const player = useMemo<PlatformAudioPlayer>(() => ({
     id: playerId,
@@ -591,6 +739,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     },
     pause: () => {
       desiredPlayingRef.current = false;
+      clearRetryTimer();
       restoreMute();
       const media = mediaRef.current;
       if (media) media.pause();
@@ -603,6 +752,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
 
       suppressPauseRef.current = true;
       clearUnmuteTimer();
+      clearRetryTimer();
+      retryCountRef.current = 0;
       unmuteOnReadyRef.current = false;
       didJustFinishRef.current = false;
       errorRef.current = null;
@@ -685,6 +836,9 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       suppressPauseRef.current = false;
       emitStatus(true);
 
+      // Call startPlayback() synchronously inside the user gesture even when jumping to a
+      // deep timestamp (the element is muted while waiting for metadata + seeked so there
+      // is no 0:00 blip). This prevents iOS Safari / mobile browsers from blocking autoplay.
       if (autoplay) {
         startPlayback(nextMedia);
       }
@@ -743,7 +897,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
         mediaRef.current = null;
       }
     },
-  }), [attachMediaListeners, clearUnmuteTimer, emitStatus, ensureMedia, playerId, restoreMute, startPlayback]);
+  }), [attachMediaListeners, clearRetryTimer, clearUnmuteTimer, emitStatus, ensureMedia, playerId, restoreMute, startPlayback]);
 
   return { player, status };
 }

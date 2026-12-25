@@ -1,0 +1,1216 @@
+{
+  "rabbis": [
+    {
+      "name": "Rabbi Y Feldstein",
+      "aliases": [
+        "feldstein",
+        "feldstien",
+        "rabbi feldstein",
+        "r feldstein",
+        "y feldstein",
+        "פלדשטיין",
+        "הרב פלדשטיין"
+      ]
+    },
+    {
+      "name": "Reb Sruly Bornstein",
+      "aliases": [
+        "bornstein",
+        "bornstien",
+        "sruly",
+        "sruly bornstein",
+        "reb sruly",
+        "בורנשטיין",
+        "בארנשטיין",
+        "שרולי"
+      ]
+    },
+    {
+      "name": "Rabbi Dov Kielson",
+      "aliases": [
+        "kielson",
+        "keilson",
+        "dov kielson",
+        "rabbi kielson",
+        "r kielson",
+        "קילסון",
+        "הרב קילסון"
+      ]
+    },
+    {
+      "name": "R' Yehoshua Rosenberg",
+      "aliases": [
+        "rosenberg",
+        "yehoshua rosenberg",
+        "r rosenberg",
+        "rabbi rosenberg",
+        "רוזנברג"
+      ]
+    },
+    {
+      "name": "Rabbi M Pfeifer",
+      "aliases": [
+        "pfeifer",
+        "pfeiffer",
+        "phifer",
+        "rabbi pfeifer",
+        "r pfeifer",
+        "פייפר",
+        "פייפער"
+      ]
+    },
+    {
+      "name": "Rabbi S Feldman",
+      "aliases": [
+        "feldman",
+        "rabbi feldman",
+        "s feldman",
+        "r feldman",
+        "פלדמן",
+        "פעלדמאן"
+      ]
+    },
+    {
+      "name": "Rabbi Yitzchak Breitowitz",
+      "aliases": [
+        "breitowitz",
+        "breitowicz",
+        "rabbi breitowitz",
+        "yitzchak breitowitz",
+        "ברייטוביץ",
+        "ברייטאוויץ"
+      ]
+    },
+    {
+      "name": "Rabbi Eisen",
+      "aliases": [
+        "eisen",
+        "rabbi eisen",
+        "r eisen",
+        "אייזן",
+        "אייזען"
+      ]
+    },
+    {
+      "name": "Rabbi Pinchas Wachsman",
+      "aliases": [
+        "wachsman",
+        "waksman",
+        "rabbi wachsman",
+        "pinchas wachsman",
+        "וקסמן",
+        "וואקסמאן"
+      ]
+    },
+    {
+      "name": "Rabbi Yaakov Bender",
+      "aliases": [
+        "bender",
+        "yaakov bender",
+        "rabbi bender",
+        "בנדר",
+        "בענדער"
+      ]
+    },
+    {
+      "name": "Rabbi A Goldman",
+      "aliases": [
+        "goldman",
+        "rabbi goldman",
+        "a goldman",
+        "גולדמן",
+        "גאלדמאן"
+      ]
+    },
+    {
+      "name": "Rabbi Moshe Don Kestenbaum",
+      "aliases": [
+        "kestenbaum",
+        "moshe don kestenbaum",
+        "rabbi kestenbaum",
+        "קסטנבאום"
+      ]
+    },
+    {
+      "name": "Rabbi S A Altusky",
+      "aliases": [
+        "altusky",
+        "rabbi altusky",
+        "אלטוסקי"
+      ]
+    },
+    {
+      "name": "Rabbi M Shaliachsiboo",
+      "aliases": [
+        "shaliachsiboo",
+        "שליחסיבו"
+      ]
+    },
+    {
+      "name": "Rabbi Stern",
+      "aliases": [
+        "stern",
+        "rabbi stern",
+        "r stern",
+        "שטרן"
+      ]
+    },
+    {
+      "name": "Chaburas",
+      "aliases": [
+        "chaburas",
+        "chabura",
+        "חבורה",
+        "חבורות"
+      ]
+    }
+  ],
+  "terms": {
+    "menalan": [
+      "מנלן",
+      "mena lan"
+    ],
+    "mena lan": [
+      "מנלן",
+      "menalan"
+    ],
+    "migo": [
+      "מיגו",
+      "miggo"
+    ],
+    "miggo": [
+      "מיגו",
+      "migo"
+    ],
+    "kiddushin": [
+      "קידושין",
+      "קדושין",
+      "kidushin"
+    ],
+    "kidushin": [
+      "קידושין",
+      "קדושין",
+      "kiddushin"
+    ],
+    "betrothal": [
+      "betrothal",
+      "קידושין",
+      "kiddushin",
+      "מתקדשת"
+    ],
+    "betrothel": [
+      "betrothal",
+      "קידושין",
+      "kiddushin",
+      "מתקדשת"
+    ],
+    "kinyan": [
+      "קנין",
+      "קניין",
+      "kinyanim"
+    ],
+    "kesef": [
+      "כסף",
+      "כספא"
+    ],
+    "shabbos": [
+      "shabbat",
+      "shabos",
+      "שבת"
+    ],
+    "shabbat": [
+      "shabbos",
+      "shabos",
+      "שבת"
+    ],
+    "tosafot": [
+      "תוספות",
+      "תוס",
+      "tosafos",
+      "tosfos"
+    ],
+    "tosafos": [
+      "תוספות",
+      "תוס",
+      "tosafot"
+    ],
+    "rashi": [
+      "רשי",
+      "rashi"
+    ],
+    "gemara": [
+      "gemora",
+      "talmud",
+      "גמרא",
+      "שס"
+    ],
+    "talmud": [
+      "גמרא",
+      "gemara"
+    ],
+    "halacha": [
+      "halachah",
+      "halakha",
+      "הלכה",
+      "הלכות"
+    ],
+    "halachah": [
+      "halacha",
+      "halakha",
+      "הלכה"
+    ],
+    "parsha": [
+      "parasha",
+      "parashah",
+      "parashat",
+      "parshah",
+      "parshas",
+      "פרשה",
+      "פרשת"
+    ],
+    "parshas": [
+      "parasha",
+      "parashah",
+      "parashat",
+      "parsha",
+      "parshah",
+      "פרשה",
+      "פרשת"
+    ],
+    "shmuz": [
+      "שמועס",
+      "שמוז",
+      "shmuzin"
+    ],
+    "yosef": [
+      "יוסף",
+      "joseph"
+    ],
+    "joseph": [
+      "יוסף",
+      "yosef"
+    ],
+    "yaakov": [
+      "יעקב",
+      "jacob"
+    ],
+    "yehuda": [
+      "יהודה",
+      "judah"
+    ],
+    "binyamin": [
+      "בנימין",
+      "benjamin"
+    ],
+    "chanukah": [
+      "chanuka",
+      "hanuka",
+      "hanukkah",
+      "חנוכה"
+    ],
+    "hanukkah": [
+      "chanuka",
+      "chanukah",
+      "hanuka",
+      "חנוכה"
+    ],
+    "teshuva": [
+      "repentance",
+      "teshuvah",
+      "tshuva",
+      "tshuvah",
+      "תשובה"
+    ],
+    "tefillah": [
+      "daven",
+      "davening",
+      "prayer",
+      "tefila",
+      "tefilla",
+      "תפילה",
+      "תפלה"
+    ],
+    "tefila": [
+      "daven",
+      "davening",
+      "tefilla",
+      "tefillah",
+      "תפילה",
+      "תפלה"
+    ],
+    "kavana": [
+      "כוונה",
+      "כוונת",
+      "kavanah"
+    ],
+    "emunah": [
+      "emuna",
+      "faith",
+      "trust",
+      "אמונה"
+    ],
+    "bitachon": [
+      "bitahon",
+      "trust",
+      "בטחון",
+      "ביטחון"
+    ],
+    "rambam": [
+      "maimonides",
+      "mishneh torah",
+      "רמבם"
+    ],
+    "ramban": [
+      "רמבן",
+      "nachmanides"
+    ],
+    "chazal": [
+      "חזל",
+      "חכמים"
+    ],
+    "sugya": [
+      "סוגיא",
+      "סוגיה"
+    ],
+    "kasha": [
+      "קושיא",
+      "קושיה",
+      "question"
+    ],
+    "teretz": [
+      "תירוץ",
+      "answer"
+    ],
+    "mishna": [
+      "משנה",
+      "mishnah"
+    ],
+    "mishnah": [
+      "משנה",
+      "mishna"
+    ],
+    "chesed": [
+      "chessed",
+      "hessed",
+      "kindness",
+      "חסד"
+    ],
+    "galus": [
+      "גלות",
+      "exile"
+    ],
+    "geulah": [
+      "גאולה",
+      "redemption"
+    ],
+    "mitzva": [
+      "mitzvah",
+      "mitzvos",
+      "mitzvot",
+      "מצוה",
+      "מצווה",
+      "מצוות"
+    ],
+    "mitzvah": [
+      "mitzva",
+      "mitzvos",
+      "mitzvot",
+      "מצוה",
+      "מצווה",
+      "מצוות"
+    ],
+    "bracha": [
+      "beracha",
+      "berakha",
+      "ברכה",
+      "ברכות"
+    ],
+    "beracha": [
+      "berakha",
+      "bracha",
+      "ברכה",
+      "ברכות"
+    ],
+    "elul": [
+      "אלול"
+    ],
+    "selichos": [
+      "סליחות",
+      "selichot"
+    ],
+    "vayigash": [
+      "ויגש"
+    ],
+    "vayechi": [
+      "ויחי"
+    ],
+    "miketz": [
+      "מקץ"
+    ],
+    "vayeishev": [
+      "וישב"
+    ],
+    "shemos": [
+      "exodus",
+      "shemot",
+      "שמות"
+    ],
+    "ki seitzei": [
+      "כי תצא"
+    ],
+    "yom kippur": [
+      "יום כיפור",
+      "יוכ"
+    ],
+    "rosh hashana": [
+      "rosh hashanah",
+      "ראש השנה"
+    ],
+    "pesach": [
+      "פסח",
+      "passover"
+    ],
+    "sukkos": [
+      "succos",
+      "succot",
+      "sukkot",
+      "סוכות"
+    ],
+    "purim": [
+      "פורים"
+    ],
+    "avodah": [
+      "עבודה"
+    ],
+    "torah": [
+      "תורה"
+    ],
+    "hashem": [
+      "השם",
+      "קב״ה",
+      "קבה"
+    ],
+    "dreamb": [
+      "חלום",
+      "dream",
+      "dreamer"
+    ],
+    "dreamer": [
+      "חלום",
+      "חלומות",
+      "dream",
+      "dreams"
+    ],
+    "dream": [
+      "חלום",
+      "חלומות",
+      "dreamer",
+      "dreams"
+    ],
+    "shabos": [
+      "shabbat",
+      "shabbos",
+      "שבת"
+    ],
+    "שבת": [
+      "shabbat",
+      "shabbos",
+      "shabos"
+    ],
+    "tefilla": [
+      "daven",
+      "davening",
+      "tefila",
+      "tefillah",
+      "תפילה",
+      "תפלה"
+    ],
+    "davening": [
+      "daven",
+      "tefila",
+      "tefilla",
+      "tefillah",
+      "תפילה",
+      "תפלה"
+    ],
+    "daven": [
+      "davening",
+      "tefila",
+      "tefilla",
+      "tefillah",
+      "תפילה",
+      "תפלה"
+    ],
+    "תפילה": [
+      "daven",
+      "davening",
+      "tefila",
+      "tefilla",
+      "tefillah",
+      "תפלה"
+    ],
+    "תפלה": [
+      "daven",
+      "davening",
+      "tefila",
+      "tefilla",
+      "tefillah",
+      "תפילה"
+    ],
+    "berachos": [
+      "berachot",
+      "berakhot",
+      "brachos",
+      "brachot",
+      "ברכות"
+    ],
+    "berachot": [
+      "berachos",
+      "berakhot",
+      "brachos",
+      "brachot",
+      "ברכות"
+    ],
+    "berakhot": [
+      "berachos",
+      "berachot",
+      "brachos",
+      "brachot",
+      "ברכות"
+    ],
+    "brachos": [
+      "berachos",
+      "berachot",
+      "berakhot",
+      "brachot",
+      "ברכות"
+    ],
+    "brachot": [
+      "berachos",
+      "berachot",
+      "berakhot",
+      "brachos",
+      "ברכות"
+    ],
+    "ברכות": [
+      "berachos",
+      "berachot",
+      "berakhot",
+      "brachos",
+      "brachot"
+    ],
+    "berakha": [
+      "beracha",
+      "bracha",
+      "ברכה"
+    ],
+    "ברכה": [
+      "beracha",
+      "berakha",
+      "bracha"
+    ],
+    "hilchos": [
+      "hilchot",
+      "hilkhot",
+      "הלכות"
+    ],
+    "hilchot": [
+      "hilchos",
+      "hilkhot",
+      "הלכות"
+    ],
+    "hilkhot": [
+      "hilchos",
+      "hilchot",
+      "הלכות"
+    ],
+    "הלכות": [
+      "hilchos",
+      "hilchot",
+      "hilkhot"
+    ],
+    "halakha": [
+      "halacha",
+      "halachah",
+      "הלכה"
+    ],
+    "הלכה": [
+      "halacha",
+      "halachah",
+      "halakha"
+    ],
+    "teshuvah": [
+      "teshuva",
+      "tshuva",
+      "tshuvah",
+      "תשובה"
+    ],
+    "tshuva": [
+      "teshuva",
+      "teshuvah",
+      "tshuvah",
+      "תשובה"
+    ],
+    "tshuvah": [
+      "teshuva",
+      "teshuvah",
+      "tshuva",
+      "תשובה"
+    ],
+    "תשובה": [
+      "teshuva",
+      "teshuvah",
+      "tshuva",
+      "tshuvah"
+    ],
+    "mitzvos": [
+      "mitzva",
+      "mitzvah",
+      "mitzvot",
+      "מצוה",
+      "מצווה",
+      "מצוות"
+    ],
+    "mitzvot": [
+      "mitzva",
+      "mitzvah",
+      "mitzvos",
+      "מצוה",
+      "מצווה",
+      "מצוות"
+    ],
+    "מצוה": [
+      "mitzva",
+      "mitzvah",
+      "mitzvos",
+      "mitzvot",
+      "מצווה",
+      "מצוות"
+    ],
+    "מצווה": [
+      "mitzva",
+      "mitzvah",
+      "mitzvos",
+      "mitzvot",
+      "מצוה",
+      "מצוות"
+    ],
+    "מצוות": [
+      "mitzva",
+      "mitzvah",
+      "mitzvos",
+      "mitzvot",
+      "מצוה",
+      "מצווה"
+    ],
+    "kashrus": [
+      "kashrut",
+      "kosher",
+      "כשרות"
+    ],
+    "kashrut": [
+      "kashrus",
+      "kosher",
+      "כשרות"
+    ],
+    "kosher": [
+      "kashrus",
+      "kashrut",
+      "כשרות"
+    ],
+    "כשרות": [
+      "kashrus",
+      "kashrut",
+      "kosher"
+    ],
+    "sukkot": [
+      "succos",
+      "succot",
+      "sukkos",
+      "סוכות"
+    ],
+    "succos": [
+      "succot",
+      "sukkos",
+      "sukkot",
+      "סוכות"
+    ],
+    "succot": [
+      "succos",
+      "sukkos",
+      "sukkot",
+      "סוכות"
+    ],
+    "סוכות": [
+      "succos",
+      "succot",
+      "sukkos",
+      "sukkot"
+    ],
+    "shavuos": [
+      "shavuot",
+      "שבועות"
+    ],
+    "shavuot": [
+      "shavuos",
+      "שבועות"
+    ],
+    "שבועות": [
+      "shavuos",
+      "shavuot"
+    ],
+    "chanuka": [
+      "chanukah",
+      "hanuka",
+      "hanukkah",
+      "חנוכה"
+    ],
+    "hanuka": [
+      "chanuka",
+      "chanukah",
+      "hanukkah",
+      "חנוכה"
+    ],
+    "חנוכה": [
+      "chanuka",
+      "chanukah",
+      "hanuka",
+      "hanukkah"
+    ],
+    "rosh hashanah": [
+      "rosh hashana",
+      "ראש השנה"
+    ],
+    "ראש השנה": [
+      "rosh hashana",
+      "rosh hashanah"
+    ],
+    "yom tov": [
+      "yomtov",
+      "יום טוב"
+    ],
+    "yomtov": [
+      "yom tov",
+      "יום טוב"
+    ],
+    "יום טוב": [
+      "yom tov",
+      "yomtov"
+    ],
+    "parshah": [
+      "parasha",
+      "parashah",
+      "parashat",
+      "parsha",
+      "parshas",
+      "פרשה",
+      "פרשת"
+    ],
+    "parasha": [
+      "parashah",
+      "parashat",
+      "parsha",
+      "parshah",
+      "parshas",
+      "פרשה",
+      "פרשת"
+    ],
+    "parashah": [
+      "parasha",
+      "parashat",
+      "parsha",
+      "parshah",
+      "parshas",
+      "פרשה",
+      "פרשת"
+    ],
+    "parashat": [
+      "parasha",
+      "parashah",
+      "parsha",
+      "parshah",
+      "parshas",
+      "פרשה",
+      "פרשת"
+    ],
+    "פרשה": [
+      "parasha",
+      "parashah",
+      "parashat",
+      "parsha",
+      "parshah",
+      "parshas",
+      "פרשת"
+    ],
+    "פרשת": [
+      "parasha",
+      "parashah",
+      "parashat",
+      "parsha",
+      "parshah",
+      "parshas",
+      "פרשה"
+    ],
+    "gemora": [
+      "gemara",
+      "גמרא"
+    ],
+    "גמרא": [
+      "gemara",
+      "gemora"
+    ],
+    "kesuvos": [
+      "ketubot",
+      "ketuvos",
+      "כתובות"
+    ],
+    "ketubot": [
+      "kesuvos",
+      "ketuvos",
+      "כתובות"
+    ],
+    "ketuvos": [
+      "kesuvos",
+      "ketubot",
+      "כתובות"
+    ],
+    "כתובות": [
+      "kesuvos",
+      "ketubot",
+      "ketuvos"
+    ],
+    "yevamos": [
+      "yevamot",
+      "יבמות"
+    ],
+    "yevamot": [
+      "yevamos",
+      "יבמות"
+    ],
+    "יבמות": [
+      "yevamos",
+      "yevamot"
+    ],
+    "makkos": [
+      "makkot",
+      "מכות"
+    ],
+    "makkot": [
+      "makkos",
+      "מכות"
+    ],
+    "מכות": [
+      "makkos",
+      "makkot"
+    ],
+    "bava basra": [
+      "bava batra",
+      "בבא בתרא"
+    ],
+    "bava batra": [
+      "bava basra",
+      "בבא בתרא"
+    ],
+    "בבא בתרא": [
+      "bava basra",
+      "bava batra"
+    ],
+    "bava kamma": [
+      "bava kama",
+      "בבא קמא"
+    ],
+    "bava kama": [
+      "bava kamma",
+      "בבא קמא"
+    ],
+    "בבא קמא": [
+      "bava kama",
+      "bava kamma"
+    ],
+    "bava metzia": [
+      "bava metzi'a",
+      "בבא מציעא"
+    ],
+    "bava metzi'a": [
+      "bava metzia",
+      "בבא מציעא"
+    ],
+    "בבא מציעא": [
+      "bava metzi'a",
+      "bava metzia"
+    ],
+    "avodah zarah": [
+      "avoda zara",
+      "עבודה זרה"
+    ],
+    "avoda zara": [
+      "avodah zarah",
+      "עבודה זרה"
+    ],
+    "עבודה זרה": [
+      "avoda zara",
+      "avodah zarah"
+    ],
+    "taanis": [
+      "taanit",
+      "תענית"
+    ],
+    "taanit": [
+      "taanis",
+      "תענית"
+    ],
+    "תענית": [
+      "taanis",
+      "taanit"
+    ],
+    "beitzah": [
+      "beitza",
+      "ביצה"
+    ],
+    "beitza": [
+      "beitzah",
+      "ביצה"
+    ],
+    "ביצה": [
+      "beitza",
+      "beitzah"
+    ],
+    "chagigah": [
+      "chagiga",
+      "חגיגה"
+    ],
+    "chagiga": [
+      "chagigah",
+      "חגיגה"
+    ],
+    "חגיגה": [
+      "chagiga",
+      "chagigah"
+    ],
+    "megillah": [
+      "megila",
+      "מגילה"
+    ],
+    "megila": [
+      "megillah",
+      "מגילה"
+    ],
+    "מגילה": [
+      "megila",
+      "megillah"
+    ],
+    "emuna": [
+      "emunah",
+      "אמונה"
+    ],
+    "אמונה": [
+      "emuna",
+      "emunah"
+    ],
+    "bitahon": [
+      "bitachon",
+      "בטחון",
+      "ביטחון"
+    ],
+    "בטחון": [
+      "bitachon",
+      "bitahon",
+      "ביטחון"
+    ],
+    "ביטחון": [
+      "bitachon",
+      "bitahon",
+      "בטחון"
+    ],
+    "chessed": [
+      "chesed",
+      "hessed",
+      "חסד"
+    ],
+    "hessed": [
+      "chesed",
+      "chessed",
+      "חסד"
+    ],
+    "חסד": [
+      "chesed",
+      "chessed",
+      "hessed"
+    ],
+    "lashon hara": [
+      "loshon hara",
+      "לשון הרע"
+    ],
+    "loshon hara": [
+      "lashon hara",
+      "לשון הרע"
+    ],
+    "לשון הרע": [
+      "lashon hara",
+      "loshon hara"
+    ],
+    "tallis": [
+      "tallit",
+      "טלית"
+    ],
+    "tallit": [
+      "tallis",
+      "טלית"
+    ],
+    "טלית": [
+      "tallis",
+      "tallit"
+    ],
+    "tzitzis": [
+      "tzitzit",
+      "ציצית"
+    ],
+    "tzitzit": [
+      "tzitzis",
+      "ציצית"
+    ],
+    "ציצית": [
+      "tzitzis",
+      "tzitzit"
+    ],
+    "tefillin": [
+      "tefilin",
+      "תפילין"
+    ],
+    "tefilin": [
+      "tefillin",
+      "תפילין"
+    ],
+    "תפילין": [
+      "tefilin",
+      "tefillin"
+    ],
+    "mezuzah": [
+      "mezuza",
+      "מזוזה"
+    ],
+    "mezuza": [
+      "mezuzah",
+      "מזוזה"
+    ],
+    "מזוזה": [
+      "mezuza",
+      "mezuzah"
+    ],
+    "bereishis": [
+      "bereshit",
+      "genesis",
+      "בראשית"
+    ],
+    "bereshit": [
+      "bereishis",
+      "genesis",
+      "בראשית"
+    ],
+    "genesis": [
+      "bereishis",
+      "bereshit",
+      "בראשית"
+    ],
+    "בראשית": [
+      "bereishis",
+      "bereshit",
+      "genesis"
+    ],
+    "shemot": [
+      "exodus",
+      "shemos",
+      "שמות"
+    ],
+    "exodus": [
+      "shemos",
+      "shemot",
+      "שמות"
+    ],
+    "שמות": [
+      "exodus",
+      "shemos",
+      "shemot"
+    ],
+    "vayikra": [
+      "leviticus",
+      "ויקרא"
+    ],
+    "leviticus": [
+      "vayikra",
+      "ויקרא"
+    ],
+    "ויקרא": [
+      "leviticus",
+      "vayikra"
+    ],
+    "bamidbar": [
+      "numbers",
+      "במדבר"
+    ],
+    "numbers": [
+      "bamidbar",
+      "במדבר"
+    ],
+    "במדבר": [
+      "bamidbar",
+      "numbers"
+    ],
+    "devarim": [
+      "deuteronomy",
+      "דברים"
+    ],
+    "deuteronomy": [
+      "devarim",
+      "דברים"
+    ],
+    "דברים": [
+      "deuteronomy",
+      "devarim"
+    ],
+    "talmud torah": [
+      "torah study",
+      "תלמוד תורה"
+    ],
+    "torah study": [
+      "talmud torah",
+      "תלמוד תורה"
+    ],
+    "תלמוד תורה": [
+      "talmud torah",
+      "torah study"
+    ],
+    "mishneh torah": [
+      "rambam",
+      "רמבם"
+    ],
+    "רמבם": [
+      "mishneh torah",
+      "rambam"
+    ],
+    "chofetz chaim": [
+      "chafetz chaim",
+      "חפץ חיים"
+    ],
+    "chafetz chaim": [
+      "chofetz chaim",
+      "חפץ חיים"
+    ],
+    "חפץ חיים": [
+      "chafetz chaim",
+      "chofetz chaim"
+    ],
+    "chazon ish": [
+      "חזון איש"
+    ],
+    "חזון איש": [
+      "chazon ish"
+    ],
+    "baal shem tov": [
+      "בעל שם טוב"
+    ],
+    "בעל שם טוב": [
+      "baal shem tov"
+    ]
+  }
+}
