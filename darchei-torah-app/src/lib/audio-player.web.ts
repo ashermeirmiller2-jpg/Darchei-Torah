@@ -31,7 +31,7 @@ export type PlatformAudioPlayer = {
 const MAX_WARM_POOL = 8;
 const warmPool = new Map<string, HTMLAudioElement>();
 const MAX_WARMED_HEADS = 180;
-const MAX_HEAD_CONCURRENCY = 3;
+const MAX_HEAD_CONCURRENCY = 2;
 const warmedHeads = new Set<string>();
 const pendingHeadQueue: string[] = [];
 let activeHeadFetches = 0;
@@ -296,6 +296,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
   const pendingSeekRef = useRef<number | null>(null);
   const unmuteOnReadyRef = useRef(false);
   const unmuteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryCountRef = useRef(0);
   const didJustFinishRef = useRef(false);
   const isBufferingRef = useRef(false);
   const errorRef = useRef<string | null>(null);
@@ -380,13 +382,20 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     }
   }, []);
 
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
   const restoreMute = useCallback(() => {
     clearUnmuteTimer();
     unmuteOnReadyRef.current = false;
     if (mediaRef.current) {
       mediaRef.current.muted = mutedRef.current;
     }
-  }, [clearUnmuteTimer]);
+  }, [clearRetryTimer, clearUnmuteTimer]);
 
   const attachMediaListeners = useCallback((media: HTMLAudioElement) => {
     cleanupListenersRef.current?.();
@@ -439,6 +448,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       if (mediaRef.current !== media) return;
       loadedRef.current = true;
       isBufferingRef.current = false;
+      retryCountRef.current = 0;
+      clearRetryTimer();
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
@@ -476,6 +487,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       loadedRef.current = true;
       isBufferingRef.current = false;
       didJustFinishRef.current = false;
+      retryCountRef.current = 0;
+      clearRetryTimer();
       if (unmuteOnReadyRef.current && pendingSeekRef.current === null) {
         restoreMute();
       }
@@ -538,6 +551,32 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       } catch {
         // Ignore URL parsing issues.
       }
+      // Retry transient failures (e.g. HTTP 503 during first-time AAC/M4A transcoding on Render)
+      // while the user still wants playback.
+      const srcToRetry = media.currentSrc || media.src;
+      if (desiredPlayingRef.current && srcToRetry && retryCountRef.current < 2) {
+        const attempt = retryCountRef.current;
+        retryCountRef.current += 1;
+        const delayMs = attempt === 0 ? 2500 : 5000;
+        const resumeAt = Number.isFinite(media.currentTime) && media.currentTime > 0 ? media.currentTime : null;
+        if (resumeAt !== null && pendingSeekRef.current === null) pendingSeekRef.current = resumeAt;
+        isBufferingRef.current = true;
+        errorRef.current = null;
+        clearRetryTimer();
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (mediaRef.current !== media || !desiredPlayingRef.current) return;
+          try {
+            media.load();
+            const p = media.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch {
+            // Ignore reload error; onError will handle final failure.
+          }
+        }, delayMs);
+        emitStatus(true);
+        return;
+      }
       desiredPlayingRef.current = false;
       loadedRef.current = false;
       isBufferingRef.current = false;
@@ -571,7 +610,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       media.removeEventListener('ended', onEnded);
       media.removeEventListener('error', onError);
     };
-  }, [emitStatus, restoreMute]);
+  }, [clearRetryTimer, emitStatus, restoreMute]);
 
   const startPlayback = useCallback((media: HTMLAudioElement) => {
     const attempt = ++playAttemptRef.current;
@@ -594,7 +633,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       restoreMute();
       emitStatus(true);
     }
-  }, [emitStatus, restoreMute]);
+  }, [clearRetryTimer, emitStatus, restoreMute]);
 
   const ensureMedia = useCallback(() => {
     if (!mediaRef.current && typeof Audio !== 'undefined') {
@@ -609,6 +648,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
   useEffect(() => {
     return () => {
       clearUnmuteTimer();
+      clearRetryTimer();
       cleanupListenersRef.current?.();
       const media = mediaRef.current;
       if (media) {
@@ -622,7 +662,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
         mediaRef.current = null;
       }
     };
-  }, [clearUnmuteTimer]);
+  }, [clearRetryTimer, clearUnmuteTimer]);
 
   const player = useMemo<PlatformAudioPlayer>(() => ({
     id: playerId,
@@ -699,6 +739,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
     },
     pause: () => {
       desiredPlayingRef.current = false;
+      clearRetryTimer();
       restoreMute();
       const media = mediaRef.current;
       if (media) media.pause();
@@ -711,6 +752,8 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
 
       suppressPauseRef.current = true;
       clearUnmuteTimer();
+      clearRetryTimer();
+      retryCountRef.current = 0;
       unmuteOnReadyRef.current = false;
       didJustFinishRef.current = false;
       errorRef.current = null;
@@ -793,17 +836,11 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
       suppressPauseRef.current = false;
       emitStatus(true);
 
-      // When jumping to a deep timestamp before metadata is loaded, wait for
-      // loadedmetadata -> seek -> seeked/canplay before calling media.play()
-      // so the browser doesn't start buffering/playing from 0:00 then abort & glitch.
-      if (autoplay && pendingSeekRef.current === null) {
+      // Call startPlayback() synchronously inside the user gesture even when jumping to a
+      // deep timestamp (the element is muted while waiting for metadata + seeked so there
+      // is no 0:00 blip). This prevents iOS Safari / mobile browsers from blocking autoplay.
+      if (autoplay) {
         startPlayback(nextMedia);
-      } else if (autoplay && nextMedia.readyState < 1) {
-        try {
-          nextMedia.load();
-        } catch {
-          // Ignore load trigger error.
-        }
       }
     },
     seekTo: (seconds: number) => {
@@ -860,7 +897,7 @@ export function usePlatformAudioPlayer(): { player: PlatformAudioPlayer; status:
         mediaRef.current = null;
       }
     },
-  }), [attachMediaListeners, clearUnmuteTimer, emitStatus, ensureMedia, playerId, restoreMute, startPlayback]);
+  }), [attachMediaListeners, clearRetryTimer, clearUnmuteTimer, emitStatus, ensureMedia, playerId, restoreMute, startPlayback]);
 
   return { player, status };
 }

@@ -2688,7 +2688,21 @@ async function getRecordingMetadata(drive, recordingId, options = {}) {
   }
   return file;
 }
-const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs: 120000, firstByteTimeoutMs: 20000, maxPending: 1, maxBytes: 96 * 1024 * 1024 });
+function detectAudioContentTypeFromChunk(chunk, fallback) {
+  if (!chunk || chunk.length < 4) return fallback;
+  if (chunk[0] === 0x49 && chunk[1] === 0x44 && chunk[2] === 0x33) return 'audio/mpeg'; // ID3 (MP3)
+  if (chunk[0] === 0x4f && chunk[1] === 0x67 && chunk[2] === 0x67 && chunk[3] === 0x53) return 'audio/ogg'; // OggS
+  if (chunk[0] === 0x66 && chunk[1] === 0x4c && chunk[2] === 0x61 && chunk[3] === 0x43) return 'audio/flac'; // fLaC
+  if (chunk.length >= 12 && chunk[0] === 0x52 && chunk[1] === 0x49 && chunk[2] === 0x46 && chunk[3] === 0x46 &&
+      chunk[8] === 0x57 && chunk[9] === 0x41 && chunk[10] === 0x56 && chunk[11] === 0x45) return 'audio/wav';
+  if (chunk.length >= 8 && chunk[4] === 0x66 && chunk[5] === 0x74 && chunk[6] === 0x79 && chunk[7] === 0x70) {
+    // 3GPP / MP4 ISO base media container — audio/mp4 plays more reliably than audio/ogg or audio/3gpp in browsers.
+    return 'audio/mp4';
+  }
+  return fallback;
+}
+
+const websiteAudioCache = createHotlineAudioCache(path.join(dataDirectory, 'website-audio'), { loadTimeoutMs: 120000, firstByteTimeoutMs: 20000, maxPending: 3, maxEntries: 10, maxBytes: 128 * 1024 * 1024, maxFileBytes: 96 * 1024 * 1024 });
 function audioRequest(res) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -2720,7 +2734,7 @@ app.get('/api/recordings/:id', async (req, res) => {
     const drive = await getDrive();
     const range = req.get('range');
     const metadata = await getRecordingMetadata(drive, req.params.id, { signal: request.signal });
-    if (['aac','m4a','m4b'].includes(fileExtension(metadata.name))) {
+    if (['aac','m4a','m4b','oga'].includes(fileExtension(metadata.name))) {
       request.connected(); // The shared conversion has its own bounded deadline.
       const token = {kind:'drive',id:req.params.id};
       const cached = await websiteAudioCache.open(token, async () => {
@@ -2768,9 +2782,35 @@ app.get('/api/recordings/:id', async (req, res) => {
       if (rangeDetails) headers['Content-Length'] = String(rangeDetails.length);
     }
     if (contentRange) headers['Content-Range'] = contentRange;
+    const shouldSniffType = /^audio\/(?:ogg|3gpp2?|mp4|x-m4a|octet-stream)(?:;|$)/i.test(contentType)
+      || ['ogg', 'ogx', 'mp4', '3gpp', '3gp'].includes(fileExtension(metadata.name));
+    let streamToSend = response.data;
+    if (shouldSniffType && (!range || /^bytes=0-/i.test(range)) && req.method !== 'HEAD') {
+      const firstChunk = await new Promise((resolve) => {
+        const onData = (chunk) => { cleanup(); resolve(chunk); };
+        const onEnd = () => { cleanup(); resolve(null); };
+        const onError = () => { cleanup(); resolve(null); };
+        const cleanup = () => {
+          response.data.removeListener('data', onData);
+          response.data.removeListener('end', onEnd);
+          response.data.removeListener('error', onError);
+        };
+        response.data.once('data', onData);
+        response.data.once('end', onEnd);
+        response.data.once('error', onError);
+      });
+      if (firstChunk) {
+        headers['Content-Type'] = detectAudioContentTypeFromChunk(firstChunk, contentType);
+        const pass = new PassThrough();
+        pass.write(firstChunk);
+        response.data.pipe(pass);
+        response.data.on('error', (err) => pass.destroy(err));
+        streamToSend = pass;
+      }
+    }
     res.status(response.status === 206 ? 206 : 200).set(headers);
     if (req.method === 'HEAD') { response.data.destroy(); return res.end(); }
-    await pipeline(response.data, res);
+    await pipeline(streamToSend, res);
   } catch (error) {
     if (res.destroyed && (error.code === 'ERR_STREAM_PREMATURE_CLOSE' || request.signal.aborted)) return;
     console.error('recording stream failed', driveErrorDetails(error));

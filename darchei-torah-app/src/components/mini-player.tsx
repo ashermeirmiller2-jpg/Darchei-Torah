@@ -27,6 +27,34 @@ function formatTime(value: number) {
 }
 
 type LightMapEntry = { savedPct: number; cutExamples: number; keepSegments: Array<[number, number]> };
+
+function getQuickDuration(segs: Array<[number, number]>): number {
+  return segs.reduce((sum, [s, e]) => sum + Math.max(0, e - s), 0);
+}
+
+function toQuickTime(originalTime: number, segs: Array<[number, number]>): number {
+  let acc = 0;
+  for (let i = 0; i < segs.length; i++) {
+    const [s, e] = segs[i];
+    if (originalTime <= s) return acc;
+    if (originalTime <= e) return acc + (originalTime - s);
+    acc += Math.max(0, e - s);
+  }
+  return acc;
+}
+
+function toOriginalTime(quickTime: number, segs: Array<[number, number]>): number {
+  if (!segs.length) return quickTime;
+  let remaining = Math.max(0, quickTime);
+  for (let i = 0; i < segs.length; i++) {
+    const [s, e] = segs[i];
+    const len = Math.max(0, e - s);
+    if (remaining <= len) return s + remaining;
+    remaining -= len;
+  }
+  return segs[segs.length - 1][1];
+}
+
 let cachedLightMap: Map<string, LightMapEntry> | null = null;
 let lightPending: Promise<Map<string, LightMapEntry>> | null = null;
 function loadLightMap(): Promise<Map<string, LightMapEntry>> {
@@ -142,6 +170,19 @@ export function MiniPlayer() {
   useEffect(() => setHydrated(true), []);
 
   const upNext = useMemo(() => queue.filter((item) => item.id !== activeRecording?.id), [activeRecording?.id, queue]);
+
+  const quickDuration = useMemo(
+    () => (lightModeOn && lightEntry ? getQuickDuration(lightEntry.keepSegments) : 0),
+    [lightModeOn, lightEntry]
+  );
+  const useQuickTimeline = lightModeOn && lightEntry !== null && quickDuration > 0;
+  const displayDuration = useQuickTimeline ? quickDuration : status.duration;
+  const displayCurrentTime =
+    useQuickTimeline && lightEntry ? toQuickTime(status.currentTime, lightEntry.keepSegments) : status.currentTime;
+  const handleSeek = (seconds: number) => {
+    const target = useQuickTimeline && lightEntry ? toOriginalTime(seconds, lightEntry.keepSegments) : seconds;
+    void player.seekTo(target);
+  };
 
   // Hide the mini-player dock on the full-screen player route so it never covers player controls.
   if (!activeRecording || dismissed === activeRecording.id || pathname === '/player') return null;
@@ -370,9 +411,9 @@ export function MiniPlayer() {
           </View>
         </View>
 
-        <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.progress} />
+        <SeekBar currentTime={displayCurrentTime} duration={displayDuration} onSeek={handleSeek} style={styles.progress} />
         <View style={styles.dockTimes}>
-          <Text style={styles.dockTime}>{formatTime(status.currentTime)}</Text>
+          <Text style={styles.dockTime}>{formatTime(displayCurrentTime)}</Text>
           {chapters.length > 0 && activeChapterIdx >= 0 && (
             <View style={styles.dockChapterRow}>
               {prevChapter && (
@@ -392,7 +433,7 @@ export function MiniPlayer() {
               )}
             </View>
           )}
-          <Text style={styles.dockTime}>{formatTime(status.duration)}</Text>
+          <Text style={styles.dockTime}>{formatTime(displayDuration)}</Text>
         </View>
 
         {!isDesktop && (
@@ -494,17 +535,23 @@ export function MiniPlayer() {
                 <RecordingRabbiLabel
                   recording={{ rabbiId: activeRecording.rabbiId, rabbiName: activeRecording.speaker }}
                   style={styles.panelSpeaker}
-                  suffix={activeRecording.durationSeconds && activeRecording.durationSeconds > 0 ? ` · ${formatTime(activeRecording.durationSeconds)}` : ''}
+                  suffix={
+                    useQuickTimeline
+                      ? ` · ${formatTime(quickDuration)}`
+                      : activeRecording.durationSeconds && activeRecording.durationSeconds > 0
+                        ? ` · ${formatTime(activeRecording.durationSeconds)}`
+                        : ''
+                  }
                   onNavigate={() => setExpanded(false)}
                 />
               </View>
             </View>
 
-            <SeekBar currentTime={status.currentTime} duration={status.duration} onSeek={(seconds) => void player.seekTo(seconds)} style={styles.seekBar} />
+            <SeekBar currentTime={displayCurrentTime} duration={displayDuration} onSeek={handleSeek} style={styles.seekBar} />
 
             <View style={styles.timesRow}>
-              <Text style={styles.timeText}>{formatTime(status.currentTime)}</Text>
-              <Text style={styles.timeText}>{formatTime(status.duration)}</Text>
+              <Text style={styles.timeText}>{formatTime(displayCurrentTime)}</Text>
+              <Text style={styles.timeText}>{formatTime(displayDuration)}</Text>
             </View>
 
             {showSkipToShiur && (
