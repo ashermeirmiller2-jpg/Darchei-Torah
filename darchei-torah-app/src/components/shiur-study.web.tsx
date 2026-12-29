@@ -19,7 +19,14 @@ export function prefetchTranscript(recordingId: string): Promise<Packet | null> 
   if (existing) return existing;
   const req = fetch('/shivti-transcripts/' + encodeURIComponent(recordingId) + '.json?v=2')
     .then(async (r) => {
-      if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('application/json'))) return null;
+      if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('application/json'))) {
+        // Transcripts indexed from the original site (993 total) are not all
+        // copied into this repo; fall back to its static transcript file.
+        const alt = await fetch('https://shivtitorah.com/shivti-transcripts/' + encodeURIComponent(recordingId) + '.json').catch(() => null);
+        if (!alt?.ok) return null;
+        const parsedAlt = parsePacket(await alt.json(), recordingId);
+        return parsedAlt?.status === 'excerpt' ? null : parsedAlt;
+      }
       if (!r.ok) throw Error('Transcript fetch failed');
       const parsed = parsePacket(await r.json(), recordingId);
       return parsed?.status === 'excerpt' ? null : parsed;
