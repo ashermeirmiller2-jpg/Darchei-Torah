@@ -16,7 +16,8 @@ export type SnapshotCatalog = {
   contributors: string[];
 };
 
-const CATALOG_STORAGE_KEY = 'shivti:catalog-snapshot:v1';
+// v2: v1 stored snapshots went stale and counts changed on screen (289 -> 295).
+const CATALOG_STORAGE_KEY = 'shivti:catalog-snapshot:v2';
 let fullCatalog: SnapshotCatalog | null = null;
 let loadPromise: Promise<SnapshotCatalog | null> | null = null;
 const listeners = new Set<() => void>();
@@ -27,7 +28,9 @@ function readStoredFullCatalog(): SnapshotCatalog | null {
     const raw = localStorage.getItem(CATALOG_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SnapshotCatalog;
-    return parsed?.home?.recordings?.length ? parsed : null;
+    if (!parsed?.home?.recordings?.length) return null;
+    const age = Date.now() - Date.parse(parsed.generatedAt || '');
+    return Number.isFinite(age) && age < 7 * 24 * 3600 * 1000 ? parsed : null;
   } catch {
     return null;
   }
