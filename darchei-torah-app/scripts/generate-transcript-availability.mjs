@@ -40,9 +40,14 @@ export function renderTranscriptAvailability(ids) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const directory = fileURLToPath(new URL('../public/shivti-transcripts/', import.meta.url));
   const target = new URL('../src/lib/generated-transcript-availability.ts', import.meta.url);
-  const ids = await listFullTranscriptIds(directory);
+  const localIds = await listFullTranscriptIds(directory);
+  // Transcripts indexed from the original site (993 total, Dec 29 2026) live in
+  // data/transcript-ids.json; files are fetched from shivtitorah.com at runtime.
+  let extraIds = [];
+  try { extraIds = JSON.parse(await readFile(new URL('../data/transcript-ids.json', import.meta.url), 'utf8')); } catch {}
+  const ids = [...new Set([...localIds, ...extraIds.filter(id => validId.test(id))])].sort();
   const topics = {};
-  for (const id of ids) {
+  for (const id of localIds) {
     const packet = JSON.parse(await readFile(resolve(directory, id + '.json'), 'utf8'));
     const tags = topicRules.classify(packet);
     if (tags.theme || tags.festival || tags.portions.length) topics[id] = tags;

@@ -18,7 +18,7 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 import { fetchPublicJson, getCachedPublicJson } from '@/lib/public-api-cache';
 import { getInstantFolder, getInstantHome, loadFullCatalogSnapshot, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { getSavedCatalogFolder } from '@/lib/public-catalog-fallback';
-import { directoryFor, countLabel } from '@/lib/category-catalog';
+import { directoryFor, countLabel, printableCountLabel } from '@/lib/category-catalog';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
 import { prefetchTranscript, usePlayShiurForStudy, useShiurStudy } from '@/components/shiur-study';
 import { CHANUKAH_CATEGORY_HREF, isChanukahLabel } from '@/lib/chanukah-topic';
@@ -1102,7 +1102,7 @@ function PrintableShiurimSection({ categories, recordings }: { categories: Categ
       </View>
       <TopicTiles
         items={visibleRoots}
-        count={(id) => countLabel(catalog.items(id).length)}
+        count={(id) => printableCountLabel(catalog.items(id).length)}
         hrefFor={(id) => `/printable/${encodeURIComponent(id)}`}
       />
     </View>

@@ -539,28 +539,26 @@ function loadIndex() {
     path.join(cwd, 'data'),
     path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'data'),
   ];
-  // Index v2 (993 transcripts, Dec 29 2026) is stored gzip+int8, split into
-  // <1MB parts under data/search-index-parts/ so it can be pushed via the
-  // GitHub connector. Legacy uncompressed index remains as fallback.
+  // Index v2 (993 transcripts, Dec 29 2026): brotli-compressed chunks +
+  // int8 vectors, base64 text parts under data/search-index-parts/ (the
+  // GitHub push path is UTF-8 only). Legacy index remains as fallback.
   const readParts = (dir, name) => {
     const partsDir = path.join(dir, 'search-index-parts');
     if (!fs.existsSync(partsDir)) return null;
     const parts = fs.readdirSync(partsDir).filter((f) => f.startsWith(name + '.part')).sort();
     if (!parts.length) return null;
-    return Buffer.concat(parts.map((f) => fs.readFileSync(path.join(partsDir, f))));
+    return Buffer.from(parts.map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8')).join(''), 'base64');
   };
   const dataDir = candidates.find((dir) =>
-    readParts(dir, 'search-chunks.json.gz') ||
+    readParts(dir, 'search-chunks.json.br.b64') ||
     (fs.existsSync(path.join(dir, 'search-chunks.json')) && fs.existsSync(path.join(dir, 'search-vectors.bin')))
   );
-  if (!dataDir) {
-    throw new Error('Search index files (data/search-chunks.json[.gz], data/search-vectors[.i8.gz|.bin]) not found.');
-  }
+  if (!dataDir) throw new Error('Search index files not found in data/.');
   let chunks; let vectors;
-  const chunksGz = readParts(dataDir, 'search-chunks.json.gz');
-  if (chunksGz) {
-    chunks = JSON.parse(zlib.gunzipSync(chunksGz).toString('utf8'));
-    const i8 = zlib.gunzipSync(readParts(dataDir, 'search-vectors.i8.gz'));
+  const chunksBr = readParts(dataDir, 'search-chunks.json.br.b64');
+  if (chunksBr) {
+    chunks = JSON.parse(zlib.brotliDecompressSync(chunksBr).toString('utf8'));
+    const i8 = zlib.brotliDecompressSync(readParts(dataDir, 'search-vectors.i8.br.b64'));
     vectors = new Float32Array(i8.length);
     for (let i = 0; i < i8.length; i++) vectors[i] = (i8[i] > 127 ? i8[i] - 256 : i8[i]) / 256;
   } else {

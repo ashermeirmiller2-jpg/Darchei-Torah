@@ -4,7 +4,7 @@ import { PublicHeader, type Recording } from '@/components/public-site';
 import { fetchPublicJson } from '@/lib/public-api-cache';
 import { getInstantHome, subscribeCatalogUpdate } from '@/lib/instant-catalog';
 import { hasFullTranscript } from '@/lib/generated-transcript-availability';
-import { bookOf, directoryFor, countLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
+import { bookOf, directoryFor, countLabel, printableCountLabel, hebrew, portionTitle, type Catalog, type Topic } from '@/lib/category-catalog';
 import { books, clean, portions } from '@/lib/torah-topics';
 import { getMatchingTopicNames, TOPIC_GROUPS } from '@/lib/topic-search';
 import { categoryHref, TopicTiles } from './category-tiles';
@@ -137,7 +137,7 @@ function DirectoryView({
     () => (landing || isParsha ? parshaRows.filter(([i]) => c.current.has(i)) : []),
     [c, isParsha, landing, parshaRows]
   );
-  const count = (targetId: string) => countLabel(c.items(targetId).length);
+  const count = (targetId: string) => (onlyTranscripts ? printableCountLabel : countLabel)(c.items(targetId).length);
   const fuzzyTopicNames = useMemo(() => (term.length >= 2 ? getMatchingTopicNames(query) : null), [query, term]);
   const topicMatch = (t: Topic) => {
     if (!term) return true;
@@ -240,7 +240,7 @@ function DirectoryView({
               {selected !== undefined && <span lang="he"> {hebrew(selected)}</span>}
             </h1>
             <p>
-              {active ? count(active.id) : countLabel(c.all.length)}
+              {active ? count(active.id) : (onlyTranscripts ? printableCountLabel : countLabel)(c.all.length)}
               {active?.description
                 ? ' · ' + active.description
                 : landing
