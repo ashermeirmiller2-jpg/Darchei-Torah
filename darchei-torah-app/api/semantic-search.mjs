@@ -1162,7 +1162,10 @@ export default async function handler(req, res) {
   let usedVectors = false;
   if (apiKey && topicQuery) {
     try {
-      queryVec = await embedQuery(topicQuery, apiKey);
+      // Transliterated terms (menalan, migo) embed far from Hebrew chunks and
+      // get vector-gated out; embed their Hebrew alias form instead.
+      const embedText = groups.map((g) => g.exact.find((e) => /[\u0590-\u05FF]/.test(e)) || g.primary).join(' ') || topicQuery;
+      queryVec = await embedQuery(embedText, apiKey);
       usedVectors = true;
     } catch (err) {
       console.warn('Semantic embed failed, falling back to keyword-only:', err instanceof Error ? err.message : err);
