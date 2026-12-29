@@ -1081,7 +1081,9 @@ function ContinueListeningSection({ recordings }: { recordings: Recording[] }) {
 
 function PrintableShiurimSection({ categories, recordings }: { categories: Category[]; recordings: Recording[] }) {
   const catalog = useMemo(() => {
-    if (Platform.OS !== 'web' || !categories.length || !recordings.length) return null;
+    // Bootstrap snapshot holds shelf recordings only; counts from it are wrong
+    // (Kiddushin 289 -> 295 on screen). Wait for the full catalog (1,446).
+    if (Platform.OS !== 'web' || !categories.length || recordings.length < 1000) return null;
     const printableRecordings = recordings.filter((recording) => hasFullTranscript(recording.id));
     if (!printableRecordings.length) return null;
     return directoryFor({ categories, recordings: printableRecordings });

@@ -79,6 +79,7 @@ export function CategoryBrowser({
             rootTitle={rootTitle}
             rootDescription={rootDescription}
             onlyTranscripts={onlyTranscripts}
+            countsReady={(data?.recordings?.length ?? 0) >= 1000}
           />
         )}
       </main>
@@ -93,6 +94,7 @@ function DirectoryView({
   rootTitle,
   rootDescription,
   onlyTranscripts,
+  countsReady,
 }: {
   catalog: Directory;
   id?: string;
@@ -100,6 +102,7 @@ function DirectoryView({
   rootTitle: string;
   rootDescription?: string;
   onlyTranscripts: boolean;
+  countsReady: boolean;
 }) {
   const routeParams = useLocalSearchParams<{ speaker?: string; series?: string }>();
   const speakerParam = typeof routeParams.speaker === 'string' ? routeParams.speaker : '';
@@ -137,7 +140,7 @@ function DirectoryView({
     () => (landing || isParsha ? parshaRows.filter(([i]) => c.current.has(i)) : []),
     [c, isParsha, landing, parshaRows]
   );
-  const count = (targetId: string) => (onlyTranscripts ? printableCountLabel : countLabel)(c.items(targetId).length);
+  const count = (targetId: string) => countsReady ? (onlyTranscripts ? printableCountLabel : countLabel)(c.items(targetId).length) : '';
   const fuzzyTopicNames = useMemo(() => (term.length >= 2 ? getMatchingTopicNames(query) : null), [query, term]);
   const topicMatch = (t: Topic) => {
     if (!term) return true;
@@ -240,7 +243,7 @@ function DirectoryView({
               {selected !== undefined && <span lang="he"> {hebrew(selected)}</span>}
             </h1>
             <p>
-              {active ? count(active.id) : (onlyTranscripts ? printableCountLabel : countLabel)(c.all.length)}
+              {countsReady ? (active ? count(active.id) : (onlyTranscripts ? printableCountLabel : countLabel)(c.all.length)) : ''}
               {active?.description
                 ? ' · ' + active.description
                 : landing
