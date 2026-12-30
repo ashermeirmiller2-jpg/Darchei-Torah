@@ -969,7 +969,7 @@ async function summarizeHits(query, hits, apiKey) {
     strength = top.map(() => null);
   }
 
-  const overallSummary = typeof parsed?.overallSummary === 'string' ? parsed.overallSummary.trim() : '';
+  const overallSummary = typeof parsed?.overallSummary === 'string' ? parsed.overallSummary.trim().replace(/[},\s]+$/, '') : '';
   const out = { summaries, relevance, strength, overallSummary, cached: false };
   if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
     const firstKey = summaryResultCache.keys().next().value;
