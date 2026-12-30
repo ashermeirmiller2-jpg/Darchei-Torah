@@ -918,7 +918,7 @@ async function summarizeHits(query, hits, apiKey) {
               'Be direct and specific — never start with filler like "This excerpt discusses". ' +
               'Do NOT mix details across excerpts in the per-excerpt summaries and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
               'ALSO write "overallSummary": one full, coherent summary (4-8 sentences) that puts ALL the relevant excerpts together and answers the user\'s search as one connected whole — e.g. for a story search, tell how it unfolds from beginning to end using what the excerpts say, in logical order, so everything makes sense together. ' +
-              'Attribute differing views to their rabbi when excerpts disagree; skip irrelevant excerpts; do not invent anything not in the excerpts. ' +
+              'Attribute differing views to their rabbi when excerpts disagree; skip irrelevant excerpts; do not invent anything not in the excerpts. Start directly with the substance — never with meta filler like "The search query", "These excerpts" or "Multiple shiurim discuss". ' +
               'Respond with ONLY valid JSON in this exact shape: {"overallSummary":"...","items":[{"summary":"...","relevant":true,"strength":9},{"summary":"...","relevant":false,"strength":2}]} with one entry per excerpt in exact order.',
           },
           {
