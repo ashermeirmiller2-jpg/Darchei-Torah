@@ -271,22 +271,6 @@ function DirectoryView({
 
       {showSearch && (
         <div className="ct-tools">
-          <input
-            type="search"
-            aria-label="Find a category or parsha"
-            placeholder={
-              landing
-                ? 'Find a category, topic or parsha…'
-                : isParsha
-                  ? 'Find a parsha in English or Hebrew…'
-                  : 'Find a subcategory…'
-            }
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setBook(-1);
-            }}
-          />
           {!isParsha && (
             <select aria-label="Category order" value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="recommended">Library order</option>
