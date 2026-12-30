@@ -12,7 +12,7 @@ const MAX_PER_SHIUR = 1;
 // Calibrated from live 512d index (Dec 19 benchmark):
 // noise max ~0.258, real/niche Torah queries >= 0.352.
 const MIN_VEC_SCORE = 0.36;
-const MIN_VEC_HIGH_SEMANTIC = 0.56;
+const MIN_VEC_HIGH_SEMANTIC = 0.44;
 const MIN_VEC_WITH_PHRASE = 0.22;
 const RELATIVE_VEC_DROP = 0.12;
 const HIGH_DF_RATIO = 0.30; // Terms in >30% of chunks get IDF weight ~0
@@ -1277,7 +1277,7 @@ export default async function handler(req, res) {
 
     // Require either a distinctive term/phrase match OR strong semantic similarity (>= 0.50).
     // This eliminates Weak off-topic padding for nonsense/missing queries like xyzzy, מנלן, מיגו.
-    if (!hasDistinctive && !isPhrase && vs < 0.50) continue;
+    if (!hasDistinctive && !isPhrase && vs < 0.40) continue;
     if (isMultiWord && groups.length > 0 && !hasDistinctive && vs < MIN_VEC_HIGH_SEMANTIC) continue;
     if (vs < vecCutoff && !isPhrase && !hasDistinctive) continue;
 
@@ -1288,7 +1288,7 @@ export default async function handler(req, res) {
     if (titleExact) bonus += 0.032;
     else if (sl && strippedPhrase.length >= 4 && sl.normText.includes(strippedPhrase)) bonus += 0.016;
     if (hasDistinctive) bonus += Math.min(0.014, (kwScores.get(idx) || 0) * 0.0018);
-    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1) + bonus);
+    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1.6 / (RRF_K + r + 1) + bonus);
   }
 
   for (let r = 0; r < kwScored.length; r++) {
@@ -1298,7 +1298,7 @@ export default async function handler(req, res) {
     const hasDistinctive = distinctiveHitSet.has(idx);
     if (!hasDistinctive) continue;
     if (usedVectors && !isPhrase && vs < MIN_VEC_WITH_PHRASE) continue;
-    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 1 / (RRF_K + r + 1));
+    rrfScores.set(idx, (rrfScores.get(idx) || 0) + 0.7 / (RRF_K + r + 1));
   }
 
   // Sort deterministically by final fused score & deduplicate (max MAX_PER_SHIUR per recordingId).
