@@ -939,7 +939,18 @@ async function summarizeHits(query, hits, apiKey) {
   const data = await res.json();
   const raw = String(data?.choices?.[0]?.message?.content || '').trim();
   const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  const parsed = JSON.parse(jsonText);
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    // Model sometimes breaks JSON with unescaped quotes in Hebrew/Yeshivish text.
+    const grab = (re) => { const m = jsonText.match(re); return m ? m[1].replace(/\\"/g, '"').replace(/\\n/g, ' ') : ''; };
+    const overall = grab(/"overallSummary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    const sums = [...jsonText.matchAll(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\"/g, '"'));
+    const rels = [...jsonText.matchAll(/"relevant"\s*:\s*(true|false)/g)].map((m) => m[1] === 'true');
+    const strs = [...jsonText.matchAll(/"strength"\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+    parsed = { overallSummary: overall, items: top.map((_, i) => ({ summary: sums[i] || '', relevant: rels[i] ?? null, strength: strs[i] ?? null })) };
+  }
 
   let summaries;
   let relevance;
