@@ -891,7 +891,7 @@ async function summarizeHits(query, hits, apiKey) {
     .join('\n\n');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), 20000);
   let res;
   try {
     res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
