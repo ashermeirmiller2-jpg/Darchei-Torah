@@ -197,10 +197,10 @@ function formatTs(seconds: number) {
     : `${m}:${String(rem).padStart(2, '0')}`;
 }
 const historyKey = 'shivti.search.recent.v1';
-const aiSummaryCacheKey = 'shivti.search.ai_summaries.v1';
+const aiSummaryCacheKey = 'shivti.search.ai_summaries.v2';
 const MAX_LOCAL_SUMMARY_CACHE = 100;
 
-type CachedAiSummary = { summaries: string[]; relevance: Array<boolean | null>; strength: Array<number | null>; ts: number };
+type CachedAiSummary = { summaries: string[]; relevance: Array<boolean | null>; strength: Array<number | null>; overallSummary?: string; ts: number };
 
 function readAiSummaryCache(key: string): CachedAiSummary | null {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
@@ -276,6 +276,7 @@ export default function SearchPage() {
   const [hitRelevance, setHitRelevance] = useState<Array<boolean | null>>([]);
   const [hitStrength, setHitStrength] = useState<Array<number | null>>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [overallSummary, setOverallSummary] = useState('');
   const [loading, setLoading] = useState(() => !getInstantHome()?.recordings?.length);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -527,6 +528,7 @@ export default function SearchPage() {
       setTranscriptHasMore(false);
       setHitSummaries([]);
       setHitRelevance([]);
+      setOverallSummary('');
       setSummaryLoading(false);
       return;
     }
@@ -540,6 +542,7 @@ export default function SearchPage() {
     setHitSummaries([]);
     setHitRelevance([]);
     setHitStrength([]);
+    setOverallSummary('');
     setSummaryLoading(false);
     const timer = setTimeout(() => {
       const sp = new URLSearchParams({ q: queryText, offset: '0', limit: '10' });
@@ -564,6 +567,7 @@ export default function SearchPage() {
             const cKey = makeAiCacheKey(queryText, topHits);
             const saved = readAiSummaryCache(cKey);
             if (saved && Array.isArray(saved.summaries)) {
+              setOverallSummary(saved.overallSummary || '');
               setHitSummaries(saved.summaries);
               setHitRelevance(Array.isArray(saved.relevance) ? saved.relevance : []);
               setHitStrength(Array.isArray(saved.strength) ? saved.strength : []);
@@ -592,10 +596,11 @@ export default function SearchPage() {
                     const sums = s.summaries.map((item: unknown) => (typeof item === 'string' ? item : ''));
                     const rels = Array.isArray(s?.relevance) ? s.relevance.map((item: unknown) => (typeof item === 'boolean' ? item : null)) : [];
                     const strs = Array.isArray(s?.strength) ? s.strength.map((item: unknown) => (typeof item === 'number' ? item : null)) : [];
+                    setOverallSummary(typeof s?.overallSummary === 'string' ? s.overallSummary : '');
                     setHitSummaries(sums);
                     setHitRelevance(rels);
                     setHitStrength(strs);
-                    writeAiSummaryCache(cKey, { summaries: sums, relevance: rels, strength: strs });
+                    writeAiSummaryCache(cKey, { summaries: sums, relevance: rels, strength: strs, overallSummary: typeof s?.overallSummary === 'string' ? s.overallSummary : '' });
                   }
                 })
                 .catch(() => {})
@@ -1071,6 +1076,17 @@ export default function SearchPage() {
               ) : !transcriptHits.length ? (
                 <Text style={styles.secondary}>{transcriptNotice || 'No closely matching passages found in the transcripts. Try a Torah topic, Parsha, Rabbi, or Hebrew term.'}</Text>
               ) : (
+                <>
+                {(overallSummary || summaryLoading) && (
+                  <View style={styles.overallSummaryCard}>
+                    <Text style={styles.overallSummaryTitle}>Summary of all these passages</Text>
+                    {overallSummary ? (
+                      <Text style={styles.overallSummaryText}>{overallSummary}</Text>
+                    ) : (
+                      <Text style={styles.cardSummaryPending}>Putting all the passages together…</Text>
+                    )}
+                  </View>
+                )}
                 <View style={styles.transcriptList}>
                   {transcriptHits
                     .map((hit, origIdx) => ({
@@ -1143,6 +1159,7 @@ export default function SearchPage() {
                     </Pressable>
                   )}
                 </View>
+                </>
               )}
             </View>
           )}
@@ -1175,6 +1192,9 @@ const styles = StyleSheet.create({
   transcriptHeading: { color: c.ink, fontFamily: design.editorialFont, fontSize: 22, fontWeight: '400' },
   transcriptState: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   transcriptList: { gap: 10 },
+  overallSummaryCard: { backgroundColor: c.tint, borderWidth: 1, borderColor: c.accent, borderRadius: 14, padding: 16, marginBottom: 14, gap: 6 },
+  overallSummaryTitle: { color: c.accentInk, fontSize: 13, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' },
+  overallSummaryText: { color: c.ink, fontSize: 15.5, lineHeight: 24 },
   transcriptCard: { borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: 14, backgroundColor: c.canvas, gap: 4 },
   transcriptMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   transcriptBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },

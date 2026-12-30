@@ -886,7 +886,7 @@ async function summarizeHits(query, hits, apiKey) {
     .map((h, i) => {
       const sl = summaryLayer.get(h.recordingId);
       const metaHint = sl?.subtitle ? `\nShiur focus: ${sl.subtitle}` : '';
-      return `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):${metaHint}\n${String(h.snippet || '').slice(0, 420)}`;
+      return `[${i + 1}] ${h.rabbi} — "${h.title}" (${h.category}):${metaHint}\n${String(h.snippet || '').slice(0, 700)}`;
     })
     .join('\n\n');
 
@@ -905,7 +905,7 @@ async function summarizeHits(query, hits, apiKey) {
         model: NVIDIA_MODEL,
         chat_template_kwargs: { enable_thinking: false },
         temperature: 0.2,
-        max_tokens: 1100,
+        max_tokens: 1700,
         messages: [
           {
             role: 'system',
@@ -916,8 +916,10 @@ async function summarizeHits(query, hits, apiKey) {
               '2. Mark "relevant": true if this excerpt genuinely relates to or answers the user\'s search query, or false if it is only loosely/tangentially related.\n' +
               '3. Rate "strength" as an integer from 1 to 10 indicating how strongly this excerpt matches the query (10 = direct exact answer/discussion, 1 = unrelated/irrelevant).\n' +
               'Be direct and specific — never start with filler like "This excerpt discusses". ' +
-              'Do NOT mix details across excerpts and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
-              'Respond with ONLY valid JSON in this exact shape: {"items":[{"summary":"...","relevant":true,"strength":9},{"summary":"...","relevant":false,"strength":2}]} with one entry per excerpt in exact order.',
+              'Do NOT mix details across excerpts in the per-excerpt summaries and do NOT invent sources or quotes. Preserve Hebrew/Yeshivish terms naturally. ' +
+              'ALSO write "overallSummary": one full, coherent summary (4-8 sentences) that puts ALL the relevant excerpts together and answers the user\'s search as one connected whole — e.g. for a story search, tell how it unfolds from beginning to end using what the excerpts say, in logical order, so everything makes sense together. ' +
+              'Attribute differing views to their rabbi when excerpts disagree; skip irrelevant excerpts; do not invent anything not in the excerpts. ' +
+              'Respond with ONLY valid JSON in this exact shape: {"overallSummary":"...","items":[{"summary":"...","relevant":true,"strength":9},{"summary":"...","relevant":false,"strength":2}]} with one entry per excerpt in exact order.',
           },
           {
             role: 'user',
@@ -955,12 +957,13 @@ async function summarizeHits(query, hits, apiKey) {
     strength = top.map(() => null);
   }
 
-  const out = { summaries, relevance, strength, cached: false };
+  const overallSummary = typeof parsed?.overallSummary === 'string' ? parsed.overallSummary.trim() : '';
+  const out = { summaries, relevance, strength, overallSummary, cached: false };
   if (summaryResultCache.size >= MAX_SUMMARY_CACHE) {
     const firstKey = summaryResultCache.keys().next().value;
     if (firstKey !== undefined) summaryResultCache.delete(firstKey);
   }
-  summaryResultCache.set(cacheKey, { summaries, relevance, strength });
+  summaryResultCache.set(cacheKey, { summaries, relevance, strength, overallSummary });
   return out;
 }
 
@@ -990,13 +993,14 @@ export default async function handler(req, res) {
         res.end(JSON.stringify({ error: 'Missing query or hits' }));
         return;
       }
-      const { summaries, relevance, strength, cached } = await summarizeHits(query, hits, nvidiaKey);
+      const { summaries, relevance, strength, overallSummary, cached } = await summarizeHits(query, hits, nvidiaKey);
       const stats = cached ? null : recordSearchEval(query, hits.slice(0, 12), relevance, strength);
       res.statusCode = 200;
       res.end(JSON.stringify({
         summaries,
         relevance,
         strength,
+        overallSummary: overallSummary || '',
         cached: Boolean(cached),
         relevantCount: stats?.relevantCount,
         irrelevantCount: stats?.irrelevantCount,
