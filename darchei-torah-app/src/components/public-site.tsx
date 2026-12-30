@@ -118,13 +118,9 @@ function MipivBadge() {
     '<span style="position:relative;display:inline-block;width:118px;height:37px;overflow:hidden;border-radius:6px">' +
     `<img src="${mipivLogoDataUri}" alt="Mipiv logo" style="width:118px;height:37px;object-fit:cover;display:block"/>` +
     '<svg viewBox="0 0 118 37" style="position:absolute;inset:0;width:118px;height:37px" aria-hidden="true">' +
-    '<path fill="none" stroke="#e8c476" stroke-width="2.4" stroke-linecap="round" d="M17 4 C15 10, 21 13, 17 18 C13 23, 20 26, 17 33">' +
-    '<animate attributeName="d" dur="1.6s" repeatCount="indefinite" values="' +
-    wave('M17 4 C15 10, 21 13, 17 18 C13 23, 20 26, 17 33') + ';' +
-    wave('M17 4 C20 9, 13 12, 18 18 C22 23, 14 27, 17 33') + ';' +
-    wave('M17 4 C14 11, 22 14, 16 19 C12 24, 19 25, 17 33') + ';' +
-    wave('M17 4 C15 10, 21 13, 17 18 C13 23, 20 26, 17 33') + '"/>' +
-    '</path></svg></span></div>';
+    '<style>.mipiv-wave{animation:mipivWave 1.1s ease-in-out infinite alternate}@keyframes mipivWave{from{transform:translateX(-2px) scaleY(.92)}to{transform:translateX(2px) scaleY(1.08)}}</style>' +
+    '<path class="mipiv-wave" style="transform-origin:17px 18px" fill="none" stroke="#e8c476" stroke-width="2.6" stroke-linecap="round" d="M17 4 C15 10, 21 13, 17 18 C13 23, 20 26, 17 33"/>' +
+    '</svg></span></div>';
   return createElement('div', { dangerouslySetInnerHTML: { __html: html } });
 }
 
