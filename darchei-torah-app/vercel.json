@@ -17,9 +17,15 @@
       ]
     },
     {
+      "source": "/rabbi-photos/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
       "source": "/shivti-transcripts/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=3600" }
       ]
     },
     {
@@ -27,18 +33,45 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=86400" }
       ]
+    },
+    {
+      "source": "/shivti-summaries.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=3600" }
+      ]
+    },
+    {
+      "source": "/shivti-stories.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=3600" }
+      ]
     }
   ],
   "functions": {
     "api/audio-chunk.mjs": {
       "maxDuration": 60
+    },
+    "api/semantic-search.mjs": {
+      "maxDuration": 30,
+      "includeFiles": "data/**"
+    },
+    "api/source-text.mjs": {
+      "maxDuration": 30
+    },
+    "api/report-mistake.mjs": {
+      "maxDuration": 15
+    },
+    "api/define-term.mjs": {
+      "maxDuration": 15
     }
   },
   "rewrites": [
-    { "source": "/api/((?!proxy|audio-chunk|stream).*)", "destination": "/api/proxy?path=/api/$1" },
+    { "source": "/api/((?!proxy|audio-chunk|stream|semantic-search|source-text|report-mistake|define-term).*)", "destination": "/api/proxy?path=/api/$1" },
     { "source": "/rabbis/:id", "destination": "/rabbis/_id" },
     { "source": "/categories/:id", "destination": "/categories/_id" },
+    { "source": "/printable/:id", "destination": "/printable/_id" },
     { "source": "/collections/:id", "destination": "/collections/_id" },
-    { "source": "/recordings/:id", "destination": "/recordings/_id" }
+    { "source": "/recordings/:id", "destination": "/recordings/_id" },
+    { "source": "/shiur/:id", "destination": "/recordings/_id" }
   ]
 }

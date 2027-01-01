@@ -22,6 +22,7 @@
     "expo-system-ui": "~57.0.3",
     "expo-web-browser": "~57.0.2",
     "googleapis": "^176.0.0",
+    "qrcode-generator": "^2.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
@@ -43,6 +44,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web": "node ./scripts/generate-transcript-availability.mjs && node ./scripts/generate-catalog-snapshot.mjs && expo export --platform web && node ./scripts/alias-dynamic-routes.mjs",
+    "build:search-index": "node --experimental-strip-types ./scripts/build-search-index.ts",
     "lint": "expo lint"
   },
   "private": true

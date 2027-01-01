@@ -9,12 +9,12 @@ const icons=[
  'M4 3v18M8 3v18M4 7h4M4 17h4M12 5l5-1 4 16-5 1z',
 ];
 export const categoryHref=(id:string)=>('/categories/'+encodeURIComponent(id)) as never;
-export function TopicTiles({items,count}:{items:Topic[];count?:(id:string)=>string}){
+export function TopicTiles({items,count,hrefFor=categoryHref}:{items:Topic[];count?:(id:string)=>string;hrefFor?:(id:string)=>string}){
  return <div className="ct-tiles">
   {items.map((c,i)=>{
     const k=['parsha','holidays','shmuzin','kiddushin'].indexOf(c.name.toLowerCase());
     const tone=k<0?i%4:k;
-    return <Link key={c.id} href={categoryHref(c.id)} className={'ct-tile ct-tone'+tone}>
+    return <Link key={c.id} href={hrefFor(c.id) as never} className={'ct-tile ct-tone'+tone}>
       <span className="ct-icon">{c.imageUrl?<img src={apiUrl(c.imageUrl)} alt=""/>:<svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" stroke="currentColor" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5"><path d={icons[tone]}/></svg>}</span>
       <span className="ct-arrow" aria-hidden="true">↗</span>
       <strong dir="auto">{k===0?'Parsha Shiurim':c.name}</strong>
@@ -25,7 +25,7 @@ export function TopicTiles({items,count}:{items:Topic[];count?:(id:string)=>stri
  </div>
 }
 const tileStyle=`
-.ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:15px}
+.ct-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:15px}
 .ct-tiles a.ct-tile{isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;position:relative;text-decoration:none;overflow:hidden;white-space:normal;padding:22px;border-radius:20px;background:var(--tone);color:white;font:500 14px system-ui;min-height:172px;box-sizing:border-box}
 .ct-tone0{--tone:#133d55}.ct-tone1{--tone:#126762}.ct-tone2{--tone:#54507a}.ct-tone3{--tone:#804936}
 .ct-tiles a.ct-tile:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse at 115% 120%,transparent 0 10px,#fff2 11px,transparent 12px);mask-image:linear-gradient(110deg,transparent 35%,black)}

@@ -6,6 +6,9 @@ import { matchesHolidayRecording } from '../../backend/src/holiday-matching';
 export type Topic={id:string;name:string;description?:string;imageUrl?:string|null;parentId?:string|null;calendarDate?:string|null;calendarTime?:string|null;timeZone?:string;sortOrder?:number};
 export type Catalog={categories:Topic[];recordings:Recording[];thisWeekParsha?:string[]|null};
 export const countLabel=(n:number)=>n.toLocaleString('en-US')+(n===1?' shiur':' shiurim');
+// Printable counts must say so: a tile counting only transcript shiurim must
+// never read as the category total (Kiddushin 2 printable vs 332 total, Dec 29).
+export const printableCountLabel=(n:number)=>n.toLocaleString('en-US')+(n===1?' printable shiur':' printable shiurim');
 export const themeId=(name:string)=>'study-theme-'+clean(name).replace(/ /g,'-');
 export const bookOf=(i:number)=>[12,23,33,43,54].findIndex(n=>i<n);
 export const hebrew=(i:number)=>portions[i]?.find((s:string)=>/[א-ת]/.test(s))||'';

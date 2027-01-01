@@ -2,7 +2,10 @@ import { publicDesign as design } from '@/constants/public-design';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { Link } from 'expo-router';
 
+import { PublicHeader } from '@/components/public-site';
+import { ContributorFooter } from '@/components/contributor-footer';
 import { useListenerActions, useListenerLibrary, useListenerPlayback, type ListenerRecording } from '@/components/listener-provider';
 import { getInstantListenerRecordings, loadListenerRecordings } from '@/lib/public-recordings';
 import { subscribeCatalogUpdate } from '@/lib/instant-catalog';
@@ -41,8 +44,13 @@ export default function RecentlyPlayedScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container}>
+        <PublicHeader />
         <Text style={styles.eyebrow}>YOUR LIBRARY</Text>
-        <Text style={styles.title}>Recently Played</Text>
+        <Text style={styles.title}>Library</Text>
+        <View style={styles.tabs}>
+          <Link href="/favorites" asChild><Pressable style={styles.tab}><Text style={styles.tabText}>Favorites</Text></Pressable></Link>
+          <View style={[styles.tab, styles.tabActive]}><Text style={[styles.tabText, styles.tabTextActive]}>Recently Played</Text></View>
+        </View>
         {loading ? <ActivityIndicator color={design.colors.accent} style={styles.loading} /> : error ? (
           <View style={styles.errorPanel}><Text style={styles.error}>{error}</Text><Pressable onPress={load} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>
         ) : items.length === 0 ? <Text style={styles.empty}>Recordings you start playing will appear here.</Text> : items.map((recording) => {
@@ -54,6 +62,7 @@ export default function RecentlyPlayedScreen() {
             <Pressable onPress={() => play(recording, items)} style={styles.play}><Text style={styles.playText}>{active && isPlaying ? 'Ⅱ' : '▶'}</Text></Pressable>
           </View>;
         })}
+        <ContributorFooter />
       </ScrollView>
     </SafeAreaView>
   );
@@ -66,9 +75,14 @@ function formatTime(seconds: number) {
 
 const styles = StyleSheet.create({
   safe: { backgroundColor: design.colors.canvas, flex: 1 },
-  container: { alignSelf: 'center', maxWidth: 1120, padding: 24, paddingTop: 44, paddingBottom: 230, width: '100%' },
-  eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 38, fontWeight: '400', letterSpacing: -1, lineHeight: 46, marginTop: 12 },
+  container: { alignSelf: 'center', maxWidth: 1120, paddingHorizontal: 22, paddingTop: 18, paddingBottom: 230, width: '100%' },
+  eyebrow: { color: design.colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginTop: 24 },
+  title: { color: design.colors.ink, fontFamily: design.editorialFont, fontSize: 38, fontWeight: '400', letterSpacing: -1, lineHeight: 46, marginTop: 10 },
+  tabs: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  tab: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
+  tabActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },
+  tabText: { color: design.colors.muted, fontSize: 13, fontWeight: '700' },
+  tabTextActive: { color: design.colors.surface },
   loading: { marginTop: 40 },
   empty: { color: design.colors.muted, marginTop: 32 },
   errorPanel: { backgroundColor: design.colors.surface, borderColor: design.colors.border, borderRadius: 12, borderWidth: 1, marginTop: 24, padding: 16 },

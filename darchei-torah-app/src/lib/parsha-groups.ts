@@ -9,13 +9,15 @@ type RabbiRecording = {
   createdTime?: string | null;
 };
 
+import { safeRecordingTimestamp } from '@/lib/public-recordings';
+
 export function newestStackRecordingFirst(a: RabbiRecording, b: RabbiRecording) {
   const year = (recording: RabbiRecording) => Math.max(0, ...(recording.folderPath || []).map(folder =>
     Number(folder.name.match(/(?:^|\D)(5\d{3})(?=\D|$)/)?.[1]) || 0));
   const editTime = (recording: RabbiRecording) => Math.max(
-    Date.parse(recording.modifiedTime || '') || 0,
-    Date.parse(recording.updatedAt || '') || 0);
-  const date = (recording: RabbiRecording) => Date.parse(recording.recordedAt || recording.createdTime || '') || 0;
+    safeRecordingTimestamp(recording.modifiedTime),
+    safeRecordingTimestamp(recording.updatedAt));
+  const date = (recording: RabbiRecording) => safeRecordingTimestamp(recording.recordedAt || recording.createdTime);
   return year(b) - year(a) || editTime(b) - editTime(a) || date(b) - date(a) || a.id.localeCompare(b.id);
 }
 

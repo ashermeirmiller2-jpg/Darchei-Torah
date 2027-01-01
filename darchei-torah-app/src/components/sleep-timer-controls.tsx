@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
   compactContainer: { flexGrow: 1, marginTop: 0, width: 'auto' },
   label: { color: design.colors.muted, fontSize: 11, fontWeight: '700', marginBottom: 5 },
   options: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap' },
-  option: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderLeftWidth: 0, borderRadius: 0, borderWidth: 1, minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: 5 },
+  option: { backgroundColor: design.colors.tint, borderColor: design.colors.border, borderLeftWidth: 0, borderRadius: 0, borderWidth: 1, minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, paddingVertical: 6 },
   firstOption: { borderBottomLeftRadius: 999, borderLeftWidth: 1, borderTopLeftRadius: 999 },
   lastOption: { borderBottomRightRadius: 999, borderTopRightRadius: 999 },
   optionActive: { backgroundColor: design.colors.accent, borderColor: design.colors.accent },

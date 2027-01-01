@@ -6,6 +6,20 @@ import { normalizeRecordingTitle } from '@/lib/recording-title';
 export { apiUrl } from '@/lib/api';
 const fallbackCover = require('@/assets/shiur-covers/fallback.png');
 
+/** Reject clearly corrupted future timestamps (e.g. recorder clock skew like 2041). */
+export function safeRecordingTimestamp(value?: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  const maxFuture = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  return parsed > maxFuture ? 0 : parsed;
+}
+
+export function normalizeRabbiDescription(text?: string | null): string {
+  if (!text) return '';
+  return text.replace(/\bMaggid\s+Shuir\b/gi, 'Maggid Shiur');
+}
+
 export type RecordingFolderMetadata = {
   category?: string | null;
   categoryPath?: readonly { name: string }[];

@@ -41,6 +41,7 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export type ListenerActions = {
   toggleFavorite: (id: string) => void;
+  toggleLearned: (id: string) => void;
   play: (recording: ListenerRecording, queue?: ListenerRecording[], startAtSeconds?: number) => void;
   playAll: (recordings: ListenerRecording[], shuffle?: boolean) => void;
   next: () => void;
@@ -78,6 +79,9 @@ export type ListenerLibraryState = {
   favorites: string[];
   favoriteSet: Set<string>;
   isFavorite: (id: string) => boolean;
+  learned: string[];
+  learnedSet: Set<string>;
+  isLearned: (id: string) => boolean;
   positions: Record<string, number>;
   playlists: Playlist[];
   recent: string[];
@@ -112,6 +116,7 @@ const bootstrapStatus = {
 } as ReturnType<typeof useAudioPlayerStatus>;
 const bootstrapActions: ListenerActions = {
   toggleFavorite: noop,
+  toggleLearned: noop,
   play: noop,
   playAll: noop,
   next: noop,
@@ -147,6 +152,9 @@ const bootstrapLibrary: ListenerLibraryState = {
   favorites: [],
   favoriteSet: new Set(),
   isFavorite: () => false,
+  learned: [],
+  learnedSet: new Set(),
+  isLearned: () => false,
   positions: {},
   playlists: [],
   recent: [],
@@ -190,6 +198,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   const [activeRecording, setActiveRecording] = useState<ListenerRecording | null>(null);
   const [queue, setQueue] = useState<ListenerRecording[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [learned, setLearned] = useState<string[]>([]);
   const [positions, setPositions] = useState<Record<string, number>>({});
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
@@ -261,6 +270,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (Platform.OS === 'web') {
       setFavorites(readStoredSync(listenerStorageKeys.favorites, [] as string[]));
+      setLearned(readStoredSync(listenerStorageKeys.learned, [] as string[]));
       setPositions(readStoredSync(listenerStorageKeys.positions, {} as Record<string, number>));
       setPlaylists(readStoredSync(listenerStorageKeys.playlists, [] as Playlist[]));
       setRecent(readStoredSync(listenerStorageKeys.recent, [] as string[]));
@@ -270,12 +280,14 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     }
     Promise.all([
       readStored(listenerStorageKeys.favorites, [] as string[]),
+      readStored(listenerStorageKeys.learned, [] as string[]),
       readStored(listenerStorageKeys.positions, {} as Record<string, number>),
       readStored(listenerStorageKeys.playlists, [] as Playlist[]),
       readStored(listenerStorageKeys.recent, [] as string[]),
       readStored(listenerStorageKeys.playbackRate, 1),
-    ]).then(([storedFavorites, storedPositions, storedPlaylists, storedRecent, storedRate]) => {
+    ]).then(([storedFavorites, storedLearned, storedPositions, storedPlaylists, storedRecent, storedRate]) => {
       setFavorites(storedFavorites);
+      setLearned(storedLearned);
       setPositions(storedPositions);
       setPlaylists(storedPlaylists);
       setRecent(storedRecent);
@@ -285,6 +297,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.favorites, favorites); }, [favorites]);
+  useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.learned, learned); }, [learned]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.positions, positions); }, [positions]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.playlists, playlists); }, [playlists]);
   useEffect(() => { if (hydrated.current) void writeStored(listenerStorageKeys.recent, recent); }, [recent]);
@@ -488,6 +501,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
       setSleepTimerState({ minutes, endsAt: Date.now() + minutes * 60_000 });
     },
     toggleFavorite: (id) => setFavorites((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]),
+    toggleLearned: (id) => setLearned((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]),
     createPlaylist: (name) => { const cleanName = name.trim(); if (cleanName) setPlaylists((current) => [...current, { id: `playlist_${Date.now()}`, name: cleanName, recordingIds: [] }]); },
     renamePlaylist: (id, name) => setPlaylists((current) => current.map((playlist) => playlist.id === id ? { ...playlist, name: name.trim() || playlist.name } : playlist)),
     deletePlaylist: (id) => setPlaylists((current) => current.filter((playlist) => playlist.id !== id)),
@@ -521,10 +535,15 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const isFavorite = useCallback((id: string) => favoriteSet.has(id), [favoriteSet]);
+  const learnedSet = useMemo(() => new Set(learned), [learned]);
+  const isLearned = useCallback((id: string) => learnedSet.has(id), [learnedSet]);
   const libraryValue = useMemo<ListenerLibraryState>(() => ({
     favorites,
     favoriteSet,
     isFavorite,
+    learned,
+    learnedSet,
+    isLearned,
     positions,
     playlists,
     recent,
@@ -533,7 +552,7 @@ function ListenerRuntime({ children }: { children: ReactNode }) {
     sleepTimer,
     repeatMode,
     shuffle,
-  }), [favorites, favoriteSet, isFavorite, positions, playlists, recent, playbackRate, playbackRateError, sleepTimer, repeatMode, shuffle]);
+  }), [favorites, favoriteSet, isFavorite, learned, learnedSet, isLearned, positions, playlists, recent, playbackRate, playbackRateError, sleepTimer, repeatMode, shuffle]);
 
   const statusValue = useMemo<ListenerStatusState>(() => ({ player, status }), [player, status]);
 

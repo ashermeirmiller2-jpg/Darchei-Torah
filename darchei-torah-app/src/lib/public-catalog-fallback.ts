@@ -52,10 +52,12 @@ export function getSavedCatalogFolder<R extends CatalogRecording>(id: string) {
   return findSavedFolder(savedCatalog<R, never>()?.recordings || [], id);
 }
 
+import { safeRecordingTimestamp } from '@/lib/public-recordings';
+
 export function getSavedRabbiOverview<R extends CatalogRecording>(id: string) {
   const matches = savedCatalog<R, never>()?.recordings?.filter(r => r.rabbiId === id);
   if (!matches?.length) return undefined;
-  const time = (recording: R) => Date.parse(recording.recordedAt || recording.createdTime || recording.modifiedTime || '') || 0;
+  const time = (recording: R) => safeRecordingTimestamp(recording.recordedAt || recording.createdTime || recording.modifiedTime);
   const ordered = [...matches].sort((a, b) => time(b) - time(a));
   return { recordingCount: ordered.length, latestRecordings: ordered.slice(0, 8), recordingIds: ordered.map(r => r.id) };
 }
