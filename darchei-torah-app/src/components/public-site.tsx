@@ -117,10 +117,7 @@ function MipivBadge() {
     '<span style="color:#c9a45c;font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;white-space:nowrap">Transcribed<br/>by</span>' +
     '<span style="position:relative;display:inline-block;width:118px;height:37px;overflow:hidden;border-radius:6px">' +
     `<img src="${mipivLogoDataUri}" alt="Mipiv logo" style="width:118px;height:37px;object-fit:cover;display:block"/>` +
-    '<svg viewBox="0 0 118 37" style="position:absolute;inset:0;width:118px;height:37px" aria-hidden="true">' +
-    '<style>.mipiv-wave{animation:mipivWave 1.1s ease-in-out infinite alternate}@keyframes mipivWave{from{transform:translateX(-2px) scaleY(.92)}to{transform:translateX(2px) scaleY(1.08)}}</style>' +
-    '<path class="mipiv-wave" style="transform-origin:17px 18px" fill="none" stroke="#e8c476" stroke-width="2.6" stroke-linecap="round" d="M17 4 C15 10, 21 13, 17 18 C13 23, 20 26, 17 33"/>' +
-    '</svg></span></div>';
+    '</span></div>';
   return createElement('div', { dangerouslySetInnerHTML: { __html: html } });
 }
 
